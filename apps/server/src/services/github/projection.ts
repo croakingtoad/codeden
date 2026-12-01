@@ -27,9 +27,11 @@ export function isGithubEvent(e: { type: string }): e is GithubEvent {
 
 function upsertIssue(tx: Tx, issue: GithubIssue, ts: string): void {
   const row = issueToRow(issue, ts);
+  // `extra` belongs to the tracker adapter that wrote it; an issue event never wipes it.
+  const { extra: _extra, ...update } = row;
   tx.insert(trackerIssues)
     .values(row)
-    .onConflictDoUpdate({ target: [trackerIssues.projectId, trackerIssues.number], set: row })
+    .onConflictDoUpdate({ target: [trackerIssues.projectId, trackerIssues.number], set: update })
     .run();
 }
 
