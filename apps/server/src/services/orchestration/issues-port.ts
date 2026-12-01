@@ -8,6 +8,7 @@ import {
 } from "@codeden/contracts";
 import { conflict } from "../errors";
 import type { GithubStore } from "../github/store";
+import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
 import type { IssueTracker, TrackerRef } from "../trackers/types";
 import type { IssueQuery, IssuesPort, NewIssue, TriageRequest } from "./ports";
@@ -90,8 +91,7 @@ export class TrackerIssuesPort implements IssuesPort {
     return tracker;
   }
 
-  /** The issue's key from the projection; a number it lacks (a GitHub PR) reads `#N`. */
   private ref(project: Project, number: number): TrackerRef {
-    return { number, key: this.store.issue(project.id, number)?.key ?? `#${number}` };
+    return issueRef(this.store, project.id, number);
   }
 }

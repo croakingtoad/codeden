@@ -46,6 +46,7 @@ import {
   type CreatePullRequestInput,
   type CreatePullRequestResult,
   createPullRequest,
+  type PrIssueTracker,
   refreshPr,
 } from "./pull-requests";
 import { PrReviewInbox } from "./review-inbox";
@@ -129,12 +130,12 @@ export class GithubService {
       log: deps.log,
     });
     this.followUp = new PrFollowUp({
-      client: this.client,
       repo: deps.repo,
       runner: deps.runner,
       runners: deps.runners,
       inbox: deps.inbox,
-      repoOf: (projectId) => this.repoOrNull(projectId),
+      issuesOf: (projectId) => this.issueTracker(projectId),
+      store: this.data,
       log: deps.log,
     });
     this.reviewInbox = new PrReviewInbox({ inbox: deps.inbox, repo: deps.repo });
@@ -347,7 +348,13 @@ export class GithubService {
       );
     }
     const repo = this.githubRepo(session.projectId);
-    const result = await createPullRequest(this.prDeps(), session, repo, input);
+    const result = await createPullRequest(
+      this.prDeps(),
+      session,
+      repo,
+      input,
+      this.issueTracker(session.projectId),
+    );
     if (session.projectId) this.sync.soon(session.projectId);
     return result;
   }
@@ -361,6 +368,7 @@ export class GithubService {
       session,
       this.githubRepo(session.projectId),
       input,
+      { issues: this.issueTracker(session.projectId), keys: this.data },
       this.deps.home,
       remoteWorkspaceFs(this.deps, session),
     );
@@ -393,7 +401,12 @@ export class GithubService {
     limit: number,
   ): Promise<GithubIssuesResponse> {
     const project = this.deps.projects.get(projectId);
-    if (project.kind !== "github") return { connection: localConnection(), sync: null, issues: [] };
+    if (!this.trackers.forProject(project)) {
+      const connection = this.repoOrNull(projectId)
+        ? localConnection("This project has no issue tracker: issues are off")
+        : localConnection();
+      return { connection, sync: null, issues: [] };
+    }
     return {
       connection: await this.connection(),
       sync: this.sync.status(projectId),
@@ -436,6 +449,19 @@ export class GithubService {
     return project.github;
   }
 
+  /** The project's issue tracker (FR-S10), or null when it has none or no project exists. */
+  private issueTracker(projectId: string | null): PrIssueTracker | null {
+    if (!projectId) return null;
+    let project: Project;
+    try {
+      project = this.deps.projects.get(projectId);
+    } catch {
+      return null;
+    }
+    const tracker = this.trackers.forProject(project);
+    return tracker ? { project, tracker } : null;
+  }
+
   private repoOrNull(projectId: string): GitHubRepo | null {
     try {
       return this.githubRepo(projectId);
@@ -464,11 +490,8 @@ export class GithubService {
   }
 }
 
-function localConnection(): GithubConnection {
-  return {
-    connected: false,
-    source: null,
-    login: null,
-    message: "Local-only project: GitHub features are off",
-  };
+function localConnection(
+  message = "Local-only project: GitHub features are off",
+): GithubConnection {
+  return { connected: false, source: null, login: null, message };
 }

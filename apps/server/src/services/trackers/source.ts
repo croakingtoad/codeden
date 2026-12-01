@@ -6,7 +6,7 @@ import type { GitHubRepo, Project, ProjectTracker } from "@codeden/contracts";
  * (itsaplan's identity, missing labels, type overrides, phase toggles) are not part of it.
  * Null when the project has no tracker.
  */
-export function trackerSourceKey(
+function trackerSourceKey(
   tracker: ProjectTracker,
   github: Pick<GitHubRepo, "owner" | "repo"> | null,
 ): string | null {
@@ -21,7 +21,7 @@ export function trackerSourceKey(
   }
 }
 
-export function projectSourceKey(project: Project): string | null {
+function projectSourceKey(project: Project): string | null {
   return trackerSourceKey(project.tracker, project.kind === "github" ? project.github : null);
 }
 

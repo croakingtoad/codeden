@@ -5,10 +5,13 @@ import {
   AutomationGuardsPatch,
   AutomationListResponse,
   CreateAutomationRequest,
+  hasIssueTracker,
   RunAutomationResponse,
   TriageDecisionResponse,
   TriagePolicy,
   TriageReport,
+  templateNeeds,
+  trackerOnCodeHost,
 } from "../src";
 import { sampleAutomation, ts } from "./fixtures";
 
@@ -58,6 +61,37 @@ describe("automations API (§10)", () => {
       guards: { overlapPolicy: "queue" },
     });
     expect(fm.guards).not.toHaveProperty("maxConcurrent");
+  });
+
+  it("splits requiresGithub into requiresCodeHost and requiresTracker (FR-A1)", () => {
+    const base = { name: "Triage", trigger: { type: "manual" } };
+    expect(AutomationFileFrontmatter.parse(base)).toMatchObject({
+      requiresCodeHost: false,
+      requiresTracker: false,
+    });
+    expect(AutomationFileFrontmatter.parse({ ...base, requiresTracker: true })).toMatchObject({
+      requiresCodeHost: false,
+      requiresTracker: true,
+    });
+    // Files written before the split still parse; the server reads `true` as both.
+    expect(AutomationFileFrontmatter.parse({ ...base, requiresGithub: true }).requiresGithub).toBe(
+      true,
+    );
+  });
+
+  it("says what a project lacks to run a template", () => {
+    const github = { kind: "github", tracker: { kind: "github" } } as const;
+    const local = { kind: "local", tracker: null } as const;
+    const both = { requiresCodeHost: true, requiresTracker: true };
+    const tracker = { requiresCodeHost: false, requiresTracker: true };
+    expect(templateNeeds(both, github)).toBeNull();
+    expect(templateNeeds(both, local)).toBe("code_host");
+    expect(templateNeeds(tracker, local)).toBe("tracker");
+    expect(templateNeeds(tracker, { kind: "github", tracker: null })).toBe("tracker");
+    expect(hasIssueTracker(github)).toBe(true);
+    expect(hasIssueTracker(local)).toBe(false);
+    expect(trackerOnCodeHost(github.tracker)).toBe(true);
+    expect(trackerOnCodeHost(null)).toBe(false);
   });
 
   it("requires a template or a full definition to create", () => {

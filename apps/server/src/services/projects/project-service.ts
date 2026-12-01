@@ -13,6 +13,7 @@ import {
   type ProjectDetection,
   type RefreshProjectResponse,
   sortProjects,
+  trackerOnCodeHost,
   type UpdateProjectRequest,
 } from "@codeden/contracts";
 import { and, count, eq, inArray, max } from "drizzle-orm";
@@ -290,8 +291,8 @@ export class ProjectService {
     const next: Project = {
       ...rest,
       kind: "local",
-      // A local project can't use GitHub Issues; another tracker stays.
-      tracker: rest.tracker?.kind === "github" ? null : rest.tracker,
+      // A local project can't use a tracker on the code host (GitHub Issues); another one stays.
+      tracker: trackerOnCodeHost(rest.tracker) ? null : rest.tracker,
       execution: { backend: "local" },
       updatedAt: new Date().toISOString(),
     };

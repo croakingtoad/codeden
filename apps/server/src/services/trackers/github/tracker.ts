@@ -199,6 +199,11 @@ export class GithubIssuesTracker implements IssueTracker {
     );
   }
 
+  issueUrl(project: Project, ref: TrackerRef): string {
+    const repo = repoOf(project);
+    return `https://github.com/${repo.owner}/${repo.repo}/issues/${ref.number}`;
+  }
+
   closingKeywordFor(ref: TrackerRef): string {
     return `Fixes #${ref.number}`;
   }

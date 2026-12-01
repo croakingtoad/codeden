@@ -33,6 +33,7 @@ function fakeTracker(kind: TrackerKind): IssueTracker {
     comment: unused,
     setLabels: unused,
     setStatus: unused,
+    issueUrl: (_project, ref) => `https://tracker.test/${ref.key}`,
     closingKeywordFor: (ref) => `Fixes ${ref.key}`,
     parseClosingRefs: () => [],
   };

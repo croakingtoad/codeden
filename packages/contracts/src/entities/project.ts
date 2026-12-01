@@ -136,6 +136,14 @@ export const ProjectTracker = z
 export type ProjectTracker = z.infer<typeof ProjectTracker>;
 
 /**
+ * True when the tracker's issues live on the project's code host (GitHub Issues, in its GitHub
+ * repository): it needs a GitHub project, and GitHub lists its issues together with the PRs.
+ */
+export function trackerOnCodeHost(tracker: ProjectTracker): boolean {
+  return tracker?.kind === "github";
+}
+
+/**
  * A project. `github` projects get the full issue/PR/evidence flow; `local` projects
  * (no GitHub remote) get sessions, worktrees, checkpoints, diffs and automations only (§9).
  * The kind is detected when the project is added and again later (on server start, after
@@ -155,6 +163,15 @@ export const Project = z.discriminatedUnion("kind", [
 ]);
 export type Project = z.infer<typeof Project>;
 export type ProjectKind = Project["kind"];
+
+/**
+ * True when the project takes its issues from a tracker (any kind). Issue features (the Issues
+ * tab, triage, issue templates) read this, never the project's kind or the tracker's kind; the
+ * server further needs an adapter for the kind (its tracker registry).
+ */
+export function hasIssueTracker(project: Pick<Project, "tracker">): boolean {
+  return project.tracker !== null;
+}
 
 type Orderable = Pick<Project, "id" | "name" | "pinned" | "sortOrder">;
 

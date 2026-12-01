@@ -275,6 +275,10 @@ export class TestTracker implements IssueTracker {
 
   // linkage
 
+  issueUrl(_project: Project, ref: TrackerRef): string {
+    return `https://tracker.test/issues/${ref.key}`;
+  }
+
   closingKeywordFor(ref: TrackerRef): string {
     return `Fixes ${ref.key}`;
   }

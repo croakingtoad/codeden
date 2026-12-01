@@ -3,15 +3,17 @@ import { tmpdir } from "node:os";
 import { basename, isAbsolute, relative, resolve } from "node:path";
 import type { GitHubRepo, Session } from "@codeden/contracts";
 import { type ArtifactService, MAX_ATTACHMENT_BYTES } from "../artifacts";
-import { badRequest, forbidden, notFound } from "../errors";
+import { badRequest, conflict, forbidden, notFound } from "../errors";
 import { realPathOf } from "../files/path-guard";
 import { assertNotSecret } from "../secret-files";
 import { sessionWorkdir } from "../sessions/workdir";
 import { commentOnIssue } from "../trackers/github/issues";
+import { type IssueKeys, issueRef } from "../trackers/refs";
 import { readOutgoingFile } from "../workspace-fs/outgoing";
 import type { WorkspaceFs } from "../workspace-fs/workspace-fs";
 import type { GithubClient } from "./client";
 import { commitEvidence, type EvidenceFile, evidenceComment, evidenceFileNames } from "./evidence";
+import type { PrIssueTracker } from "./pull-requests";
 
 /** One evidence file: a path in the session's worktree, or an artifact (e.g. a screenshot). */
 export interface EvidenceSource {
@@ -136,9 +138,17 @@ function readLocalEvidence(
   return { name, bytes: readFileSync(file), caption: source.caption };
 }
 
+/** Where `attach_evidence` comments on an issue: the project's tracker, or null for none. */
+export interface EvidenceIssues {
+  issues: PrIssueTracker | null;
+  /** The issue projection, for the issue's key. */
+  keys: IssueKeys;
+}
+
 /**
  * `attach_evidence` (§9): commit files to `codeden/evidence` under `<pr-N|issue-N>/<session>/`
- * and post one comment that embeds them (images inline) with the summary and test output.
+ * and post one comment that embeds them (images inline) with the summary and test output, on the
+ * PR (GitHub) or on the issue (the project's tracker).
  */
 export async function attachEvidence(
   client: GithubClient,
@@ -146,6 +156,7 @@ export async function attachEvidence(
   session: Session,
   repo: GitHubRepo,
   input: AttachEvidenceInput,
+  trackers: EvidenceIssues,
   home?: string,
   remote?: WorkspaceFs,
 ): Promise<AttachEvidenceResult> {
@@ -158,6 +169,13 @@ export async function attachEvidence(
         : null);
   if (!target) {
     throw badRequest("This session has no pull request or issue yet; pass target", "no_target");
+  }
+  const issues = trackers.issues;
+  if (target.kind === "issue" && !issues) {
+    throw conflict(
+      "This project has no issue tracker; attach evidence to the PR",
+      "no_issue_tracker",
+    );
   }
   const files = await readEvidence(session, artifacts, input.files ?? [], home, remote);
   if (files.length === 0 && !input.summary && !input.testOutput) {
@@ -182,7 +200,14 @@ export async function attachEvidence(
       ? `CodeDen session ${session.title} (\`${session.id}\`)`
       : `CodeDen session \`${session.id}\``,
   });
-  const comment = await commentOnIssue({ client }, repo, target.number, body);
+  const comment =
+    target.kind === "issue" && issues
+      ? await issues.tracker.comment(
+          issues.project,
+          issueRef(trackers.keys, issues.project.id, target.number),
+          body,
+        )
+      : await commentOnIssue({ client }, repo, target.number, body);
   return {
     target,
     commentUrl: comment.url,

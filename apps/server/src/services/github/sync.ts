@@ -4,6 +4,7 @@ import {
   type GithubSyncStatus,
   type NewEvent,
   type Project,
+  trackerOnCodeHost,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
@@ -129,7 +130,7 @@ export class GithubSync {
 
   /** On GitHub Issues: the tracker's issues listing is this poll's PR listing too. */
   private sharesListing(project: Project): boolean {
-    return this.deps.issues !== undefined && project.tracker?.kind === "github";
+    return this.deps.issues !== undefined && trackerOnCodeHost(project.tracker);
   }
 
   private githubProjects(): Project[] {

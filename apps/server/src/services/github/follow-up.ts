@@ -1,17 +1,18 @@
-import type { GitHubRepo, GithubPr, RawEventEnvelope, Session } from "@codeden/contracts";
+import type { GithubPr, RawEventEnvelope, Session } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
-import { commentOnIssue } from "../trackers/github/issues";
-import type { GithubClient } from "./client";
+import { type IssueKeys, issueRef } from "../trackers/refs";
+import type { PrIssueTracker } from "./pull-requests";
 
 export interface FollowUpDeps extends RunnerDeps {
-  client: GithubClient;
   repo: SessionRepo;
   inbox: InboxService;
-  /** The GitHub coordinates of a project, or null for local projects. */
-  repoOf: (projectId: string) => GitHubRepo | null;
+  /** A project's issue tracker, or null when it has none (no issue to comment on). */
+  issuesOf: (projectId: string) => PrIssueTracker | null;
+  /** The issue projection, for the keys of linked issues. */
+  store: IssueKeys;
   log?: (message: string) => void;
 }
 
@@ -79,18 +80,18 @@ export class PrFollowUp {
     }
   }
 
-  /** Comment on each linked issue that the merged PR resolved it. */
+  /** Comment on each linked issue, in the project's tracker, that the merged PR resolved it. */
   private async linkBack(session: Session, pr: GithubPr): Promise<void> {
-    const repo = this.deps.repoOf(pr.projectId);
-    if (!repo) return;
-    const issues = new Set(pr.linkedIssues);
-    if (session.issue) issues.add(session.issue.number);
+    const issues = this.deps.issuesOf(pr.projectId);
+    if (!issues) return;
+    const { project, tracker } = issues;
+    const numbers = new Set(pr.linkedIssues);
+    if (session.issue) numbers.add(session.issue.number);
     const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
-    for (const number of issues) {
-      await commentOnIssue(
-        { client: this.deps.client },
-        repo,
-        number,
+    for (const number of numbers) {
+      await tracker.comment(
+        project,
+        issueRef(this.deps.store, project.id, number),
         `Resolved by #${pr.number}, merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
       );
     }

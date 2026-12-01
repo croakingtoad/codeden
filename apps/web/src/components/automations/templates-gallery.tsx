@@ -1,4 +1,4 @@
-import type { AutomationTemplate } from "@codeden/contracts";
+import { type AutomationTemplate, templateNeeds } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Check, FileCode2, GitBranch, Pencil, Plus, Sparkles } from "lucide-react";
@@ -12,6 +12,14 @@ import { cn } from "@/lib/utils";
 import { triggerIcon } from "./automation-row";
 import { ACTION_LABEL, describeTrigger, OVERLAP_LABEL } from "./meta";
 
+const NEEDS_LABEL = {
+  code_host: "Needs a GitHub project",
+  tracker: "Needs an issue tracker",
+} as const;
+
+/** Until the project loads, a template that needs anything shows as unavailable. */
+const NO_PROJECT = { kind: "local", tracker: null } as const;
+
 function TemplateCard({
   template,
   added,
@@ -22,7 +30,8 @@ function TemplateCard({
 }: {
   template: AutomationTemplate;
   added: boolean;
-  unavailable: boolean;
+  /** What the project lacks to run it; null when it can. */
+  unavailable: ReturnType<typeof templateNeeds>;
   onAdd: (enable: boolean) => void;
   busy: boolean;
   projectId: string;
@@ -56,7 +65,7 @@ function TemplateCard({
         <span className="rounded bg-muted px-1.5 py-px">
           {OVERLAP_LABEL[template.guards.overlapPolicy]}
         </span>
-        {template.requiresGithub && (
+        {(template.requiresCodeHost || template.requiresTracker) && (
           <span className="flex items-center gap-1 rounded bg-muted px-1.5 py-px">
             <GitBranch className="size-3" /> GitHub
           </span>
@@ -69,7 +78,7 @@ function TemplateCard({
       </div>
       <div className="mt-3 flex items-center gap-1.5 border-t border-border pt-3">
         {unavailable ? (
-          <span className="text-2xs text-muted-foreground">Needs a GitHub project</span>
+          <span className="text-2xs text-muted-foreground">{NEEDS_LABEL[unavailable]}</span>
         ) : (
           <>
             <Button size="xs" asChild>
@@ -137,7 +146,6 @@ export function TemplatesGallery({ projectId }: { projectId: string }) {
     },
     onError: (e) => toast.error("Couldn't enable the starter set", { description: e.message }),
   });
-  const isGithub = project?.kind === "github";
 
   return (
     <div className="space-y-5">
@@ -168,7 +176,7 @@ export function TemplatesGallery({ projectId }: { projectId: string }) {
             key={t.id}
             template={t}
             added={added.has(t.id)}
-            unavailable={t.requiresGithub && !isGithub}
+            unavailable={templateNeeds(t, project ?? NO_PROJECT)}
             busy={add.isPending}
             projectId={projectId}
             onAdd={(enable) => add.mutate({ template: t, enable })}

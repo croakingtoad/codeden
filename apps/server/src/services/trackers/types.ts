@@ -171,6 +171,8 @@ export interface IssueTracker {
   link?(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void>;
 
   // linkage
+  /** Where a person opens the issue in the tracker, without asking it (no network). */
+  issueUrl(project: Project, ref: TrackerRef): string;
   /** The PR-body line that closes the issue: `Fixes #12`, `Fixes CDEN-12`. */
   closingKeywordFor(ref: TrackerRef): string;
   /** Keys of the issues a PR body or commit message closes. */

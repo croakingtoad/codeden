@@ -386,6 +386,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     inbox,
     orchestration: () => services.orchestration,
     github: factoryIssues,
+    trackers,
     home: opts.paths.home,
     ...opts.automations,
     log: opts.log,

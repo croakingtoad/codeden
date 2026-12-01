@@ -261,7 +261,9 @@ Tip: quote any value that starts with `{{`, as in the `workKey` above, so YAML d
 | `guards.catchUpMissed` | boolean | `false` | |
 | `policy` | object | | `triage` only, see below |
 | `starter` | boolean | `false` | Offer it in the starter set (global templates) |
-| `requiresGithub` | boolean | `false` | Hide it from local-only projects |
+| `requiresCodeHost` | boolean | `false` | Hide it from projects without a GitHub remote (PRs, checks) |
+| `requiresTracker` | boolean | `false` | Hide it from projects without an issue tracker |
+| `requiresGithub` | boolean | | Deprecated: `true` sets both of the above |
 
 ### Placeholders
 
