@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { EventEnvelope, type GithubIssue } from "@codeden/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Database, findMigrationsDir, openDatabase } from "../src/db/client";
+import { rowToProject } from "../src/db/rows";
+import { projects } from "../src/db/schema";
 import { applyProjection } from "../src/events/projector";
 import { GithubStore } from "../src/services/github/store";
 import { removeTree } from "./support/remove-tree";
@@ -11,7 +13,8 @@ import { removeTree } from "./support/remove-tree";
 /**
  * CDEN-12: `github_issues` -> `tracker_issues` plus `tracker_sync_state`. Every pre-existing
  * column and row survives, each row becomes a GitHub issue keyed `#<number>`, and replaying the
- * v0.7.12 parity fixture projects the same issues as before.
+ * v0.7.12 parity fixture projects the same issues as before. CDEN-20 extends the replay to every
+ * projection table v0.7.12 wrote (NFR-1).
  */
 
 const all = findMigrationsDir();
@@ -255,5 +258,89 @@ describe("tracker_issues migration", { timeout: 30_000 }, () => {
         ...Object.fromEntries(NEW_COLUMNS.slice(2).map((c) => [c, null])),
       });
     }
+  });
+
+  /**
+   * CDEN-20 (NFR-1): the same replay, compared with what the v0.7.12 projector itself wrote
+   * (`projections-0.7.12.json`, made by running caebbedd's `applyProjection` over the fixture).
+   * Every 0.7.12 column of every table holds the same values, the columns added since are NULL or
+   * the GitHub default, and no table gains rows that 0.7.12 did not write.
+   */
+  it("replays the v0.7.12 parity fixture into the projections v0.7.12 wrote", () => {
+    const fixtures = join(import.meta.dirname, "fixtures/parity-baseline");
+    const log = (
+      JSON.parse(readFileSync(join(fixtures, "event-log.json"), "utf8")) as { events: unknown[] }
+    ).events.map((e) => EventEnvelope.parse(e));
+    const baseline = (
+      JSON.parse(readFileSync(join(fixtures, "projections-0.7.12.json"), "utf8")) as {
+        tables: Record<string, Record<string, unknown>[]>;
+      }
+    ).tables;
+    const database = open(join(tempDir(), "replay.db"));
+    database.db.transaction((tx) => {
+      for (const e of log) applyProjection(tx, e);
+    });
+
+    const RENAMED: Record<string, string> = { github_issues: "tracker_issues" };
+    const sorted = (list: Record<string, unknown>[]) => list.map((r) => JSON.stringify(r)).sort();
+    const pick = (row: Record<string, unknown>, columns: string[]) =>
+      Object.fromEntries(columns.map((c) => [c, row[c]]));
+
+    // Every table 0.7.12 wrote: same rows, same values in each of its columns.
+    expect(Object.keys(baseline).sort()).toEqual([
+      "github_issues",
+      "github_prs",
+      "projects",
+      "sessions",
+    ]);
+    for (const [table, expected] of Object.entries(baseline)) {
+      const columns = Object.keys(expected[0] ?? {});
+      const now = rows(database, `SELECT * FROM ${RENAMED[table] ?? table}`);
+      expect(sorted(now.map((r) => pick(r, columns))), table).toEqual(sorted(expected));
+    }
+
+    // Columns added since 0.7.12: GitHub defaults, the rest NULL.
+    for (const row of rows(
+      database,
+      `SELECT number, ${NEW_COLUMNS.join(", ")} FROM tracker_issues`,
+    )) {
+      const { number, tracker, key, ...rest } = row;
+      expect({ tracker, key }).toEqual({ tracker: "github", key: `#${number}` });
+      expect(Object.values(rest).every((v) => v === null)).toBe(true);
+    }
+    // CDEN-14: a 0.7.12 project event has no tracker; the contract parses it as GitHub Issues,
+    // the default for a GitHub project, so the replay stores that default (migrated rows keep NULL,
+    // which reads the same).
+    expect(rows(database, "SELECT tracker FROM projects")).toEqual([
+      { tracker: '{"kind":"github"}' },
+    ]);
+    const projectRow = database.db.select().from(projects).get();
+    expect(projectRow && rowToProject(projectRow).tracker).toEqual({ kind: "github" });
+
+    // New tables stay empty: the projector writes no tracker sync state from this log.
+    expect(rows(database, "SELECT * FROM tracker_sync_state")).toEqual([]);
+    const tables = rows(
+      database,
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '%_fts_%'",
+    ).map((r) => String(r.name));
+    const written = tables.filter((t) => rows(database, `SELECT 1 FROM "${t}" LIMIT 1`).length);
+    expect(written.sort()).toEqual(
+      Object.keys(baseline)
+        .map((t) => RENAMED[t] ?? t)
+        .sort(),
+    );
+
+    // Session links: the issue each session started from, and the session each PR belongs to.
+    const links = (list: Record<string, unknown>[], columns: string[]) =>
+      sorted(list.map((r) => pick(r, columns)));
+    expect(links(rows(database, "SELECT * FROM sessions"), ["id", "issue", "pr"])).toEqual(
+      links(baseline.sessions ?? [], ["id", "issue", "pr"]),
+    );
+    expect(links(rows(database, "SELECT * FROM github_prs"), ["number", "session_id"])).toEqual(
+      links(baseline.github_prs ?? [], ["number", "session_id"]),
+    );
+    expect(rows(database, "SELECT session_id FROM github_prs WHERE session_id IS NULL")).toEqual(
+      [],
+    );
   });
 });
