@@ -89,7 +89,7 @@ Browser screenshots taken with `browser_screenshot` can go straight into evidenc
 
 ## Local-only projects
 
-A folder without a GitHub remote gets sessions, worktrees, checkpoints, diffs, the workbench and automations that don't need GitHub. GitHub lists are simply empty, and no GitHub request is ever made for it. Templates marked `requiresGithub` (issue triage, stale PR follow-up) aren't offered, and the factory modes need a GitHub project.
+A folder without a GitHub remote gets sessions, worktrees, checkpoints, diffs, the workbench and automations that don't need GitHub. GitHub lists are simply empty, and no GitHub request is ever made for it. Templates marked `requiresCodeHost` (stale PR follow-up) aren't offered, issue triage (`requiresTracker`) is offered only when the project has an issue tracker, and the factory modes need a GitHub project.
 
 ### When a folder gets a GitHub remote later
 
