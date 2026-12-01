@@ -12,8 +12,8 @@ import { hasWriteAccess, isTrustedAuthor, trustedLogins } from "./trust";
  * commented on (`lessons.ts`), because a lesson reaches every later brief in the project.
  *
  * A commenter is trusted like the author of a pull request review (`review-trust.ts`): write
- * access to the repository, the account CodeDen uses on GitHub, or one of the project's trusted
- * authors.
+ * access to the repository, the account CodeDen uses where the comment was written (its tracker
+ * for issues, GitHub for pull requests), or one of the project's trusted authors.
  */
 
 /** Someone the project doesn't trust who commented on an item's issue or pull request. */
@@ -45,9 +45,13 @@ export async function untrustedCommenters(
   if (targets.length === 0 || !ctx.codeHost.isGithubProject(item.projectId)) return [];
   try {
     const limits = ctx.projects.get(item.projectId).factoryLimits;
-    const trusted = trustedLogins(limits, await ctx.issues.viewerLogin(item.projectId));
+    // CodeDen is a different account on the tracker and on the code host: a pull request's
+    // commenters are checked against its code host login, an issue's against its tracker login.
+    const viewer = (pr: boolean) =>
+      pr ? ctx.codeHost.viewerLogin() : ctx.issues.viewerLogin(item.projectId);
     const found = new Map<string, Set<number>>();
     for (const { number, pr } of targets) {
+      const trusted = trustedLogins(limits, await viewer(pr));
       for (const c of await ctx.issues.commenters(item.projectId, number, { pr })) {
         if (isTrustedCommenter(c, trusted)) continue;
         const login = `@${c.login ?? "ghost"}`;

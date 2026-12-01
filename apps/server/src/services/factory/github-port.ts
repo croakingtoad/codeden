@@ -94,6 +94,11 @@ export type { FactoryIssues };
  */
 export interface FactoryCodeHost {
   isGithubProject(projectId: string): boolean;
+  /**
+   * The login CodeDen uses on the code host (always trusted on its pull requests); null when
+   * unknown. Not the tracker's login: the two name people in different namespaces.
+   */
+  viewerLogin(): Promise<string | null>;
   /** A PR as last synced (projection, no API call); null when unknown. */
   prRef(projectId: string, number: number): GitHubPrRef | null;
   /**
@@ -177,6 +182,10 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
 
   constructor(private readonly github: GithubService) {}
 
+  viewerLogin(): Promise<string | null> {
+    return this.github.viewerLogin();
+  }
+
   isGithubProject(projectId: string): boolean {
     try {
       this.github.githubRepo(projectId);
@@ -245,7 +254,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
     const repo = this.github.githubRepo(projectId);
     const found: PrEvidence = { screenshots: false, testOutput: false };
     // Evidence comments are on GitHub, written as the account CodeDen signs in with there.
-    const viewer = (await this.github.viewerLogin())?.toLowerCase() ?? null;
+    const viewer = (await this.viewerLogin())?.toLowerCase() ?? null;
     for (const number of [prNumber, ...(issueNumber ? [issueNumber] : [])]) {
       const comments = await this.github.client.run(async (o) =>
         o.paginate(o.rest.issues.listComments, {
