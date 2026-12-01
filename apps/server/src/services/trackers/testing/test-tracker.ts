@@ -93,6 +93,13 @@ export class TestTracker implements IssueTracker {
     this.prefix = opts.prefix ?? "TT";
     this.capabilities = { ...TEST_TRACKER_CAPABILITIES, ...opts.capabilities };
     this.me = { login: opts.login ?? "codeden", association: "member" };
+    // A capability that is off has no method, as the tracker contract expects.
+    const optional = this as Partial<
+      Pick<IssueTracker, "listPhases" | "setChecklistItem" | "link">
+    >;
+    if (!this.capabilities.phases) optional.listPhases = undefined;
+    if (!this.capabilities.checklists) optional.setChecklistItem = undefined;
+    if (!this.capabilities.dependencies) optional.link = undefined;
   }
 
   // Changes from outside CodeDen.
@@ -202,7 +209,10 @@ export class TestTracker implements IssueTracker {
     }));
     created.links = (req.blockedBy ?? []).map((key) => ({ kind: "blocked_by", key }));
     for (const key of req.blockedBy ?? []) {
-      this.byKey(project.id, key).links.push({ kind: "blocks", key: created.issue.key });
+      // Through `change`, so the blocker's revision moves and `sync` reports it.
+      this.change(project.id, this.byKey(project.id, key).issue, (s) =>
+        s.links.push({ kind: "blocks", key: created.issue.key }),
+      );
     }
     this.refresh(project.id, created);
     if (parent) this.refresh(project.id, parent);

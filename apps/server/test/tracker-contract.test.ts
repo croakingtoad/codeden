@@ -1,8 +1,12 @@
 import type { Project } from "@codeden/contracts";
+import { describe, expect, it } from "vitest";
 import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
-import { TestTracker } from "../src/services/trackers/testing/test-tracker";
+import {
+  TestTracker,
+  type TestTrackerOptions,
+} from "../src/services/trackers/testing/test-tracker";
 import { createGithubEnv } from "./support/github-env";
-import { describeTrackerContract } from "./support/tracker-contract";
+import { type ContractHarness, describeTrackerContract } from "./support/tracker-contract";
 
 /** CDEN-18: every tracker adapter passes the same contract. */
 
@@ -32,21 +36,49 @@ describeTrackerContract("GithubIssuesTracker (fake GitHub)", () => {
 
 const project = { id: "p-test", name: "Test" } as Project;
 
-describeTrackerContract("TestTracker", () => {
-  const tracker = new TestTracker();
-  tracker.addPhase(project, {
-    id: "cycle-1",
-    name: "Cycle 1",
-    startsAt: "2026-11-01T00:00:00.000Z",
-    endsAt: null,
-  });
-  return {
-    tracker,
-    project,
-    seed: (issue) => tracker.seed(project, issue),
-    touch: (ref) => tracker.touch(project, ref),
-    addComment: (ref, author, body) => tracker.addComment(project, ref, author, body),
-    defineLabel: (name) => tracker.defineLabel(project, name),
-    close: () => {},
+function testTrackerHarness(opts?: TestTrackerOptions): () => ContractHarness {
+  return () => {
+    const tracker = new TestTracker(opts);
+    tracker.addPhase(project, {
+      id: "cycle-1",
+      name: "Cycle 1",
+      startsAt: "2026-11-01T00:00:00.000Z",
+      endsAt: null,
+    });
+    return {
+      tracker,
+      project,
+      seed: (issue) => tracker.seed(project, issue),
+      touch: (ref) => tracker.touch(project, ref),
+      addComment: (ref, author, body) => tracker.addComment(project, ref, author, body),
+      defineLabel: (name) => tracker.defineLabel(project, name),
+      close: () => {},
+    };
   };
+}
+
+describeTrackerContract("TestTracker", testTrackerHarness());
+
+// CDEN-74: a capability that is off takes its method away.
+describeTrackerContract(
+  "TestTracker (no phases, checklists or dependencies)",
+  testTrackerHarness({ capabilities: { phases: false, checklists: false, dependencies: false } }),
+);
+
+describe("TestTracker", () => {
+  it("reports the blocker as changed when an issue is created blocked by it (CDEN-74)", async () => {
+    const tracker = new TestTracker();
+    const blocker = tracker.seed(project, { title: "First" });
+    const { cursor } = await tracker.sync(project, null);
+    const created = await tracker.createIssue(project, {
+      title: "Then",
+      body: "",
+      labels: [],
+      blockedBy: [blocker.key],
+    });
+    const result = await tracker.sync(project, cursor);
+    expect(result.issues.map((i) => i.key).sort()).toEqual([blocker.key, created.key].sort());
+    const links = (await tracker.getIssue(project, blocker)).links;
+    expect(links).toContainEqual({ kind: "blocks", key: created.key });
+  });
 });
