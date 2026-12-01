@@ -212,7 +212,10 @@ describe("re-detection over HTTP and across restarts", () => {
     expect(warned.project.remoteWarning?.code).toBe("github_remote_missing");
     const disconnected = await api("POST", `/projects/${id}/disconnect-github`);
     expect(disconnected.status).toBe(200);
-    expect(Project.parse((await api("GET", `/projects/${id}`)).body).kind).toBe("local");
+    expect(Project.parse((await api("GET", `/projects/${id}`)).body)).toMatchObject({
+      kind: "local",
+      tracker: null,
+    });
 
     expect((await api("POST", "/projects/nope/refresh")).status).toBe(404);
   });
