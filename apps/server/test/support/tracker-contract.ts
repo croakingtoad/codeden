@@ -212,7 +212,10 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
         expect(phases).toBeDefined();
         for (const phase of phases ?? []) TrackerPhase.parse(phase);
         const first = phases?.[0];
-        if (!first) return;
+        if (!first) {
+          expect(phases).toEqual([]);
+          return;
+        }
         const created = await h.tracker.createIssue(h.project, {
           title: "In a phase",
           body: "",
@@ -258,8 +261,21 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
       });
 
       it("nests issues only where the tracker has a hierarchy", async () => {
-        if (h.tracker.capabilities.hierarchy === 0) return;
         const epic = h.seed({ title: "Epic" });
+        if (h.tracker.capabilities.hierarchy === 0) {
+          // A flat tracker ignores `parent` and leaves the lifecycle fields out or null.
+          const flat = await h.tracker.createIssue(h.project, {
+            title: "Child",
+            body: "",
+            labels: [],
+            parent: epic.key,
+          });
+          expect(flat.parentKey ?? null).toBeNull();
+          const parent = await h.tracker.getIssue(h.project, epic);
+          expect(parent.children ?? []).toEqual([]);
+          expect(parent.childCount ?? null).toBeNull();
+          return;
+        }
         const child = await h.tracker.createIssue(h.project, {
           title: "Child",
           body: "",
