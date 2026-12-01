@@ -241,6 +241,31 @@ describe("github sync", () => {
     expect(types(mark).filter((t) => t === "issue.updated")).toHaveLength(2);
   });
 
+  it("reports a person's comment that lands around CodeDen's own write (CDEN-70)", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 7, body: "Repro attached", author: "lee", createdAt: env.gh.tick() }),
+    );
+    await env.service.triageIssue(P, 1, {
+      decision: "needs_info",
+      labels: [],
+      removeLabels: [],
+      comment: "Which version?",
+      close: false,
+    });
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 8, body: "v0.7.12", author: "lee", createdAt: env.gh.tick() }),
+    );
+    await env.service.syncNow(P);
+
+    const commented = env.events.slice(mark).filter((e) => e.type === "issue.commented");
+    const lists = commented.map((e) => (e.payload as { comments: Array<{ id: number }> }).comments);
+    expect(lists.every((l) => l.length > 0)).toBe(true);
+    expect(lists.flat().map((c) => c.id)).toEqual([7, expect.any(Number), 8]);
+  });
+
   it("backs off on rate limits", async () => {
     env.gh.rateLimited = true;
     await expect(env.service.syncNow(P)).rejects.toBeInstanceOf(GithubRateLimitError);

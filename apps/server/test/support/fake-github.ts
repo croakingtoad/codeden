@@ -195,14 +195,17 @@ export class FakeGithub {
       const issue = this.issues.get(Number(m[1]));
       if (!issue) return notFound;
       if (method === "GET") {
+        const since = query.get("since");
         return ok(
-          issue.comments.map((c) => ({
-            id: c.id,
-            body: c.body,
-            user: { login: c.author },
-            created_at: c.createdAt,
-            html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
-          })),
+          issue.comments
+            .filter((c) => !since || c.createdAt >= since)
+            .map((c) => ({
+              id: c.id,
+              body: c.body,
+              user: { login: c.author },
+              created_at: c.createdAt,
+              html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
+            })),
         );
       }
       const comment = {
