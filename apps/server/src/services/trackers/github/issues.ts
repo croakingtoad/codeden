@@ -180,7 +180,6 @@ export function newComment(c: {
   };
 }
 
-/** Comment on an issue or a PR conversation (PRs are issues for comments). */
 /**
  * Hidden marker on every comment CodeDen posts, so the sync can tell them apart from people's
  * comments (they are written with the user's own token) and never triggers on its own words.
@@ -198,6 +197,7 @@ export function withoutMarker(body: string): string {
   return body.replace(MARKER_SUFFIX, "").replace(CODEDEN_COMMENT_MARKER, "");
 }
 
+/** Comment on an issue or a PR conversation (PRs are issues for comments). */
 export async function commentOnIssue(
   deps: Pick<IssueDeps, "client">,
   repo: GitHubRepo,
