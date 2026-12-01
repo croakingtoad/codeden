@@ -60,6 +60,7 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
@@ -118,6 +119,8 @@ export interface ServicesOptions {
     AutomationServiceDeps,
     "now" | "scheduler" | "templatesDir" | "rescanMs" | "fetch"
   >;
+  /** The issue trackers projects resolve (plan §4.1); none are registered yet (tests pass fakes). */
+  trackers?: TrackerRegistry;
   /** Factory loop timings and its GitHub port (§10.1; tests pass a scripted GitHub). */
   factory?: FactoryOptions & { github?: FactoryGithub };
   /** How the hosting process was started and how it restarts into another version (§16). */
@@ -185,6 +188,8 @@ export interface AppServices {
   orchestration: OrchestrationService;
   /** GitHub connection, issue/PR sync, PRs and evidence (§9). */
   github: GithubService;
+  /** Each project's issue tracker, by its tracker config; null means the project has no issues. */
+  trackers: TrackerRegistry;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
   usage: UsageService;
   /** Automations: definitions, scheduler, runs and issue triage (§10). */
@@ -340,6 +345,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     ...opts.github,
     log: opts.log,
   });
+  // Not consulted yet: GitHub issues still go through `github` until they move behind the seam.
+  const trackers = opts.trackers ?? new TrackerRegistry();
   // The factory and issue triage share it, so both trust the same issue authors.
   const factoryGithub = opts.factory?.github ?? new GithubFactoryPort(github);
   const trustedAuthors = projectTrustedAuthors(projects);
@@ -558,6 +565,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       isRemote: (sessionId) => isRemoteRunner(runners.forSession(sessionId)),
     }),
     github,
+    trackers,
     orchestration,
     automations,
     userHome,
