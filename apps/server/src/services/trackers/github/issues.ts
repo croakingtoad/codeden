@@ -7,6 +7,7 @@ import {
   type GithubLabelRequest,
   type GithubNewComment,
   type NewEvent,
+  type TrackerComment,
   type TriageIssueRequest,
   type TriageIssueResult,
 } from "@codeden/contracts";
@@ -83,18 +84,10 @@ export async function fillNewComments(
         });
         return res.data;
       });
-      payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => {
-        const raw = c.body ?? "";
-        const body = withoutMarker(raw);
-        return {
-          id: c.id,
-          author: c.user?.login ?? null,
-          body: body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) : body,
-          createdAt: c.created_at,
-          url: c.html_url,
-          fromCodeden: isCodedenComment(raw),
-        };
-      });
+      payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => ({
+        ...newComment(c),
+        fromCodeden: isCodedenComment(c.body ?? ""),
+      }));
     } catch (error) {
       deps.log?.(`github sync: comments of #${payload.issue.number}: ${errorMessage(error)}`);
     }
@@ -168,6 +161,23 @@ export async function createIssue(
     return res.data as RestIssue;
   });
   return project(deps, projectId, repo, raw);
+}
+
+/** A listed GitHub comment as CodeDen keeps it: CodeDen's marker stripped, the body capped. */
+export function newComment(c: {
+  id: number;
+  body?: string | null;
+  user?: { login: string } | null;
+  created_at: string;
+  html_url: string;
+}): TrackerComment {
+  return {
+    id: c.id,
+    author: c.user?.login ?? null,
+    body: withoutMarker(c.body ?? "").slice(0, BODY_LIMIT),
+    createdAt: c.created_at,
+    url: c.html_url,
+  };
 }
 
 /** Comment on an issue or a PR conversation (PRs are issues for comments). */

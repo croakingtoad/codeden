@@ -95,16 +95,7 @@ export class GithubIssuesTracker implements IssueTracker {
         per_page: 100,
       }),
     );
-    return listed.slice(sinceCount).map((c) => {
-      const body = issues.withoutMarker(c.body ?? "");
-      return {
-        id: c.id,
-        author: c.user?.login ?? null,
-        body: body.length > issues.BODY_LIMIT ? body.slice(0, issues.BODY_LIMIT) : body,
-        createdAt: c.created_at,
-        url: c.html_url,
-      };
-    });
+    return listed.slice(sinceCount).map(issues.newComment);
   }
 
   getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {
