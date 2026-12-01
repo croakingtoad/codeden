@@ -19,7 +19,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { trackerIssues } from "../../db/schema";
 import { badRequest, conflict } from "../errors";
-import type { FactoryGithub } from "../factory/github-port";
+import type { FactoryIssues } from "../factory/issues-port";
 import { hasWriteAccess, isTrustedAuthor, trustedLogins } from "../factory/trust";
 import { rowToIssue } from "../github/rows";
 import type { InboxService } from "../inbox-service";
@@ -29,7 +29,7 @@ import type { SessionService } from "../sessions/session-service";
 import { issueSessionPrompt, triageRequestText } from "./triage-prompts";
 
 /** What triage asks GitHub to decide whether an issue's author is trusted. */
-export type TriageGithub = Pick<FactoryGithub, "viewerLogin" | "issueAuthor">;
+export type TriageGithub = Pick<FactoryIssues, "viewerLogin" | "issueAuthor">;
 
 /** Whether an issue's author may have work started for them without asking. */
 export interface AuthorTrust {

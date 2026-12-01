@@ -17,7 +17,8 @@ import { AutomationService, type AutomationServiceDeps } from "./automations/aut
 import { BrowserService } from "./browser/browser-service";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
-import { type FactoryGithub, GithubFactoryPort } from "./factory/github-port";
+import { type FactoryGithub, GithubFactoryCodeHost } from "./factory/github-port";
+import { GithubFactoryIssues } from "./factory/issues-port";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
 import { createGitBroker, type GitBroker } from "./git-broker";
@@ -352,8 +353,10 @@ export function createServices(opts: ServicesOptions): AppServices {
     new TrackerRegistry([
       new GithubIssuesTracker({ client: github.client, store: github.data, events: opts.store }),
     ]);
-  // The factory and issue triage share it, so both trust the same issue authors.
-  const factoryGithub = opts.factory?.github ?? new GithubFactoryPort(github);
+  // The factory and issue triage share the issues port, so both trust the same issue authors.
+  const githubIssues = new GithubFactoryIssues(github);
+  const factoryIssues = opts.factory?.github ?? githubIssues;
+  const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github, githubIssues);
   const trustedAuthors = projectTrustedAuthors(projects);
   const setup = new SetupService({
     exec,
@@ -382,7 +385,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     repo: sessionRepo,
     inbox,
     orchestration: () => services.orchestration,
-    github: factoryGithub,
+    github: factoryIssues,
     home: opts.paths.home,
     ...opts.automations,
     log: opts.log,
@@ -441,7 +444,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     notify: (draft, wake) => orchestration.notify(draft, wake),
     settings: opts.settings,
     exec,
-    github: factoryGithub,
+    issues: factoryIssues,
+    codeHost: factoryCodeHost,
     complete: (job, system, prompt) => utility.complete(job, system, prompt),
     archiveSession: (id) => worktreeCleanup.archive(id),
     options: opts.factory,

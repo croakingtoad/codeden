@@ -42,13 +42,13 @@ export async function untrustedCommenters(
     ...(item.issue ? [{ number: item.issue.number, pr: false }] : []),
     ...(item.pr ? [{ number: item.pr.number, pr: true }] : []),
   ];
-  if (targets.length === 0 || !ctx.github.isGithubProject(item.projectId)) return [];
+  if (targets.length === 0 || !ctx.codeHost.isGithubProject(item.projectId)) return [];
   try {
     const limits = ctx.projects.get(item.projectId).factoryLimits;
-    const trusted = trustedLogins(limits, await ctx.github.viewerLogin());
+    const trusted = trustedLogins(limits, await ctx.issues.viewerLogin());
     const found = new Map<string, Set<number>>();
     for (const { number, pr } of targets) {
-      for (const c of await ctx.github.commenters(item.projectId, number, { pr })) {
+      for (const c of await ctx.issues.commenters(item.projectId, number, { pr })) {
         if (isTrustedCommenter(c, trusted)) continue;
         const login = `@${c.login ?? "ghost"}`;
         found.set(login, (found.get(login) ?? new Set()).add(number));

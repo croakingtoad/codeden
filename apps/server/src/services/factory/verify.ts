@@ -65,7 +65,7 @@ export async function advanceVerifying(
   // Ready and waiting for a person: the synced PR says when they merge or close it; GitHub
   // itself is asked again only every few minutes (new commits, CI, conflicts).
   if (item.nudges.ready && !mayAutoMerge(item, project.factoryLimits)) {
-    const ref = ctx.github.prRef(project.id, item.pr.number);
+    const ref = ctx.codeHost.prRef(project.id, item.pr.number);
     if (ref && (ref.state === "merged" || ref.state === "closed")) {
       prDecidedOutside(ctx, item, ref);
       return loop;
@@ -77,7 +77,7 @@ export async function advanceVerifying(
   }
   let pr: FactoryPr;
   try {
-    pr = await ctx.github.prDetails(project.id, item.pr.number);
+    pr = await ctx.codeHost.prDetails(project.id, item.pr.number);
   } catch (error) {
     ctx.store.updateItem(item.id, (i) => ({
       ...i,
@@ -234,7 +234,7 @@ async function gatherEvidence(
   if (!wantScreens && !wantTests) return { screenshots: null, testOutput: null };
   let found = evidenceCache.get(headKey);
   if (!found || (wantScreens && !found.screenshots) || (wantTests && !found.testOutput)) {
-    const looked = await ctx.github
+    const looked = await ctx.codeHost
       .evidence(project.id, pr.ref.number, item.issue?.number ?? null)
       .catch(() => null);
     if (!looked) return { screenshots: null, testOutput: null };
