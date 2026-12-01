@@ -16,7 +16,7 @@ export const listIssues = defineTool({
     limit: z.int().min(1).max(100).optional(),
   }),
   handler: async (query, { services, projectId }) => {
-    const issues = await services.orchestration.github.listIssues(
+    const issues = await services.orchestration.issues.listIssues(
       githubProject(services, projectId),
       query,
     );
@@ -33,7 +33,7 @@ export const getIssue = defineTool({
   isAvailable: inGithubProject,
   input: z.object({ number: z.int().positive() }),
   handler: async ({ number }, { services, projectId }) =>
-    services.orchestration.github.getIssue(githubProject(services, projectId), number),
+    services.orchestration.issues.getIssue(githubProject(services, projectId), number),
 });
 
 /** `triage_issue` (§8.3, §10 issue triage): labels, comment, accept or decline. */
@@ -53,7 +53,7 @@ export const triageIssue = defineTool({
     close: z.boolean().optional(),
   }),
   handler: async ({ number, ...triage }, { services, projectId }) =>
-    services.orchestration.github.triageIssue(githubProject(services, projectId), number, triage),
+    services.orchestration.issues.triageIssue(githubProject(services, projectId), number, triage),
 });
 
 /** `create_issue` (§8.3). */
@@ -70,5 +70,5 @@ export const createIssue = defineTool({
     labels: z.array(z.string()).optional(),
   }),
   handler: async (issue, { services, projectId }) =>
-    services.orchestration.github.createIssue(githubProject(services, projectId), issue),
+    services.orchestration.issues.createIssue(githubProject(services, projectId), issue),
 });

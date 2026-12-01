@@ -27,12 +27,12 @@ import { projectTrustedAuthors } from "./github/review-trust";
 import { ImageService } from "./images/image-service";
 import { InboxService } from "./inbox-service";
 import { RunFailedSettler } from "./inbox-settle";
-import { GithubServicePort } from "./orchestration/github-port";
+import { TrackerIssuesPort } from "./orchestration/issues-port";
 import {
   type OrchestrationOptions,
   OrchestrationService,
 } from "./orchestration/orchestration-service";
-import type { AutomationPort, GithubPort } from "./orchestration/ports";
+import type { AutomationPort, IssuesPort } from "./orchestration/ports";
 import { ProjectService } from "./projects/project-service";
 import { ProjectRedetector } from "./projects/redetector";
 import { ProviderHistoryService } from "./providers/history";
@@ -113,7 +113,7 @@ export interface ServicesOptions {
     "fetch" | "platform" | "runtimePins" | "models" | "loadRuntime" | "idleUnloadMs"
   >;
   /** Orchestration seams and timings (§8): GitHub and automation ports, wake debounce. */
-  orchestration?: OrchestrationOptions & { github?: GithubPort; automation?: AutomationPort };
+  orchestration?: OrchestrationOptions & { issues?: IssuesPort; automation?: AutomationPort };
   /** GitHub API transport and poll intervals (tests point them at a fake GitHub). */
   github?: Pick<GithubServiceDeps, "fetch" | "baseUrl" | "idleIntervalMs" | "activeIntervalMs">;
   /** Automation clock, scheduler timings and file rescans (tests). */
@@ -347,7 +347,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     ...opts.github,
     log: opts.log,
   });
-  // Not consulted yet: callers still reach GitHub issues through `github` (CDEN-14, CDEN-15).
+  // The PM issue tools use it; other callers still reach GitHub issues through `github` (CDEN-14).
   const trackers =
     opts.trackers ??
     new TrackerRegistry([
@@ -407,7 +407,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     settings: opts.settings,
     runner: opts.runner,
     artifacts,
-    github: opts.orchestration?.github ?? new GithubServicePort(github),
+    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data),
     trustedAuthors,
     automation: opts.orchestration?.automation ?? automations,
     timezone: () => usage.timezone(),

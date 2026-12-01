@@ -159,6 +159,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
       remoteUrl: "https://github.com/acme/widgets.git",
       defaultBranch: "main",
     },
+    tracker: { kind: "github" },
   } as Project;
   const localProject = {
     ...base,

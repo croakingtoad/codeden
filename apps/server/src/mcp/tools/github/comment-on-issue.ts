@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { defineTool, ToolError } from "../../define";
+import { projectFor } from "../shared/helpers";
 import { inGithubProject } from "./available";
 
 /** `comment_on_issue` (§8.3): a comment on an issue or a PR conversation. */
@@ -20,11 +21,11 @@ export const commentOnIssueTool = defineTool({
     if (!number) throw new ToolError("Pass the issue or PR number");
     const footer =
       session && session.role === "agent" ? `\n\n<sub>CodeDen session \`${session.id}\`</sub>` : "";
-    const comment = await services.github.commentOnIssue(
-      projectId,
+    const comment = await services.orchestration.issues.comment(
+      projectFor(services, projectId),
       number,
       `${input.body}${footer}`,
     );
-    return `Commented on #${number}: ${comment.url}`;
+    return `Commented on ${comment.key}: ${comment.url}`;
   },
 });
