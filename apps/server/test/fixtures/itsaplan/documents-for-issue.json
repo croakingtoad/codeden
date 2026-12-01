@@ -1,0 +1,25 @@
+{
+  "endpoint": "GET /projects/:projectKey/documents/for-issue/:issueId",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/documents/for-issue/379",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "documentId": 4,
+        "title": "PRD: Pluggable issue trackers in CodeDen (itsaplan first)",
+        "icon": null,
+        "isPrivate": false,
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.407Z"
+      }
+    ]
+  },
+  "notes": ["Docs linked to an issue. Links are not inherited: the child issue 400 returned []."]
+}

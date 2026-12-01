@@ -1,0 +1,36 @@
+{
+  "endpoint": "POST /agent-runs/claim",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:26, modules/agents/runner/model.ts:7-20 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-runs/claim",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "run": {
+        "id": 1234,
+        "trigger": "mention",
+        "prompt": "<framed task, passed on stdin>",
+        "systemPrompt": "<instructions about the run>",
+        "attempts": 1,
+        "traceEvents": true,
+        "issueId": 400,
+        "issueIdentifier": "CDEN-24"
+      }
+    }
+  },
+  "emptyResponse": {
+    "status": 200,
+    "body": {
+      "run": null
+    }
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "trigger: mention | delegation | field | schedule | manual | status | event | api. The run is leased; heartbeat or report a result before the lease ends, or it is handed out again."
+  ]
+}

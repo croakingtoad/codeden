@@ -1,0 +1,29 @@
+{
+  "endpoint": "POST /projects/:projectKey/labels",
+  "source": "derived from code itsaplan apps/api/src/modules/labels/index.ts:29, modules/labels/model.ts:7,23, modules/labels/service.ts:62 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/projects/CDEN/labels",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "name": "codeden",
+      "color": "#6b7280",
+      "groupId": null
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": 99,
+      "projectId": 8,
+      "groupId": null,
+      "name": "codeden",
+      "color": "#6b7280"
+    }
+  },
+  "notes": [
+    "color is optional (default #6b7280), groupId optional. A duplicate name answers 409 {\"error\":\"A record with this name already exists.\"}."
+  ]
+}

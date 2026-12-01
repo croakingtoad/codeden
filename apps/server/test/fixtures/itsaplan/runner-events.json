@@ -1,0 +1,72 @@
+{
+  "endpoint": "POST /agent-runs/:runId/events",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:60, modules/agents/runner/model.ts:38,50, modules/agents/model.ts:145-217 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-runs/1234/events",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "attempt": 1,
+      "offset": 0,
+      "sessionId": "11111111-1111-4111-8111-111111111111",
+      "events": [
+        {
+          "type": "RUN_STARTED"
+        },
+        {
+          "type": "TEXT_MESSAGE_START",
+          "messageId": "m1",
+          "role": "assistant"
+        },
+        {
+          "type": "TEXT_MESSAGE_CONTENT",
+          "messageId": "m1",
+          "delta": "Working on it."
+        },
+        {
+          "type": "TEXT_MESSAGE_END",
+          "messageId": "m1"
+        },
+        {
+          "type": "TOOL_CALL_START",
+          "toolCallId": "t1",
+          "toolCallName": "bash"
+        },
+        {
+          "type": "TOOL_CALL_ARGS",
+          "toolCallId": "t1",
+          "delta": "{\"command\":\"ls\"}"
+        },
+        {
+          "type": "TOOL_CALL_END",
+          "toolCallId": "t1"
+        },
+        {
+          "type": "TOOL_CALL_RESULT",
+          "messageId": "m2",
+          "toolCallId": "t1",
+          "content": "README.md",
+          "role": "tool"
+        },
+        {
+          "type": "RUN_FINISHED"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "nextOffset": 9,
+      "truncated": false,
+      "canceled": false
+    }
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "AG-UI events, 1-200 per batch, ordered and idempotent by offset. Also RUN_ERROR {message, code?}. Text delta max 12000 chars, tool args/result max 32000.",
+    "sessionId must be a uuid. 409 \"Unexpected trace offset\" when offset > nextOffset, 409 \"Session is already bound to this attempt\" on a different sessionId (modules/agents/runner/run-events.ts:46-48)."
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "endpoint": "POST /agent-chats/:messageId/result",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/chat/index.ts:237, modules/agents/chat/model.ts:90 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-chats/5678/result",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "status": "success",
+      "error": null,
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 300
+      }
+    }
+  },
+  "response": {
+    "status": 204,
+    "body": null
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL."
+  ]
+}

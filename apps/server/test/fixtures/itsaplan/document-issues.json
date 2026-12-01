@@ -1,0 +1,89 @@
+{
+  "endpoint": "GET /projects/:projectKey/documents/:documentId/issues",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/documents/4/issues",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "issueId": 377,
+        "sequenceNumber": 1,
+        "identifier": "CDEN-1",
+        "title": "Reverse Engineer CodeDen for new feature",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.482Z",
+        "source": null
+      },
+      {
+        "issueId": 378,
+        "sequenceNumber": 2,
+        "identifier": "CDEN-2",
+        "title": "E001: PR A — Tracker seam + GitHub adapter (upstream candidate)",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.398Z",
+        "source": null
+      },
+      {
+        "issueId": 379,
+        "sequenceNumber": 3,
+        "identifier": "CDEN-3",
+        "title": "E002: PR B — itsaplan adapter core",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.407Z",
+        "source": null
+      },
+      {
+        "issueId": 380,
+        "sequenceNumber": 4,
+        "identifier": "CDEN-4",
+        "title": "E003: PR C — itsaplan identity, settings and wiring",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.424Z",
+        "source": null
+      },
+      {
+        "issueId": 381,
+        "sequenceNumber": 5,
+        "identifier": "CDEN-5",
+        "title": "E004: PR D — Full lifecycle: epics, subtasks, cycles, dependencies, checklists",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.437Z",
+        "source": null
+      },
+      {
+        "issueId": 382,
+        "sequenceNumber": 6,
+        "identifier": "CDEN-6",
+        "title": "E005: PR E — Software factory on trackers",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.447Z",
+        "source": null
+      },
+      {
+        "issueId": 383,
+        "sequenceNumber": 7,
+        "identifier": "CDEN-7",
+        "title": "E006: PR F — Runner claim: delegate to CodeDen from itsaplan",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.461Z",
+        "source": null
+      },
+      {
+        "issueId": 384,
+        "sequenceNumber": 8,
+        "identifier": "CDEN-8",
+        "title": "E007: v1 acceptance — dogfood a full cycle on a real itsaplan project",
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:04.472Z",
+        "source": null
+      }
+    ]
+  },
+  "notes": ["Reverse direction: the work items linked to a document."]
+}

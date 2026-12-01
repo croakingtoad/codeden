@@ -1,0 +1,76 @@
+{
+  "endpoint": "GET /issues/:issueId/feed?filter=comments",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised); sample from another project, CDEN has no comments yet",
+  "request": {
+    "method": "GET",
+    "path": "/issues/50/feed",
+    "query": {
+      "filter": "comments",
+      "limit": "2"
+    },
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "id": 419,
+          "issueId": 50,
+          "kind": "comment",
+          "replyToId": null,
+          "actorUserId": "9a4915d2-83ad-4028-8439-afe1340d34ed",
+          "actorName": "Gary GitHub",
+          "actorSource": null,
+          "body": "<comment markdown body>",
+          "action": null,
+          "payload": {},
+          "createdAt": "2026-11-06T17:36:53.620Z",
+          "editedAt": null,
+          "reactions": [],
+          "repositoryComment": null
+        },
+        {
+          "id": 437,
+          "issueId": 50,
+          "kind": "comment",
+          "replyToId": 419,
+          "actorUserId": "9a4915d2-83ad-4028-8439-afe1340d34ed",
+          "actorName": "Gary GitHub",
+          "actorSource": null,
+          "body": "<comment markdown body>",
+          "action": null,
+          "payload": {},
+          "createdAt": "2026-11-06T21:18:30.853Z",
+          "editedAt": null,
+          "reactions": [],
+          "repositoryComment": null
+        },
+        {
+          "id": 449,
+          "issueId": 50,
+          "kind": "comment",
+          "replyToId": 419,
+          "actorUserId": "9a4915d2-83ad-4028-8439-afe1340d34ed",
+          "actorName": "Gary GitHub",
+          "actorSource": null,
+          "body": "<comment markdown body>",
+          "action": null,
+          "payload": {},
+          "createdAt": "2026-11-06T21:21:29.115Z",
+          "editedAt": null,
+          "reactions": [],
+          "repositoryComment": null
+        }
+      ],
+      "nextCursor": null
+    }
+  },
+  "notes": [
+    "This is the activity endpoint (MCP list_issue_activity). filter: comments | history | worklog; omit for all.",
+    "order: desc (default, newest first) | asc. limit 1-100, default 25. Keyset paging: pass nextCursor back as cursor; null on the last page.",
+    "A page holds top-level entries; replies carry replyToId. Empty: {\"items\":[],\"nextCursor\":null}."
+  ]
+}

@@ -1,0 +1,487 @@
+{
+  "endpoint": "GET /projects/:projectKey",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "project": {
+        "id": 8,
+        "teamId": 1,
+        "teamName": "TEAM",
+        "teamRef": "team",
+        "key": "CDEN",
+        "ref": "team.CDEN",
+        "name": "CodeDen",
+        "description": "<project description>",
+        "mcpEnabled": true,
+        "teamMcpEnabled": true,
+        "initiativesEnabled": true,
+        "dashboardsEnabled": true,
+        "documentsEnabled": true,
+        "notesEnabled": true,
+        "cyclesEnabled": true,
+        "subtasksEnabled": true,
+        "checklistsEnabled": true,
+        "issueStatsEnabled": true,
+        "pointsEstimateEnabled": false,
+        "timeEstimateEnabled": false,
+        "timeLoggingEnabled": false,
+        "requireClosedChecklists": true,
+        "availableFeatures": [
+          "dashboards",
+          "initiatives",
+          "cycles",
+          "documents",
+          "notes",
+          "subtasks",
+          "checklists",
+          "issueStats"
+        ],
+        "archivedAt": null,
+        "createdAt": "2026-11-30T18:21:31.633Z"
+      },
+      "columns": [
+        {
+          "id": 46,
+          "projectId": 8,
+          "name": "Backlog",
+          "stateType": "backlog",
+          "color": "#71717a",
+          "position": 0,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 51,
+          "projectId": 8,
+          "name": "Triage",
+          "stateType": "backlog",
+          "color": "#a855f7",
+          "position": 1,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 47,
+          "projectId": 8,
+          "name": "Todo",
+          "stateType": "unstarted",
+          "color": "#6b7280",
+          "position": 2,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 48,
+          "projectId": 8,
+          "name": "In Progress",
+          "stateType": "started",
+          "color": "#eab308",
+          "position": 3,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 52,
+          "projectId": 8,
+          "name": "GitHub",
+          "stateType": "started",
+          "color": "#3b82f6",
+          "position": 4,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 49,
+          "projectId": 8,
+          "name": "Done",
+          "stateType": "completed",
+          "color": "#22c55e",
+          "position": 5,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        },
+        {
+          "id": 50,
+          "projectId": 8,
+          "name": "Canceled",
+          "stateType": "canceled",
+          "color": "#ef4444",
+          "position": 6,
+          "wipLimit": null,
+          "wipMode": "soft",
+          "autoAssignUserId": null
+        }
+      ],
+      "issueTypes": [
+        {
+          "id": 34,
+          "projectId": 8,
+          "name": "Feature",
+          "icon": "",
+          "color": "#8b5cf6",
+          "isDefault": true,
+          "position": 0
+        },
+        {
+          "id": 35,
+          "projectId": 8,
+          "name": "Bug",
+          "icon": "",
+          "color": "#e11d48",
+          "isDefault": false,
+          "position": 1
+        },
+        {
+          "id": 36,
+          "projectId": 8,
+          "name": "Task",
+          "icon": "",
+          "color": "#0ea5e9",
+          "isDefault": false,
+          "position": 2
+        },
+        {
+          "id": 37,
+          "projectId": 8,
+          "name": "Tech debt",
+          "icon": "",
+          "color": "#f97316",
+          "isDefault": false,
+          "position": 3
+        },
+        {
+          "id": 38,
+          "projectId": 8,
+          "name": "Research",
+          "icon": "",
+          "color": "#14b8a6",
+          "isDefault": false,
+          "position": 4
+        }
+      ],
+      "labels": [
+        {
+          "id": 13,
+          "projectId": 8,
+          "groupId": null,
+          "name": "found-by-agent",
+          "color": "#a855f7"
+        }
+      ],
+      "labelGroups": [],
+      "assignees": [
+        {
+          "userId": "fedc70aa-490c-4cd4-b7ae-f327e64306b1",
+          "name": "Claude Monet",
+          "email": "<agent-user-id>@agents.local",
+          "username": "monet",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "942ff0f7-efa0-4723-80cf-9ec81b93d070",
+          "name": "Freddy Frontend",
+          "email": "<agent-user-id>@agents.local",
+          "username": "freddy",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "9a4915d2-83ad-4028-8439-afe1340d34ed",
+          "name": "Gary GitHub",
+          "email": "<agent-user-id>@agents.local",
+          "username": "gary",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "00000000-0000-4000-8000-000000000001",
+          "name": "human",
+          "email": "user@example.invalid",
+          "username": "human",
+          "image": null,
+          "kind": "member",
+          "agentKind": null,
+          "restrictedToUserId": null,
+          "respondsToMention": null,
+          "canReadWorkItems": true,
+          "canAssign": true
+        },
+        {
+          "userId": "de867466-c8f7-4316-b933-e85ad2a85254",
+          "name": "Orville Orchestrator",
+          "email": "<agent-user-id>@agents.local",
+          "username": "orville",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "935e556b-46e6-408a-adce-69a37ed0ccc9",
+          "name": "Patrick Ponytail",
+          "email": "<agent-user-id>@agents.local",
+          "username": "patrick",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "abf669c8-3235-4753-ac8c-9c98dd07c9b2",
+          "name": "Quality Control Gate",
+          "email": "<agent-user-id>@agents.local",
+          "username": "qc",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        },
+        {
+          "userId": "19055cdf-2eef-48b5-ba75-be215b08cf73",
+          "name": "Qwenny",
+          "email": "<agent-user-id>@agents.local",
+          "username": "qwenny",
+          "image": null,
+          "kind": "agent",
+          "agentKind": "external",
+          "restrictedToUserId": null,
+          "respondsToMention": true,
+          "canReadWorkItems": false,
+          "canAssign": true
+        }
+      ],
+      "customFields": [
+        {
+          "id": 11,
+          "issueTypeId": null,
+          "name": "Ship",
+          "fieldType": "member",
+          "memberScope": "agents",
+          "showInBody": false,
+          "position": 0,
+          "options": []
+        },
+        {
+          "id": 12,
+          "issueTypeId": null,
+          "name": "Repo",
+          "fieldType": "text",
+          "memberScope": null,
+          "showInBody": true,
+          "position": 1,
+          "options": []
+        }
+      ],
+      "issueTemplates": [],
+      "viewer": {
+        "role": "member",
+        "teamRole": "agent",
+        "via": "member"
+      },
+      "permissions": {
+        "work_items": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "initiatives": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "cycles": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "dashboards": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "documents": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "views": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "members_invite": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "members_manage": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "states": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "issue_types": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "labels": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "ai_agents": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "agent_schedules": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "integrations": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "agent_skills": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "agent_tools": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "agent_usage": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "custom_fields": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "issue_templates": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "workflow_config": {
+          "read": true,
+          "create": false,
+          "edit": true,
+          "delete": false
+        },
+        "actions": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "webhooks": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "repositories": {
+          "read": false,
+          "create": false,
+          "edit": true,
+          "delete": false
+        },
+        "note_boards": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "import_export": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "danger_zone": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        }
+      },
+      "sharingEnabled": true
+    }
+  },
+  "notes": [
+    "There is no separate GET for columns or labels: both come from this call (body.columns[], body.labels[], body.labelGroups[]).",
+    "columns[].stateType is one of backlog | unstarted | started | completed | canceled. Pick columns by stateType, never by name.",
+    "assignees[] lists members and agents (kind \"member\" | \"agent\"); human identities are placeholders here.",
+    "body.project.teamId is the teamId the agent list needs."
+  ]
+}

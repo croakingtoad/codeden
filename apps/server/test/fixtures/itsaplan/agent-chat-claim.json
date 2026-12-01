@@ -1,0 +1,34 @@
+{
+  "endpoint": "POST /agent-chats/claim",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/chat/index.ts:177, modules/agents/chat/model.ts:57, modules/agents/chat/service.ts:286 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-chats/claim",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "message": {
+        "id": 5678,
+        "threadId": "<thread id>",
+        "prompt": "<conversation so far, or only the new message when sessionId is set>",
+        "systemPrompt": "<instructions>",
+        "attempts": 1,
+        "sessionId": null
+      }
+    }
+  },
+  "emptyResponse": {
+    "status": 200,
+    "body": {
+      "message": null
+    }
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "LONG POLL: the call waits up to the instance setting agentChat.claimWaitMs (1-30 s) before answering {message:null}. Use a client timeout above 30 s."
+  ]
+}
