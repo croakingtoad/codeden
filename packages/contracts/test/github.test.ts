@@ -19,7 +19,9 @@ const ts = "2026-11-07T10:00:00.000Z";
 
 const issue: GithubIssue = {
   projectId: "p1",
+  tracker: "github",
   number: 3,
+  key: "#3",
   title: "Bug",
   state: "open",
   url: "https://github.com/acme/widgets/issues/3",

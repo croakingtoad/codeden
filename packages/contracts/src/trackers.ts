@@ -1,0 +1,111 @@
+import { z } from "zod";
+import { Id, Timestamp, TrackerKind } from "./common";
+
+/**
+ * Issues from a project's issue tracker (GitHub Issues or itsaplan), as projected into CodeDen.
+ * The GitHub names in `github.ts` (`GithubIssue`, `GithubIssueDetails`, ...) are aliases of
+ * these. Every field added for pluggable trackers is optional or defaulted, so payloads written
+ * before (all GitHub) still parse, as GitHub issues keyed `#<number>`.
+ */
+
+/** Where a tracker issue moves when CodeDen starts, finishes or drops work on it. */
+export const TrackerStatus = z.enum(["started", "completed", "canceled"]);
+export type TrackerStatus = z.infer<typeof TrackerStatus>;
+
+/** A time-boxed phase of a project (an itsaplan cycle). */
+export const TrackerPhase = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  startsAt: Timestamp.nullable(),
+  endsAt: Timestamp.nullable(),
+});
+export type TrackerPhase = z.infer<typeof TrackerPhase>;
+
+/**
+ * Why a closed issue was closed: done, not planned, or a duplicate of another issue (GitHub's
+ * `state_reason`).
+ */
+export const TrackerIssueStateReason = z.enum(["completed", "not_planned", "duplicate"]);
+export type TrackerIssueStateReason = z.infer<typeof TrackerIssueStateReason>;
+
+/** The normalised issue type; `typeName` on the issue keeps the tracker's own name. */
+export const TrackerIssueType = z.enum(["feature", "bug", "task", "chore", "docs"]);
+export type TrackerIssueType = z.infer<typeof TrackerIssueType>;
+
+const trackerIssueFields = {
+  projectId: Id,
+  /** Which tracker the issue lives in. Absent before trackers were pluggable: GitHub. */
+  tracker: TrackerKind.default("github"),
+  /** The per-project integer: GitHub's issue number, itsaplan's sequence number. */
+  number: z.int().positive(),
+  /** What people write (`#12`, `CDEN-12`). Defaults to `#<number>` when absent. */
+  key: z.string().min(1).optional(),
+  /** The tracker's own id for the issue, where it differs from `number`. */
+  externalId: z.string().nullable().optional(),
+  title: z.string(),
+  state: z.enum(["open", "closed"]),
+  url: z.url(),
+  labels: z.array(z.string()),
+  author: z.string().nullable(),
+  body: z.string().nullable(),
+  comments: z.int().nonnegative(),
+  createdAt: Timestamp.nullable(),
+  updatedAt: Timestamp,
+  closedAt: Timestamp.nullable(),
+  /**
+   * Why it was closed; null while open, when the tracker doesn't say, and on issues synced
+   * before this was tracked.
+   */
+  stateReason: TrackerIssueStateReason.nullable().optional(),
+  /** CodeDen sessions working on this issue (from each session's `issue`). */
+  sessionIds: z.array(Id).default([]),
+
+  // Lifecycle fields. All nullable; absent where the tracker has no such thing (GitHub) and on
+  // issues synced before they existed. Whether an issue is an epic is derived (`childCount > 0`).
+  type: TrackerIssueType.nullable().optional(),
+  /** The tracker's own type name (e.g. `Story`), whatever `type` it maps to. */
+  typeName: z.string().nullable().optional(),
+  parentKey: z.string().nullable().optional(),
+  childCount: z.int().nonnegative().nullable().optional(),
+  openChildCount: z.int().nonnegative().nullable().optional(),
+  /** Keys of the issues blocking this one. */
+  blockedBy: z.array(z.string()).nullable().optional(),
+  phase: TrackerPhase.nullable().optional(),
+  initiative: z.string().nullable().optional(),
+  priority: z.string().nullable().optional(),
+  assignee: z.string().nullable().optional(),
+  delegate: z.string().nullable().optional(),
+  /** The tracker's own name for the issue's status column (e.g. `In review`). */
+  statusName: z.string().nullable().optional(),
+  checklist: z
+    .object({ done: z.int().nonnegative(), total: z.int().nonnegative() })
+    .nullable()
+    .optional(),
+};
+
+/** Fills `key` with GitHub's `#<number>` on issues written without one. */
+function withKey<T extends { number: number; key?: string | undefined }>(
+  issue: T,
+): T & { key: string } {
+  return { ...issue, key: issue.key ?? `#${issue.number}` };
+}
+
+/** One issue (pull requests excluded), as projected into the issues table. */
+export const TrackerIssue = z.object(trackerIssueFields).transform(withKey);
+export type TrackerIssue = z.infer<typeof TrackerIssue>;
+
+/** A comment on a tracker issue (or a GitHub PR conversation). */
+export const TrackerComment = z.object({
+  id: z.int(),
+  author: z.string().nullable(),
+  body: z.string(),
+  createdAt: Timestamp,
+  url: z.url(),
+});
+export type TrackerComment = z.infer<typeof TrackerComment>;
+
+/** An issue with its latest comments (up to 20, oldest first), for triage and briefs. */
+export const TrackerIssueDetails = z
+  .object({ ...trackerIssueFields, recentComments: z.array(TrackerComment) })
+  .transform(withKey);
+export type TrackerIssueDetails = z.infer<typeof TrackerIssueDetails>;

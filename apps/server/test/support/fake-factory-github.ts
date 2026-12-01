@@ -147,7 +147,9 @@ export class FakeFactoryGithub implements FactoryGithub {
     const now = new Date().toISOString();
     const issue: GithubIssue = {
       projectId: opts.projectId,
+      tracker: "github",
       number,
+      key: `#${number}`,
       title: opts.title,
       state: "open",
       url: `https://github.com/acme/app/issues/${number}`,
@@ -199,7 +201,9 @@ export class FakeFactoryGithub implements FactoryGithub {
     const now = new Date().toISOString();
     this.issues.push({
       projectId,
+      tracker: "github",
       number,
+      key: `#${number}`,
       title: req.title,
       state: "open",
       url,

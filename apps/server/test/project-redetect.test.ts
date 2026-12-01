@@ -274,7 +274,9 @@ describe("ProjectService.refresh", () => {
     await service.refresh(id);
     const issue: GithubIssue = {
       projectId: id,
+      tracker: "github",
       number: 1,
+      key: "#1",
       title: "Old repo issue",
       state: "open",
       url: "https://github.com/octo/test-todo/issues/1",

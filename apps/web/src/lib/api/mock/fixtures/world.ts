@@ -40,11 +40,12 @@ function project(
     archivedAt: null,
     ...p,
   };
-  if (!repo) return { ...base, kind: "local" };
+  if (!repo) return { ...base, kind: "local", tracker: null };
   const [owner = "", name = ""] = repo.split("/");
   return {
     ...base,
     kind: "github",
+    tracker: { kind: "github" },
     github: {
       owner,
       repo: name,

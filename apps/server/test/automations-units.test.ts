@@ -389,6 +389,7 @@ describe("issue intake ownership (§10.1)", () => {
   const project = (autonomyMode: Project["autonomyMode"]): Project => ({
     id: "p1",
     kind: "local",
+    tracker: null,
     name: "Widgets",
     slug: "widgets",
     path: "/tmp/widgets",

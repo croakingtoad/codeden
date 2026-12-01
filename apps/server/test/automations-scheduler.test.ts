@@ -13,6 +13,7 @@ const ts = "2026-11-07T10:00:00.000Z";
 const project: Project = {
   id: "p1",
   kind: "local",
+  tracker: null,
   name: "Widgets",
   slug: "widgets",
   path: "/tmp/widgets",

@@ -290,6 +290,8 @@ export class ProjectService {
     const next: Project = {
       ...rest,
       kind: "local",
+      // A local project can't use GitHub Issues; another tracker stays.
+      tracker: rest.tracker?.kind === "github" ? null : rest.tracker,
       execution: { backend: "local" },
       updatedAt: new Date().toISOString(),
     };
@@ -339,8 +341,8 @@ export class ProjectService {
       archivedAt: null,
     };
     return detected.github
-      ? { ...base, kind: "github", github: detected.github }
-      : { ...base, kind: "local" };
+      ? { ...base, kind: "github", github: detected.github, tracker: { kind: "github" } }
+      : { ...base, kind: "local", tracker: null };
   }
 
   /** How many of the project's sessions are working or about to, archived ones included. */

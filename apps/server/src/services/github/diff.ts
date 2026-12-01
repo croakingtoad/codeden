@@ -38,7 +38,9 @@ function stateReason(raw: RestIssue): GithubIssue["stateReason"] {
 export function toGithubIssue(projectId: string, raw: RestIssue): GithubIssue {
   return {
     projectId,
+    tracker: "github",
     number: raw.number,
+    key: `#${raw.number}`,
     title: raw.title,
     state: raw.state === "closed" ? "closed" : "open",
     url: raw.html_url,
