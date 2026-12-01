@@ -292,7 +292,7 @@ A run's work key (`<kind>:<id>`, default `automation:<file name>`) says what the
 
 ## Issue triage
 
-With the **Issue triage** automation on (GitHub projects only), each new issue goes to the PM with your triage policy. The PM reads it (`get_issue`, `list_issues` for duplicates), applies the decision with `triage_issue` and reports it with `report_triage`:
+With the **Issue triage** automation on (projects with an issue tracker), each new issue goes to the PM with your triage policy. The PM reads it (`get_issue`, `list_issues` for duplicates), applies the decision with `triage_issue` and reports it with `report_triage`:
 
 | Decision | Default labels |
 |---|---|
