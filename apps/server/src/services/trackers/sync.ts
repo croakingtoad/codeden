@@ -11,7 +11,7 @@ import type { GithubStore } from "../github/store";
 import { diffIssue } from "./github/diff";
 import { unapplied } from "./github/issues";
 import type { TrackerRegistry } from "./registry";
-import { projectSourceKey } from "./source";
+import { projectResetKey } from "./source";
 import type { IssueTracker } from "./types";
 
 export interface TrackerSyncDeps {
@@ -40,7 +40,7 @@ export interface IssuePoll {
   issues: TrackerIssue[];
   /** The incremental poll's `issue.*` events; each `issue.commented` still lacks its comments. */
   events: NewEvent[];
-  /** The project's issue source changed while the tracker was read: drop this poll. */
+  /** The project was reset (repository or issue source) while the tracker was read: drop this poll. */
   stale(): boolean;
   /** Record the poll (cursor, first-import time) once its events are appended. */
   commit(opts?: { baselineAt?: string | null }): void;
@@ -97,7 +97,7 @@ export class TrackerSync {
   async poll(project: Project): Promise<IssuePoll | null> {
     const tracker = this.deps.trackers.forProject(project);
     if (!tracker) return null;
-    const source = projectSourceKey(project);
+    const source = projectResetKey(project);
     const state = this.deps.store.trackerState(project.id);
     const baseline = state.tracker !== tracker.kind || !state.baselineAt;
     const result = await tracker.sync(project, baseline ? null : state.cursor);
@@ -110,7 +110,9 @@ export class TrackerSync {
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
     }
-    const stale = () => this.sourceOf(project.id) !== source;
+    // A reset (another repository or issue source) while the tracker was read wipes the state
+    // this poll started from: its events and cursor belong to the old source.
+    const stale = () => projectResetKey(this.project(project.id)) !== source;
     return {
       baseline,
       issues: baseline ? result.issues : [],
@@ -238,9 +240,8 @@ export class TrackerSync {
     }
   }
 
-  private sourceOf(projectId: string): string | null {
-    const project = this.deps.projects().find((p) => p.id === projectId);
-    return project ? projectSourceKey(project) : null;
+  private project(projectId: string): Project | undefined {
+    return this.deps.projects().find((p) => p.id === projectId);
   }
 
   private now(): number {

@@ -10,22 +10,21 @@ import { EventStore } from "../src/events/store";
 import { GithubStore } from "../src/services/github/store";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { TrackerSync } from "../src/services/trackers/sync";
+import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import type { IssueTracker, TrackerCursor } from "../src/services/trackers/types";
 import { removeTree } from "./support/remove-tree";
 
 const ts = "2026-12-01T10:00:00.000Z";
 
 /**
- * A minimal in-memory tracker for the sync loop only (the shared `TestTracker` is CDEN-18): its
- * cursor is the newest `updatedAt` it returned, and it records every cursor it was asked from.
+ * A minimal in-memory tracker whose issues a test writes field by field: its cursor is the newest
+ * `updatedAt` it returned, and it records every cursor it was asked from.
  */
 class FakeTracker implements Pick<IssueTracker, "kind" | "sync" | "newComments"> {
   readonly kind = "itsaplan" as const;
   readonly issues = new Map<number, TrackerIssue>();
   readonly cursors: TrackerCursor[] = [];
   comments: TrackerComment[] = [];
-  /** Resolved before `sync` returns, to act while a sync is in flight. */
-  during: (() => void) | null = null;
 
   put(number: number, fields: Partial<TrackerIssue>): void {
     this.issues.set(
@@ -54,7 +53,6 @@ class FakeTracker implements Pick<IssueTracker, "kind" | "sync" | "newComments">
 
   async sync(_project: Project, cursor: TrackerCursor) {
     this.cursors.push(cursor);
-    this.during?.();
     const issues = [...this.issues.values()].filter((i) => !cursor || i.updatedAt > cursor);
     const newest =
       issues
@@ -83,10 +81,17 @@ const tracked = {
   missingLabels: "skip" as const,
 };
 
-function saveProject(tracker: Project["tracker"]): void {
+function saveProject(tracker: Project["tracker"], repo?: string): void {
+  const github = repo && {
+    owner: "acme",
+    repo,
+    remoteUrl: `https://github.com/acme/${repo}.git`,
+    defaultBranch: "main",
+  };
   const project = Project.parse({
     id: "p1",
-    kind: "local",
+    kind: github ? "github" : "local",
+    ...(github && { github }),
     name: "notes",
     slug: "notes",
     path: join(dir, "notes"),
@@ -158,51 +163,12 @@ describe("TrackerSync", () => {
     expect(tracker.cursors.at(-1)).toBe("2026-12-01T10:07:00.000Z");
   });
 
-  it("resets and re-imports when the tracker's source changes, not for other settings", async () => {
-    await sync.syncProject("p1");
-
-    // Identity and missing labels don't change which issues are synced.
-    saveProject({ ...tracked, identity: { ...tracked.identity, actsAs: "orchestrator" } });
-    saveProject({ ...tracked, missingLabels: "create" });
-    expect(stored()).toHaveLength(1);
-    await sync.syncProject("p1");
-    expect(tracker.cursors).toEqual([null, ts]);
-
-    // Another project key: the old issues go, and the next sync imports silently.
-    saveProject({ ...tracked, projectKey: "OTHER" });
-    expect(stored()).toHaveLength(0);
-    await sync.syncProject("p1");
-    expect(tracker.cursors.at(-1)).toBeNull();
-    expect(types().filter((t) => t === "tracker.synced")).toHaveLength(2);
-    expect(stored()).toHaveLength(1);
-
-    // Another base URL (a trailing slash is the same one).
-    saveProject({ ...tracked, projectKey: "OTHER", baseUrl: "https://plan.test/" });
-    expect(stored()).toHaveLength(1);
-    saveProject({ ...tracked, projectKey: "OTHER", baseUrl: "https://other.test" });
-    expect(stored()).toHaveLength(0);
-  });
-
   it("keeps the synced issues when the project is left with no tracker", async () => {
     await sync.syncProject("p1");
     saveProject(null);
     expect(stored()).toHaveLength(1);
     await sync.syncProject("p1");
     expect(tracker.cursors).toEqual([null]);
-  });
-
-  it("drops a sync whose project changed source while the tracker was read", async () => {
-    tracker.during = () => {
-      tracker.during = null;
-      saveProject({ ...tracked, projectKey: "OTHER" });
-    };
-    await sync.syncProject("p1");
-    expect(types()).not.toContain("tracker.synced");
-    expect(stored()).toHaveLength(0);
-    // Nothing was recorded, so the next sync imports from scratch.
-    await sync.syncProject("p1");
-    expect(tracker.cursors).toEqual([null, null]);
-    expect(stored()).toHaveLength(1);
   });
 
   it("replays tracker.synced into the issue projection", async () => {
@@ -215,5 +181,88 @@ describe("TrackerSync", () => {
       log.map(({ type, sessionId, payload }) => ({ type, sessionId, payload })) as never,
     );
     expect(stored().map((i) => i.key)).toEqual(["CDEN-1"]);
+  });
+});
+
+describe("TrackerSync across a source reset", () => {
+  let tt: TestTracker;
+  let cursors: TrackerCursor[];
+  /** Run once while the next `sync` is in flight (before the tracker is read). */
+  let during: (() => void) | null;
+  let first: { number: number; key: string };
+
+  beforeEach(() => {
+    tt = new TestTracker();
+    cursors = [];
+    during = null;
+    const read = tt.sync.bind(tt);
+    tt.sync = async (project, cursor) => {
+      cursors.push(cursor);
+      const act = during;
+      during = null;
+      act?.();
+      return read(project, cursor);
+    };
+    sync = new TrackerSync({
+      trackers: new TrackerRegistry([tt]),
+      store: new GithubStore(database.db),
+      events: store,
+      projects: () => database.db.select().from(projects).all().map(rowToProject),
+    });
+    first = tt.seed({ id: "p1" }, { title: "Issue 1", labels: ["bug"] });
+  });
+
+  it("resets and re-imports when the tracker's source changes, not for other settings", async () => {
+    await sync.syncProject("p1");
+
+    // Identity and missing labels don't change which issues are synced.
+    saveProject({ ...tracked, identity: { ...tracked.identity, actsAs: "orchestrator" } });
+    saveProject({ ...tracked, missingLabels: "create" });
+    expect(stored()).toHaveLength(1);
+    await sync.syncProject("p1");
+    expect(cursors).toEqual([null, "1"]);
+
+    // Another project key: the old issues go, and the next sync imports silently.
+    saveProject({ ...tracked, projectKey: "OTHER" });
+    expect(stored()).toHaveLength(0);
+    await sync.syncProject("p1");
+    expect(cursors.at(-1)).toBeNull();
+    expect(types().filter((t) => t === "tracker.synced")).toHaveLength(2);
+    expect(stored()).toHaveLength(1);
+
+    // Another base URL (a trailing slash is the same one).
+    saveProject({ ...tracked, projectKey: "OTHER", baseUrl: "https://plan.test/" });
+    expect(stored()).toHaveLength(1);
+    saveProject({ ...tracked, projectKey: "OTHER", baseUrl: "https://other.test" });
+    expect(stored()).toHaveLength(0);
+  });
+
+  it("drops a sync whose project changed source while the tracker was read", async () => {
+    during = () => saveProject({ ...tracked, projectKey: "OTHER" });
+    await sync.syncProject("p1");
+    expect(types()).not.toContain("tracker.synced");
+    expect(stored()).toHaveLength(0);
+    // Nothing was recorded, so the next sync imports from scratch.
+    await sync.syncProject("p1");
+    expect(cursors).toEqual([null, null]);
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("drops a poll that started before the project's repository changed", async () => {
+    saveProject(tracked, "widgets");
+    await sync.syncProject("p1");
+    tt.touch({ id: "p1" }, first);
+
+    // Another repository resets the itsaplan project's issues and cursor as well.
+    during = () => saveProject(tracked, "gadgets");
+    await sync.syncProject("p1");
+    expect(types()).not.toContain("issue.updated");
+    expect(stored()).toHaveLength(0);
+    expect(new GithubStore(database.db).trackerState("p1").tracker).toBeNull();
+
+    // The old cursor was not written back: the next sync imports from scratch.
+    await sync.syncProject("p1");
+    expect(cursors).toEqual([null, "1", null]);
+    expect(stored()).toHaveLength(1);
   });
 });

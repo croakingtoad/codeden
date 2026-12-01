@@ -11,6 +11,7 @@ import type { RestIssue } from "../trackers/github/diff";
 import { fillNewComments, unapplied } from "../trackers/github/issues";
 import { listBaseline, listSince, maxUpdated } from "../trackers/github/sync";
 import { githubCursor } from "../trackers/github/tracker";
+import { projectResetKey } from "../trackers/source";
 import type { IssuePoll, TrackerSync } from "../trackers/sync";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
 import { diffPr } from "./diff";
@@ -149,11 +150,17 @@ export class GithubSync {
     const repo = project.github;
     const schedule = this.schedule(projectId);
     const state = this.deps.store.syncState(projectId);
+    // A reset (another repository or issue source) while this poll is in flight deletes the
+    // state it started from: it then appends nothing and saves nothing, so the next poll
+    // starts from scratch with a baseline.
+    const resetKey = projectResetKey(project);
+    const stale = () =>
+      projectResetKey(this.deps.projects().find((p) => p.id === projectId)) !== resetKey;
     try {
       const issues = await this.pollIssues(project, state);
       if (issues ? issues.baseline : !state.baselineAt) {
-        await this.baseline(projectId, repo, state, issues);
-      } else await this.incremental(projectId, repo, state, schedule.ticks, issues);
+        await this.baseline(projectId, repo, state, issues, stale);
+      } else await this.incremental(projectId, repo, state, schedule.ticks, issues, stale);
       state.lastError = null;
       schedule.failures = 0;
       schedule.ticks++;
@@ -176,7 +183,7 @@ export class GithubSync {
       throw error;
     } finally {
       state.lastSyncAt = new Date(this.now()).toISOString();
-      this.deps.store.saveSyncState(projectId, state);
+      if (!stale()) this.deps.store.saveSyncState(projectId, state);
     }
   }
 
@@ -212,6 +219,7 @@ export class GithubSync {
     repo: GitHubRepo,
     state: SyncState,
     issues: IssuePoll | null,
+    stale: () => boolean,
   ): Promise<void> {
     const listed = issues ? null : await listBaseline(this.deps.client, repo, () => this.now());
     const pulls = this.listedPulls(projectId, listed);
@@ -232,7 +240,7 @@ export class GithubSync {
         sessionId: pr.sessionId,
         payload: { pr, changes: ["sessionId"] },
       }));
-    if (issues?.stale()) return;
+    if (stale()) return;
     this.deps.events.append([
       {
         type: "github.synced",
@@ -255,6 +263,7 @@ export class GithubSync {
     state: SyncState,
     tick: number,
     issues: IssuePoll | null,
+    stale: () => boolean,
   ): Promise<void> {
     const events: NewEvent[] = [...(issues?.events ?? [])];
     const changedPrs = new Set<number>();
@@ -299,7 +308,7 @@ export class GithubSync {
     await fillNewComments(this.deps, repo, events);
     const fresh = unapplied(this.deps.store, events);
     // No await between the check and the append: a source change can't slip in between.
-    if (issues?.stale()) return;
+    if (stale()) return;
     if (fresh.length > 0) this.deps.events.append(fresh);
     issues?.commit();
   }

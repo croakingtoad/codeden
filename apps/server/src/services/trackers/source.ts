@@ -26,6 +26,17 @@ export function projectSourceKey(project: Project): string | null {
 }
 
 /**
+ * Everything whose change makes `project.updated` reset the project's synced issues, PRs and
+ * cursors (its GitHub repository and its issue source). A poll that read the project under
+ * another key is stale: it must neither append nor save its cursor.
+ */
+export function projectResetKey(project: Project | undefined): string | null {
+  if (!project) return null;
+  const repo = project.kind === "github" ? `${project.github.owner}/${project.github.repo}` : "";
+  return `${repo.toLowerCase()}\n${projectSourceKey(project) ?? ""}`;
+}
+
+/**
  * True when a `project.updated` points an existing project's issues at another source (FR-S11),
  * so its synced issues no longer belong to it. A project left with no tracker keeps what was
  * synced, as a project that loses its GitHub remote does.
