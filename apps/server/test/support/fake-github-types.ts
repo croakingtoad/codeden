@@ -37,6 +37,8 @@ export interface FakeIssue {
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
+  /** GitHub's `state_reason` once closed through the API. */
+  stateReason?: "completed" | "not_planned" | null;
   pr?: {
     head: string;
     base: string;
