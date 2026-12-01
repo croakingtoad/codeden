@@ -18,7 +18,7 @@ import { BrowserService } from "./browser/browser-service";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
 import { type FactoryGithub, GithubFactoryCodeHost } from "./factory/github-port";
-import { GithubFactoryIssues } from "./factory/issues-port";
+import { TrackerFactoryIssues } from "./factory/issues-port";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
 import { createGitBroker, type GitBroker } from "./git-broker";
@@ -354,9 +354,9 @@ export function createServices(opts: ServicesOptions): AppServices {
   // both poll and act through the same tracker instances.
   const trackers = github.trackers;
   // The factory and issue triage share the issues port, so both trust the same issue authors.
-  const githubIssues = new GithubFactoryIssues(github);
-  const factoryIssues = opts.factory?.github ?? githubIssues;
-  const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github, githubIssues);
+  const factoryIssues =
+    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
+  const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github);
   const trustedAuthors = projectTrustedAuthors(projects);
   const setup = new SetupService({
     exec,

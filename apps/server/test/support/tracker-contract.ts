@@ -98,6 +98,18 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
         const commenters = await h.tracker.commenters(h.project, ref);
         expect(commenters.map((c) => c.login)).toEqual(["ann", "bob"]);
       });
+
+      it("names the account it writes as: the author of the issues it creates", async () => {
+        const viewer = await h.tracker.viewerLogin(h.project);
+        expect(viewer).toEqual(expect.any(String));
+        const created = await h.tracker.createIssue(h.project, {
+          title: "Mine",
+          body: "",
+          labels: [],
+        });
+        const author = await h.tracker.issueAuthor(h.project, refOf(created));
+        expect(author.login?.toLowerCase()).toBe(viewer?.toLowerCase());
+      });
     });
 
     describe("writes", () => {

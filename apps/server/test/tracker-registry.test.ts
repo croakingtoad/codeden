@@ -26,6 +26,7 @@ function fakeTracker(kind: TrackerKind): IssueTracker {
     capabilities: noCapabilities,
     sync: unused,
     newComments: unused,
+    viewerLogin: unused,
     getIssue: unused,
     issueAuthor: unused,
     commenters: unused,

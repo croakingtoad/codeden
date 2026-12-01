@@ -25,6 +25,7 @@ Every adapter implements `IssueTracker` (`types.ts`). Each method takes the `Pro
 | | `capabilities` | What the tracker supports (next section) |
 | sync | `sync(project, cursor)` | Issues changed since `cursor` (all of them when `cursor` is null), the new cursor, and `changed` |
 | sync | `newComments(project, ref, sinceCount)` | Comments after the first `sinceCount`, oldest first |
+| reads | `viewerLogin(project)` | The login CodeDen writes as in the tracker (the author of its issues and comments), or null when unknown. The factory always trusts it and never acts on its own comments |
 | reads | `getIssue(project, ref)` | One issue with up to 20 `recentComments`, plus `children`, `links`, `checklistItems` and `documents` where the tracker has them |
 | reads | `issueAuthor(project, ref)` | Who opened it: `{ login, association }` |
 | reads | `commenters(project, ref)` | Who commented, in order |
@@ -114,7 +115,7 @@ export interface ContractHarness {
 The suite checks:
 
 - **sync:** a baseline lists every issue as a valid `TrackerIssue`; an idle poll returns `changed: false` and keeps the cursor; a touched issue shows up after the cursor.
-- **reads:** `getIssue` returns the issue with its recent comments; `issueAuthor` and `commenters` name the right people.
+- **reads:** `getIssue` returns the issue with its recent comments; `issueAuthor` and `commenters` name the right people; an issue `createIssue` makes is authored by `viewerLogin`.
 - **writes:** `createIssue` (with its checklist where the tracker has checklists); `setLabels` skips or creates missing labels, following `createLabels`; `setStatus` closes and reopens, with state reasons where `stateReasons`; `comment` returns an id and an `http(s)` URL, and `newComments` counts from `sinceCount`.
 - **linkage:** `issueUrl` returns an `http(s)` URL naming the ref, without a network call; `parseClosingRefs` finds the line `closingKeywordFor` writes, once, and ignores mentions without a closing keyword.
 - **capabilities:** `listPhases`, `setChecklistItem` and `link` work where their flag is on and are absent where it's off; with `hierarchy > 0`, a child created with `parent` shows up in its parent's `children`, `childCount` and `openChildCount`.
@@ -177,6 +178,8 @@ export interface AcmeIssue {
 }
 
 export interface AcmeClient {
+  /** The account the client signs in as. */
+  whoAmI(projectKey: string): Promise<{ login: string }>;
   /** Issues updated after `since` (all of them when null), oldest first. */
   listIssues(projectKey: string, since: string | null): Promise<AcmeIssue[]>;
   getIssue(projectKey: string, id: number): Promise<AcmeIssue>;
@@ -226,6 +229,10 @@ export class AcmeTracker implements IssueTracker {
   async newComments(project: Project, ref: TrackerRef, sinceCount: number) {
     const issue = await this.client.getIssue(projectKey(project), ref.number);
     return issue.comments.slice(sinceCount);
+  }
+
+  async viewerLogin(project: Project) {
+    return (await this.client.whoAmI(projectKey(project))).login;
   }
 
   async getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {

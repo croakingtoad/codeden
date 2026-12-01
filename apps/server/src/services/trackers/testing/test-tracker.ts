@@ -156,6 +156,10 @@ export class TestTracker implements IssueTracker {
 
   // reads
 
+  async viewerLogin(_project: Project): Promise<string | null> {
+    return this.me.login;
+  }
+
   async getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {
     const s = this.stored(project.id, ref);
     const children = [...this.state(project.id).issues.values()]

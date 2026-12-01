@@ -144,6 +144,12 @@ export interface IssueTracker {
   newComments(project: Project, issue: TrackerRef, sinceCount: number): Promise<TrackerComment[]>;
 
   // reads
+  /**
+   * The login CodeDen writes as in this project's tracker (the author of the issues and comments
+   * it creates); null when the tracker can't say right now. The factory always trusts it and
+   * never acts on its own comments.
+   */
+  viewerLogin(project: Project): Promise<string | null>;
   getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull>;
   issueAuthor(project: Project, ref: TrackerRef): Promise<IssueAuthor>;
   commenters(project: Project, ref: TrackerRef): Promise<Commenter[]>;

@@ -77,6 +77,8 @@ export interface GithubServiceDeps extends RunnerDeps {
   log?: (message: string) => void;
 }
 
+const VIEWER_TTL_MS = 10 * 60_000;
+
 /**
  * GitHub for CodeDen (§9): connection state, issue and PR sync, and the operations agents, PMs
  * and the UI share. Every method that needs GitHub takes a project id and fails with
@@ -96,6 +98,7 @@ export class GithubService {
   private readonly prFiles: PrFilesCache;
   private unsubscribe: (() => void) | undefined;
   private login: { value: string; token: string } | null = null;
+  private viewer: { value: string | null; at: number } | null = null;
 
   constructor(private readonly deps: GithubServiceDeps) {
     this.auth = new GithubAuth({ exec: deps.exec, secrets: deps.secrets });
@@ -104,7 +107,12 @@ export class GithubService {
     this.trackers =
       deps.trackers ??
       new TrackerRegistry([
-        new GithubIssuesTracker({ client: this.client, store: this.data, events: deps.store }),
+        new GithubIssuesTracker({
+          client: this.client,
+          store: this.data,
+          events: deps.store,
+          viewerLogin: () => this.viewerLogin(),
+        }),
       ]);
     const projects = () => deps.projects.list();
     this.trackerSync = new TrackerSync({
@@ -216,6 +224,19 @@ export class GithubService {
       login: this.login?.value ?? null,
       message: null,
     };
+  }
+
+  /**
+   * The login of the account CodeDen uses on GitHub; null when unknown. Cached for ten minutes,
+   * and a failure only briefly, so trust comes back as soon as GitHub does.
+   */
+  async viewerLogin(): Promise<string | null> {
+    if (this.viewer && Date.now() - this.viewer.at < VIEWER_TTL_MS) return this.viewer.value;
+    const value = await this.connection()
+      .then((c) => c.login)
+      .catch(() => null);
+    this.viewer = { value, at: value ? Date.now() : Date.now() - VIEWER_TTL_MS + 30_000 };
+    return value;
   }
 
   // ------------------------------------------------------------ issues (PM tools, UI)

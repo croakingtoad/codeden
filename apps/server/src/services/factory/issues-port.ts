@@ -1,16 +1,22 @@
-import type { GitHubIssueRef, GithubIssue } from "@codeden/contracts";
+import type { GitHubIssueRef, GithubIssue, Project } from "@codeden/contracts";
+import { conflict } from "../errors";
 import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
-import type { Commenter, IssueAuthor } from "../trackers/types";
+import { issueRef } from "../trackers/refs";
+import type { TrackerRegistry } from "../trackers/registry";
+import type { Commenter, IssueAuthor, IssueTracker } from "../trackers/types";
 
 /**
  * What the factory needs from a project's issue tracker (§9): issues, labels, comments and the
  * people behind them, as a port so tests can run the loop against a scripted tracker.
- * `GithubFactoryIssues` implements it over `GithubService`.
+ * `TrackerFactoryIssues` implements it over the project's tracker.
  */
 export interface FactoryIssues {
-  /** The login of the account CodeDen uses on GitHub (always trusted); null when unknown. */
-  viewerLogin(): Promise<string | null>;
+  /**
+   * The login CodeDen writes as in the project's tracker (always trusted); null when unknown or
+   * when the project has no tracker.
+   */
+  viewerLogin(projectId: string): Promise<string | null>;
   /** An issue's author and their association with the repository (one API call). */
   issueAuthor(projectId: string, number: number): Promise<IssueAuthor>;
   /**
@@ -32,60 +38,92 @@ export interface FactoryIssues {
   issue(projectId: string, number: number): GithubIssue | null;
 }
 
-const LOGIN_TTL_MS = 10 * 60_000;
+export interface TrackerFactoryIssuesDeps {
+  trackers: TrackerRegistry;
+  projects: { get(id: string): Project };
+  /** Pull requests live on GitHub (the code host), and its store holds every tracker's issues. */
+  github: GithubService;
+}
 
-/** `FactoryIssues` over the real `GithubService` (Octokit, the issue projection). */
-export class GithubFactoryIssues implements FactoryIssues {
-  private login: { value: string | null; at: number } | null = null;
+/**
+ * `FactoryIssues` over the project's tracker from the registry. Pull request commenters stay on
+ * GitHub, the code host. A project without a tracker has no issue work: labels and comments are
+ * skipped, and creating an issue or reading its author fails with `409 no_issue_tracker`.
+ */
+export class TrackerFactoryIssues implements FactoryIssues {
+  constructor(private readonly deps: TrackerFactoryIssuesDeps) {}
 
-  constructor(private readonly github: GithubService) {}
-
-  async viewerLogin(): Promise<string | null> {
-    if (this.login && Date.now() - this.login.at < LOGIN_TTL_MS) return this.login.value;
-    const value = await this.github
-      .connection()
-      .then((c) => c.login)
-      .catch(() => null);
-    // Remember a failure only briefly, so trust comes back as soon as GitHub does.
-    this.login = { value, at: value ? Date.now() : Date.now() - LOGIN_TTL_MS + 30_000 };
-    return value;
+  async viewerLogin(projectId: string): Promise<string | null> {
+    const t = this.tracker(projectId);
+    return t ? t.tracker.viewerLogin(t.project) : null;
   }
 
   async issueAuthor(projectId: string, number: number): Promise<IssueAuthor> {
-    return people.issueAuthor(this.github.client, this.github.githubRepo(projectId), number);
+    const { project, tracker } = this.required(projectId);
+    return tracker.issueAuthor(project, this.ref(projectId, number));
   }
 
   async commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]> {
-    return people.commenters(
-      this.github.client,
-      this.github.githubRepo(projectId),
-      number,
-      opts.pr,
-    );
+    const { github } = this.deps;
+    if (opts.pr)
+      return people.commenters(github.client, github.githubRepo(projectId), number, true);
+    const t = this.tracker(projectId);
+    return t ? t.tracker.commenters(t.project, this.ref(projectId, number)) : [];
   }
 
   async createIssue(projectId: string, req: { title: string; body: string; labels: string[] }) {
-    const issue = await this.github.createIssue(projectId, req);
-    return { number: issue.number, url: issue.url, title: issue.title };
+    const { project, tracker } = this.required(projectId);
+    const issue = await tracker.createIssue(project, req);
+    const { number, url, title, key } = issue;
+    return { number, url, title, key, tracker: issue.tracker };
   }
 
   async labelIssue(projectId: string, number: number, labels: string[]): Promise<void> {
-    await this.github.labelIssue(projectId, number, { add: labels, remove: [] });
+    await this.setLabels(projectId, number, { add: labels, remove: [] });
   }
 
   async unlabelIssue(projectId: string, number: number, labels: string[]): Promise<void> {
-    await this.github.labelIssue(projectId, number, { add: [], remove: labels });
+    await this.setLabels(projectId, number, { add: [], remove: labels });
   }
 
   async comment(projectId: string, number: number, body: string): Promise<void> {
-    await this.github.commentOnIssue(projectId, number, body);
+    const t = this.tracker(projectId);
+    if (t) await t.tracker.comment(t.project, this.ref(projectId, number), body);
   }
 
   openIssues(projectId: string): GithubIssue[] {
-    return this.github.data.issues(projectId, "open", 200);
+    return this.deps.github.data.issues(projectId, "open", 200);
   }
 
   issue(projectId: string, number: number): GithubIssue | null {
-    return this.github.data.issue(projectId, number) ?? null;
+    return this.deps.github.data.issue(projectId, number) ?? null;
+  }
+
+  private async setLabels(
+    projectId: string,
+    number: number,
+    change: { add: string[]; remove: string[] },
+  ): Promise<void> {
+    const t = this.tracker(projectId);
+    if (!t?.tracker.capabilities.labels) return;
+    await t.tracker.setLabels(t.project, this.ref(projectId, number), change, {
+      missing: "create",
+    });
+  }
+
+  private tracker(projectId: string): { project: Project; tracker: IssueTracker } | null {
+    const project = this.deps.projects.get(projectId);
+    const tracker = this.deps.trackers.forProject(project);
+    return tracker ? { project, tracker } : null;
+  }
+
+  private required(projectId: string): { project: Project; tracker: IssueTracker } {
+    const t = this.tracker(projectId);
+    if (!t) throw conflict("This project has no issue tracker", "no_issue_tracker");
+    return t;
+  }
+
+  private ref(projectId: string, number: number) {
+    return issueRef(this.deps.github.data, projectId, number);
   }
 }

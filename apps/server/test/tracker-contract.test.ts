@@ -18,6 +18,7 @@ describeTrackerContract("GithubIssuesTracker (fake GitHub)", () => {
       client: env.service.client,
       store: env.service.data,
       events: env.store,
+      viewerLogin: () => env.service.viewerLogin(),
     }),
     project: env.githubProject,
     seed: ({ title, body = "", labels = [], author = "octo" }) => {

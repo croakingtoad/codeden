@@ -10,7 +10,7 @@ import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
-import { type FactoryIssues, GithubFactoryIssues } from "./issues-port";
+import type { FactoryIssues } from "./issues-port";
 
 /** A pull request as the merge checks read it. */
 export interface FactoryPr {
@@ -175,11 +175,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
   /** `diffKeyAt`'s fingerprints per head commit. */
   private readonly diffKeys = new Map<string, string | null>();
 
-  constructor(
-    private readonly github: GithubService,
-    /** Whose evidence comments count; share the factory's issues port so the login is cached once. */
-    private readonly people: Pick<FactoryIssues, "viewerLogin"> = new GithubFactoryIssues(github),
-  ) {}
+  constructor(private readonly github: GithubService) {}
 
   isGithubProject(projectId: string): boolean {
     try {
@@ -248,7 +244,8 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
   ): Promise<PrEvidence> {
     const repo = this.github.githubRepo(projectId);
     const found: PrEvidence = { screenshots: false, testOutput: false };
-    const viewer = (await this.people.viewerLogin())?.toLowerCase() ?? null;
+    // Evidence comments are on GitHub, written as the account CodeDen signs in with there.
+    const viewer = (await this.github.viewerLogin())?.toLowerCase() ?? null;
     for (const number of [prNumber, ...(issueNumber ? [issueNumber] : [])]) {
       const comments = await this.github.client.run(async (o) =>
         o.paginate(o.rest.issues.listComments, {

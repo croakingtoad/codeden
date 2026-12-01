@@ -25,6 +25,8 @@ import { issueOf, listBaseline, listSince, maxUpdated } from "./sync";
 
 export interface GithubIssuesTrackerDeps extends issues.IssueDeps {
   now?: () => number;
+  /** The GitHub account CodeDen signs in as (`GithubService.viewerLogin`); absent: unknown. */
+  viewerLogin?: () => Promise<string | null>;
 }
 
 /** GitHub's cursor: the newest `updated_at` seen and the ETag of the listing from it. */
@@ -123,6 +125,10 @@ export class GithubIssuesTracker implements IssueTracker {
       }),
     );
     return listed.slice(sinceCount).map(issues.newComment);
+  }
+
+  async viewerLogin(_project: Project): Promise<string | null> {
+    return (await this.deps.viewerLogin?.()) ?? null;
   }
 
   getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {

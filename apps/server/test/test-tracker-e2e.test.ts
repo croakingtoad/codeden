@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureHome } from "../src/paths";
 import { type AppServices, createServices } from "../src/services/container";
 import type { Exec } from "../src/services/exec";
+import { TYPE_LABEL } from "../src/services/factory/classify";
 import { FACTORY_LABEL } from "../src/services/factory/intake";
 import type { RunnerPort } from "../src/services/runner-port";
 import { MemorySecretStore } from "../src/services/secrets";
@@ -294,7 +295,15 @@ describe("a factory item from a TestTracker issue", () => {
     expect(builder).toMatchObject({ projectId: P, role: "agent" });
     expect(builder?.issue?.number).toBe(issue.number);
     expect(commands.map((c) => c.name)).toContain("session.start");
-    // The factory's own write-back (type label, "classified as" comment) goes to GitHub, not the
-    // project's tracker: CDEN-83. Assert it here once the factory's issue port uses the registry.
+
+    // CDEN-83: the factory's write-back (type label, "classified as" comment) lands in the
+    // project's tracker, written as the tracker's own account; GitHub gets no issue writes.
+    const inTracker = await tt.getIssue(project, issue);
+    expect(inTracker.labels).toEqual(expect.arrayContaining([FACTORY_LABEL, TYPE_LABEL.bug]));
+    const classified = inTracker.recentComments.find((c) => c.body.includes("classified as"));
+    expect(classified).toMatchObject({ author: await tt.viewerLogin(project) });
+    expect(classified?.body).toContain("classified as a **bug**");
+    const writes = env.gh.requests.filter((r) => r.method !== "GET" && r.path.includes("/issues"));
+    expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([]);
   });
 });

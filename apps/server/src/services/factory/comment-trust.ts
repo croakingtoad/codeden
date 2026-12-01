@@ -45,7 +45,7 @@ export async function untrustedCommenters(
   if (targets.length === 0 || !ctx.codeHost.isGithubProject(item.projectId)) return [];
   try {
     const limits = ctx.projects.get(item.projectId).factoryLimits;
-    const trusted = trustedLogins(limits, await ctx.issues.viewerLogin());
+    const trusted = trustedLogins(limits, await ctx.issues.viewerLogin(item.projectId));
     const found = new Map<string, Set<number>>();
     for (const { number, pr } of targets) {
       for (const c of await ctx.issues.commenters(item.projectId, number, { pr })) {
