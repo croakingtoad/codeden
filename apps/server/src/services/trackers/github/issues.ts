@@ -10,11 +10,11 @@ import {
   type TriageIssueRequest,
   type TriageIssueResult,
 } from "@codeden/contracts";
-import type { EventStore } from "../../events/store";
-import { errorMessage } from "../errors";
-import type { GithubClient } from "./client";
+import type { EventStore } from "../../../events/store";
+import { errorMessage } from "../../errors";
+import type { GithubClient } from "../../github/client";
+import type { GithubStore } from "../../github/store";
 import { diffIssue, type RestIssue, toGithubIssue } from "./diff";
-import type { GithubStore } from "./store";
 
 export interface IssueDeps {
   client: GithubClient;
@@ -27,7 +27,7 @@ export const BODY_LIMIT = 20_000;
 const MAX_NEW_COMMENTS = 10;
 
 /** Project a REST issue we just read or changed (appends `issue.*` when it differs). */
-async function project(
+export async function project(
   deps: IssueDeps,
   projectId: string,
   repo: GitHubRepo,
@@ -108,7 +108,11 @@ export async function fillNewComments(
   }
 }
 
-async function readIssue(deps: IssueDeps, repo: GitHubRepo, number: number): Promise<RestIssue> {
+export async function readIssue(
+  deps: IssueDeps,
+  repo: GitHubRepo,
+  number: number,
+): Promise<RestIssue> {
   return deps.client.run(async (octokit) => {
     const res = await octokit.rest.issues.get({
       owner: repo.owner,

@@ -2,7 +2,6 @@ import {
   type ChecksState,
   type GitHubIssueRef,
   type GitHubPrRef,
-  type GithubAuthorAssociation,
   type GithubIssue,
   githubPrId,
   type Mergeable,
@@ -11,8 +10,8 @@ import {
 import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
-import { authorAssociation } from "../github/graphql";
-import * as commentOps from "./github-port-comments";
+import * as people from "../trackers/github/people";
+import type { Commenter, IssueAuthor } from "../trackers/types";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
 
@@ -88,15 +87,7 @@ export interface PrEvidence {
   testOutput: boolean;
 }
 
-/** Who opened an issue, fresh from GitHub. */
-export interface IssueAuthor {
-  login: string | null;
-  /** Their relation to the repository (`owner`, `member` and `collaborator` have write access). */
-  association: GithubAuthorAssociation;
-}
-
-/** Who wrote a comment or a review on an issue or pull request, fresh from GitHub. */
-export type Commenter = IssueAuthor;
+export type { Commenter, IssueAuthor };
 
 /**
  * What the factory needs from GitHub (§9), as a port so tests can run the loop against a
@@ -219,20 +210,16 @@ export class GithubFactoryPort implements FactoryGithub {
   }
 
   async issueAuthor(projectId: string, number: number): Promise<IssueAuthor> {
-    const repo = this.github.githubRepo(projectId);
-    const data = await this.github.client.run(
-      async (o) =>
-        (await o.rest.issues.get({ owner: repo.owner, repo: repo.repo, issue_number: number }))
-          .data,
-    );
-    return {
-      login: data.user?.login ?? null,
-      association: authorAssociation(data.author_association),
-    };
+    return people.issueAuthor(this.github.client, this.github.githubRepo(projectId), number);
   }
 
-  commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]> {
-    return commentOps.commenters(this.github, projectId, number, opts.pr);
+  async commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]> {
+    return people.commenters(
+      this.github.client,
+      this.github.githubRepo(projectId),
+      number,
+      opts.pr,
+    );
   }
 
   isGithubProject(projectId: string): boolean {

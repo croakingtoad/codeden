@@ -60,6 +60,7 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import { GithubIssuesTracker } from "./trackers/github/tracker";
 import { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
@@ -345,8 +346,12 @@ export function createServices(opts: ServicesOptions): AppServices {
     ...opts.github,
     log: opts.log,
   });
-  // Not consulted yet: GitHub issues still go through `github` until they move behind the seam.
-  const trackers = opts.trackers ?? new TrackerRegistry();
+  // Not consulted yet: callers still reach GitHub issues through `github` (CDEN-14, CDEN-15).
+  const trackers =
+    opts.trackers ??
+    new TrackerRegistry([
+      new GithubIssuesTracker({ client: github.client, store: github.data, events: opts.store }),
+    ]);
   // The factory and issue triage share it, so both trust the same issue authors.
   const factoryGithub = opts.factory?.github ?? new GithubFactoryPort(github);
   const trustedAuthors = projectTrustedAuthors(projects);

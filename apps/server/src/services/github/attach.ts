@@ -7,11 +7,11 @@ import { badRequest, forbidden, notFound } from "../errors";
 import { realPathOf } from "../files/path-guard";
 import { assertNotSecret } from "../secret-files";
 import { sessionWorkdir } from "../sessions/workdir";
+import { commentOnIssue } from "../trackers/github/issues";
 import { readOutgoingFile } from "../workspace-fs/outgoing";
 import type { WorkspaceFs } from "../workspace-fs/workspace-fs";
 import type { GithubClient } from "./client";
 import { commitEvidence, type EvidenceFile, evidenceComment, evidenceFileNames } from "./evidence";
-import { commentOnIssue } from "./issues";
 
 /** One evidence file: a path in the session's worktree, or an artifact (e.g. a screenshot). */
 export interface EvidenceSource {

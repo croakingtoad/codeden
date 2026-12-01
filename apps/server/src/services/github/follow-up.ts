@@ -3,8 +3,8 @@ import { errorMessage } from "../errors";
 import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
+import { commentOnIssue } from "../trackers/github/issues";
 import type { GithubClient } from "./client";
-import { commentOnIssue } from "./issues";
 
 export interface FollowUpDeps extends RunnerDeps {
   client: GithubClient;

@@ -1,6 +1,5 @@
 import {
   type GitHubRepo,
-  GithubIssue,
   GithubPr,
   type GithubSyncStatus,
   type NewEvent,
@@ -8,10 +7,12 @@ import {
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
+import { diffIssue } from "../trackers/github/diff";
+import { fillNewComments, unapplied } from "../trackers/github/issues";
+import { issueOf, listBaseline, listSince, maxUpdated } from "../trackers/github/sync";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
-import { diffIssue, diffPr, type RestIssue, toGithubIssue } from "./diff";
+import { diffPr } from "./diff";
 import { fetchPullRequests, type GqlPullRequest, toGithubPr } from "./graphql";
-import { BODY_LIMIT, fillNewComments, unapplied } from "./issues";
 import type { GithubStore, SyncState } from "./store";
 
 export interface GithubSyncDeps {
@@ -39,11 +40,6 @@ interface Schedule {
 
 const ENDED = new Set(["completed", "failed", "stopped"]);
 const MAX_BACKOFF_MS = 15 * 60_000;
-const BASELINE_OPEN_PAGES = 5;
-const BASELINE_CLOSED_DAYS = 30;
-const PAGE_SIZE = 100;
-/** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
-const SINCE_OVERLAP_MS = 2 * 60_000;
 
 /**
  * Polls GitHub for each GitHub project (§9): the issues listing with `If-None-Match` (a 304
@@ -163,31 +159,8 @@ export class GithubSync {
 
   /** First import: open issues and PRs plus recently closed ones, as one silent event. */
   private async baseline(projectId: string, repo: GitHubRepo, state: SyncState): Promise<void> {
-    const listed: RestIssue[] = [];
-    await this.deps.client.run(async (octokit) => {
-      for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
-        const res = await octokit.rest.issues.listForRepo({
-          owner: repo.owner,
-          repo: repo.repo,
-          state: "open",
-          per_page: 100,
-          page,
-        });
-        listed.push(...(res.data as RestIssue[]));
-        if (res.data.length < 100) break;
-      }
-      const since = new Date(this.now() - BASELINE_CLOSED_DAYS * 86_400_000).toISOString();
-      const closed = await octokit.rest.issues.listForRepo({
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "closed",
-        sort: "updated",
-        since,
-        per_page: 100,
-      });
-      listed.push(...(closed.data as RestIssue[]));
-    });
-    const issues = listed.filter((i) => !i.pull_request).map((i) => this.issueOf(projectId, i));
+    const listed = await listBaseline(this.deps.client, repo, () => this.now());
+    const issues = listed.filter((i) => !i.pull_request).map((i) => issueOf(projectId, i));
     const prNodes = await fetchPullRequests(
       this.deps.client,
       repo.owner,
@@ -222,33 +195,12 @@ export class GithubSync {
     tick: number,
   ): Promise<void> {
     const key = `issues?since=${state.since ?? ""}`;
-    const listed: RestIssue[] = [];
-    let etag: string | null = null;
-    let pages = 0;
-    for (;;) {
-      const res = await this.deps.client.conditionalGet<RestIssue[]>(
-        "GET /repos/{owner}/{repo}/issues",
-        {
-          owner: repo.owner,
-          repo: repo.repo,
-          state: "all",
-          sort: "updated",
-          direction: "asc",
-          per_page: PAGE_SIZE,
-          ...(state.since ? { since: overlap(state.since) } : {}),
-          ...(pages > 0 ? { page: pages + 1 } : {}),
-        },
-        pages === 0 ? state.etags[key] : undefined,
-      );
-      if (res.status === 304) break;
-      pages++;
-      listed.push(...res.data);
-      if (pages === 1) etag = res.etag;
-      // A full page still inside the overlap window: page on until past the cursor, so it moves.
-      const last = res.data.at(-1);
-      if (res.data.length < PAGE_SIZE || !state.since || !last || last.updated_at > state.since)
-        break;
-    }
+    const { listed, pages, etag } = await listSince(
+      this.deps.client,
+      repo,
+      state.since,
+      state.etags[key],
+    );
     const events: NewEvent[] = [];
     const changedPrs = new Set<number>();
     if (pages > 0) {
@@ -260,7 +212,7 @@ export class GithubSync {
         const prev = this.deps.store.issue(projectId, raw.number);
         // The listing overlaps the cursor: an issue already seen at this version is skipped.
         if (prev?.updatedAt === raw.updated_at) continue;
-        const next = this.issueOf(projectId, raw);
+        const next = issueOf(projectId, raw);
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
       const since = maxUpdated(listed, state.since);
@@ -291,12 +243,6 @@ export class GithubSync {
     await fillNewComments(this.deps, repo, events);
     const fresh = unapplied(this.deps.store, events);
     if (fresh.length > 0) this.deps.events.append(fresh);
-  }
-
-  private issueOf(projectId: string, raw: RestIssue): GithubIssue {
-    const issue = toGithubIssue(projectId, raw);
-    if (issue.body && issue.body.length > BODY_LIMIT) issue.body = issue.body.slice(0, BODY_LIMIT);
-    return GithubIssue.parse(issue);
   }
 
   /** Map a PR and link it to its session: kept from before, or the session on its branch. */
@@ -345,18 +291,4 @@ export class GithubSync {
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
-}
-
-/**
- * The `since` to query with: the cursor minus a safety margin. GitHub's listing can return an
- * issue later than issues updated after it, so a cursor taken as-is would skip it forever.
- */
-function overlap(since: string): string {
-  return new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-function maxUpdated(items: Array<{ updated_at: string }>, current: string | null): string | null {
-  let max = current;
-  for (const item of items) if (!max || item.updated_at > max) max = item.updated_at;
-  return max;
 }

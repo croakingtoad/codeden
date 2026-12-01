@@ -1,4 +1,5 @@
 import type {
+  GithubAuthorAssociation,
   Project,
   TrackerComment,
   TrackerIssue,
@@ -8,12 +9,21 @@ import type {
   TrackerPhase,
   TrackerStatus,
 } from "@codeden/contracts";
-import type { Commenter, IssueAuthor } from "../factory/github-port";
 
 /**
  * The issue tracker seam (plan §4.1): one `IssueTracker` per tracker kind, resolved for a project
  * by the `TrackerRegistry`. Issue behaviour reads `capabilities`, never the tracker kind.
  */
+
+/** Who opened an issue, fresh from the tracker. */
+export interface IssueAuthor {
+  login: string | null;
+  /** Their relation to the repository (`owner`, `member` and `collaborator` have write access). */
+  association: GithubAuthorAssociation;
+}
+
+/** Who wrote a comment or a review on an issue or pull request, fresh from the tracker. */
+export type Commenter = IssueAuthor;
 
 /** What a tracker supports. The UI and the factory branch on these flags, never on `kind`. */
 export interface TrackerCapabilities {
