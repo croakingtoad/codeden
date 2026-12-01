@@ -166,6 +166,13 @@ describe("github contracts", () => {
         payload: { projectId: "p1", issues: [issue], prs: [pr] },
       }).type,
     ).toBe("github.synced");
+    const synced = EventEnvelope.parse({
+      ...base,
+      type: "tracker.synced",
+      payload: { projectId: "p1", issues: [issue] },
+    });
+    expect(synced.type).toBe("tracker.synced");
+    expect(EventEnvelope.parse(JSON.parse(JSON.stringify(synced)))).toEqual(synced);
     const comment = {
       id: 9,
       author: "lee",

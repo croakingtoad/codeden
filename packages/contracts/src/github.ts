@@ -254,6 +254,11 @@ export const GITHUB_EVENT_PAYLOADS = {
     issues: z.array(GithubIssue),
     prs: z.array(GithubPr),
   }),
+  /**
+   * The silent first import of a project's issues from a tracker other than GitHub (GitHub
+   * projects keep `github.synced`, which also carries their PRs). Replays like `github.synced`.
+   */
+  "tracker.synced": z.object({ projectId: Id, issues: z.array(GithubIssue) }),
   "issue.opened": z.object(issuePayload),
   "issue.labeled": z.object({ ...issuePayload, added: z.array(z.string()) }),
   /** Title, body, state or label removal changed. `changes` names the fields. */
