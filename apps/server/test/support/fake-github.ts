@@ -166,7 +166,9 @@ export class FakeGithub {
         (a, b2) =>
           (query.get("direction") === "asc" ? 1 : -1) * a.updatedAt.localeCompare(b2.updatedAt),
       );
-      return ok(list.slice(0, Number(query.get("per_page") ?? 30)).map((i) => this.restIssue(i)));
+      const perPage = Number(query.get("per_page") ?? 30);
+      const start = (Number(query.get("page") ?? 1) - 1) * perPage;
+      return ok(list.slice(start, start + perPage).map((i) => this.restIssue(i)));
     }
     if (method === "POST" && rest === "/issues") {
       const issue = this.addIssue({

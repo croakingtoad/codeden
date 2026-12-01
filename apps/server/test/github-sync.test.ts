@@ -266,6 +266,18 @@ describe("github sync", () => {
     expect(lists.flat().map((c) => c.id)).toEqual([7, expect.any(Number), 8]);
   });
 
+  it("moves the cursor past a full page of issues already seen (CDEN-69)", async () => {
+    // 105 issues updated within the overlap window: more than one page of them.
+    for (let n = 0; n < 105; n++) env.gh.addIssue({ title: `Issue ${n}` });
+    await env.service.syncNow(P);
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    env.gh.touch(1, (i) => i.labels.push("ready"));
+    await env.service.syncNow(P);
+    await env.service.syncNow(P);
+    expect(types(mark)).toEqual(["issue.labeled"]);
+  });
+
   it("backs off on rate limits", async () => {
     env.gh.rateLimited = true;
     await expect(env.service.syncNow(P)).rejects.toBeInstanceOf(GithubRateLimitError);

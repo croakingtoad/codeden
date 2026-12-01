@@ -42,6 +42,7 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 const BASELINE_OPEN_PAGES = 5;
 const BASELINE_CLOSED_DAYS = 30;
 const BODY_LIMIT = 20_000;
+const PAGE_SIZE = 100;
 /** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
 const SINCE_OVERLAP_MS = 2 * 60_000;
 
@@ -222,23 +223,37 @@ export class GithubSync {
     tick: number,
   ): Promise<void> {
     const key = `issues?since=${state.since ?? ""}`;
-    const res = await this.deps.client.conditionalGet<RestIssue[]>(
-      "GET /repos/{owner}/{repo}/issues",
-      {
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "all",
-        sort: "updated",
-        direction: "asc",
-        per_page: 100,
-        ...(state.since ? { since: overlap(state.since) } : {}),
-      },
-      state.etags[key],
-    );
+    const listed: RestIssue[] = [];
+    let etag: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const res = await this.deps.client.conditionalGet<RestIssue[]>(
+        "GET /repos/{owner}/{repo}/issues",
+        {
+          owner: repo.owner,
+          repo: repo.repo,
+          state: "all",
+          sort: "updated",
+          direction: "asc",
+          per_page: PAGE_SIZE,
+          ...(state.since ? { since: overlap(state.since) } : {}),
+          ...(pages > 0 ? { page: pages + 1 } : {}),
+        },
+        pages === 0 ? state.etags[key] : undefined,
+      );
+      if (res.status === 304) break;
+      pages++;
+      listed.push(...res.data);
+      if (pages === 1) etag = res.etag;
+      // A full page still inside the overlap window: page on until past the cursor, so it moves.
+      const last = res.data.at(-1);
+      if (res.data.length < PAGE_SIZE || !state.since || !last || last.updated_at > state.since)
+        break;
+    }
     const events: NewEvent[] = [];
     const changedPrs = new Set<number>();
-    if (res.status === 200) {
-      for (const raw of res.data) {
+    if (pages > 0) {
+      for (const raw of listed) {
         if (raw.pull_request) {
           changedPrs.add(raw.number);
           continue;
@@ -249,9 +264,9 @@ export class GithubSync {
         const next = this.issueOf(projectId, raw);
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
-      const since = maxUpdated(res.data, state.since);
-      // Only the current cursor's ETag is useful; a moved cursor starts fresh.
-      state.etags = since === state.since && res.etag ? { [key]: res.etag } : {};
+      const since = maxUpdated(listed, state.since);
+      // Only the current cursor's single-page ETag is useful; a moved cursor starts fresh.
+      state.etags = since === state.since && pages === 1 && etag ? { [key]: etag } : {};
       state.since = since;
     }
 
