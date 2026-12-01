@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CODE_HOST_SITES, kindChecks, unlistedChecks } from "./tracker-kind-check.mjs";
+import {
+  CODE_HOST_SITES,
+  githubConstants,
+  kindChecks,
+  siteLines,
+  unlistedChecks,
+} from "./tracker-kind-check.mjs";
 
 describe("tracker kind check (FR-S10)", () => {
   it("finds no kind === github issue-behaviour site outside the GitHub adapter", () => {
@@ -8,18 +14,31 @@ describe("tracker kind check (FR-S10)", () => {
     expect(stale).toEqual([]);
   });
 
-  it("flags a site in an unlisted file and a listed file that gained one", () => {
-    const listed = { "a.ts": [1, "code host"] };
-    const site = (file, line) => ({ file, line, text: 'project.kind === "github"' });
-    const { unlisted } = unlistedChecks(
-      [site("a.ts", 1), site("a.ts", 9), site("b.ts", 2)],
-      listed,
-    );
-    expect(unlisted.map((s) => `${s.file}:${s.line}`)).toEqual(["a.ts:1", "a.ts:9", "b.ts:2"]);
+  it("finds comparisons, constants and switch cases on a kind", () => {
+    const text = [
+      'const GITHUB_KIND = "github" as const;',
+      'if (project.tracker?.kind === "github") a();',
+      "if (kind !== GITHUB_KIND) b();",
+      "switch (x.kind) {",
+      '  case "github":',
+      "}",
+      "switch (mode) {",
+      '  case "github":',
+      "}",
+      'const label = name === "github";',
+    ].join("\n");
+    const consts = githubConstants(text);
+    expect(consts).toEqual(["GITHUB_KIND"]);
+    expect(siteLines(text, consts).map((s) => s.line)).toEqual([2, 3, 5]);
   });
 
-  it("reports a listed file whose code-host checks are gone", () => {
-    expect(unlistedChecks([], { "a.ts": [1, "code host"] }).stale).toEqual(["a.ts"]);
+  it("matches allowed sites by line, so swapping one for another fails", () => {
+    const listed = { "a.ts": [['return p.kind === "github";', "code host"]] };
+    const site = (text) => ({ file: "a.ts", line: 1, text });
+    expect(unlistedChecks([site('return p.kind === "github";')], listed).unlisted).toEqual([]);
+    const swapped = unlistedChecks([site('if (p.kind === "github") syncIssues();')], listed);
+    expect(swapped.unlisted.map((s) => s.text)).toEqual(['if (p.kind === "github") syncIssues();']);
+    expect(swapped.stale).toEqual(['a.ts: return p.kind === "github";']);
   });
 
   it("never lists the adapter, whose checks need no entry", () => {
