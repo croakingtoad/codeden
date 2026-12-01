@@ -27,6 +27,8 @@ export class FakeGithub {
   /** The account each token signs in as (`/user`, GraphQL `viewer`); default `octo`. */
   accounts = new Map<string, string>();
   rateLimited = false;
+  /** Issues the issues listing leaves out for now (GitHub listing them late). */
+  readonly unlisted = new Set<number>();
   /** Git objects created through the Git Data API. */
   readonly gitData = new FakeGitData();
   private clock = Date.parse("2026-11-01T00:00:00Z");
@@ -156,7 +158,9 @@ export class FakeGithub {
     if (method === "GET" && rest === "/issues") {
       const state = query.get("state") ?? "open";
       const since = query.get("since");
-      let list = [...this.issues.values()].filter((i) => state === "all" || i.state === state);
+      let list = [...this.issues.values()].filter(
+        (i) => (state === "all" || i.state === state) && !this.unlisted.has(i.number),
+      );
       if (since) list = list.filter((i) => i.updatedAt >= since);
       list.sort(
         (a, b2) =>

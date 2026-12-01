@@ -213,6 +213,34 @@ describe("github sync", () => {
     expect(types(mark2)).not.toContain("pr.review_requested");
   });
 
+  it("picks up an issue the listing returns late, exactly once (CDEN-69)", async () => {
+    env.gh.addIssue({ title: "A" });
+    env.gh.addIssue({ title: "B" });
+    await env.service.syncNow(P);
+    // A changes before B, but GitHub's listing returns only B on the first poll.
+    env.gh.touch(1, (i) => i.labels.push("ready"));
+    env.gh.touch(2, (i) => {
+      i.title = "B2";
+    });
+    env.gh.unlisted.add(1);
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+    expect(types(mark)).toEqual(["issue.updated"]);
+
+    env.gh.unlisted.delete(1);
+    await env.service.syncNow(P);
+    // Returned again, unchanged, beside a new change to B: no duplicate for A.
+    env.gh.touch(2, (i) => {
+      i.title = "B3";
+    });
+    await env.service.syncNow(P);
+    const forA = env.events
+      .slice(mark)
+      .filter((e) => (e.payload as { issue?: { number: number } }).issue?.number === 1);
+    expect(forA.map((e) => e.type)).toEqual(["issue.labeled"]);
+    expect(types(mark).filter((t) => t === "issue.updated")).toHaveLength(2);
+  });
+
   it("backs off on rate limits", async () => {
     env.gh.rateLimited = true;
     await expect(env.service.syncNow(P)).rejects.toBeInstanceOf(GithubRateLimitError);

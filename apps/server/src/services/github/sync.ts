@@ -44,6 +44,8 @@ const BASELINE_OPEN_PAGES = 5;
 const BASELINE_CLOSED_DAYS = 30;
 const BODY_LIMIT = 20_000;
 const MAX_NEW_COMMENTS = 10;
+/** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
+const SINCE_OVERLAP_MS = 2 * 60_000;
 
 /**
  * Polls GitHub for each GitHub project (§9): the issues listing with `If-None-Match` (a 304
@@ -231,7 +233,7 @@ export class GithubSync {
         sort: "updated",
         direction: "asc",
         per_page: 100,
-        ...(state.since ? { since: state.since } : {}),
+        ...(state.since ? { since: overlap(state.since) } : {}),
       },
       state.etags[key],
     );
@@ -243,8 +245,10 @@ export class GithubSync {
           changedPrs.add(raw.number);
           continue;
         }
-        const next = this.issueOf(projectId, raw);
         const prev = this.deps.store.issue(projectId, raw.number);
+        // The listing overlaps the cursor: an issue already seen at this version is skipped.
+        if (prev?.updatedAt === raw.updated_at) continue;
+        const next = this.issueOf(projectId, raw);
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
       const since = maxUpdated(res.data, state.since);
@@ -366,6 +370,14 @@ export class GithubSync {
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
+}
+
+/**
+ * The `since` to query with: the cursor minus a safety margin. GitHub's listing can return an
+ * issue later than issues updated after it, so a cursor taken as-is would skip it forever.
+ */
+function overlap(since: string): string {
+  return new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 function maxUpdated(items: Array<{ updated_at: string }>, current: string | null): string | null {
