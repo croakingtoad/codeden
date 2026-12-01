@@ -61,8 +61,7 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
-import { GithubIssuesTracker } from "./trackers/github/tracker";
-import { TrackerRegistry } from "./trackers/registry";
+import type { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
@@ -278,7 +277,10 @@ export function createServices(opts: ServicesOptions): AppServices {
     projects,
     store: opts.store,
     repo: sessionRepo,
-    onGithubChanged: (projectId) => github.sync.soon(projectId, { now: true }),
+    onGithubChanged: (projectId) => {
+      github.sync.soon(projectId, { now: true });
+      github.trackerSync.soon(projectId);
+    },
     log: opts.log,
   });
   sessions = new SessionService({
@@ -344,15 +346,13 @@ export function createServices(opts: ServicesOptions): AppServices {
     secrets: opts.secrets,
     home: opts.paths.home,
     git: gitBroker,
+    trackers: opts.trackers,
     ...opts.github,
     log: opts.log,
   });
-  // The PM issue tools use it; other callers still reach GitHub issues through `github` (CDEN-14).
-  const trackers =
-    opts.trackers ??
-    new TrackerRegistry([
-      new GithubIssuesTracker({ client: github.client, store: github.data, events: opts.store }),
-    ]);
+  // Issue polling (`TrackerSync`) and the PM issue tools use it; GithubService builds it, so
+  // both poll and act through the same tracker instances.
+  const trackers = github.trackers;
   // The factory and issue triage share the issues port, so both trust the same issue authors.
   const githubIssues = new GithubFactoryIssues(github);
   const factoryIssues = opts.factory?.github ?? githubIssues;

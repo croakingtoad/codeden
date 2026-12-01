@@ -33,6 +33,9 @@ import type { RunnerDeps } from "../runner-port";
 import type { SecretStore } from "../secrets";
 import type { SessionRepo } from "../sessions/repo";
 import * as issues from "../trackers/github/issues";
+import { GithubIssuesTracker } from "../trackers/github/tracker";
+import { TrackerRegistry } from "../trackers/registry";
+import { TrackerSync } from "../trackers/sync";
 import { remoteWorkspaceFs } from "../workspace-fs/workspace-fs";
 import { type AttachEvidenceInput, type AttachEvidenceResult, attachEvidence } from "./attach";
 import { GithubAuth } from "./auth";
@@ -68,6 +71,8 @@ export interface GithubServiceDeps extends RunnerDeps {
   /** Poll intervals (ms): idle (default 60 s) and while a session PR is open (default 15 s). */
   idleIntervalMs?: number;
   activeIntervalMs?: number;
+  /** The issue trackers (default: GitHub Issues only). */
+  trackers?: TrackerRegistry;
   log?: (message: string) => void;
 }
 
@@ -82,6 +87,9 @@ export class GithubService {
   readonly client: GithubClient;
   readonly data: GithubStore;
   readonly sync: GithubSync;
+  readonly trackers: TrackerRegistry;
+  /** Polls issues of projects whose issues `sync` doesn't poll with their PRs. */
+  readonly trackerSync: TrackerSync;
   private readonly followUp: PrFollowUp;
   private readonly reviewInbox: PrReviewInbox;
   private readonly prFiles: PrFilesCache;
@@ -92,11 +100,30 @@ export class GithubService {
     this.auth = new GithubAuth({ exec: deps.exec, secrets: deps.secrets });
     this.client = new GithubClient({ auth: this.auth, fetch: deps.fetch, baseUrl: deps.baseUrl });
     this.data = new GithubStore(deps.db);
+    this.trackers =
+      deps.trackers ??
+      new TrackerRegistry([
+        new GithubIssuesTracker({ client: this.client, store: this.data, events: deps.store }),
+      ]);
+    const projects = () => deps.projects.list();
+    this.trackerSync = new TrackerSync({
+      trackers: this.trackers,
+      store: this.data,
+      events: deps.store,
+      projects,
+      polledElsewhere: (project) => this.sync.pollsIssuesOf(project),
+      intervalMs: deps.idleIntervalMs,
+      log: deps.log,
+    });
+    const github = this.trackers.get("github");
     this.sync = new GithubSync({
       client: this.client,
       store: this.data,
       events: deps.store,
-      projects: () => deps.projects.list(),
+      projects,
+      issues: this.trackerSync,
+      listedPulls: (projectId) =>
+        github instanceof GithubIssuesTracker ? github.takeListedPulls(projectId) : [],
       idleIntervalMs: deps.idleIntervalMs,
       activeIntervalMs: deps.activeIntervalMs,
       log: deps.log,
@@ -132,7 +159,10 @@ export class GithubService {
         }
       });
     });
-    if (opts.sync !== false) this.sync.start();
+    if (opts.sync !== false) {
+      this.sync.start();
+      this.trackerSync.start();
+    }
   }
 
   /**
@@ -152,6 +182,7 @@ export class GithubService {
 
   stop(): void {
     this.sync.stop();
+    this.trackerSync.stop();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
   }

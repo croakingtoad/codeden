@@ -18,6 +18,7 @@ import type {
   TrackerRef,
   TrackerSyncResult,
 } from "../types";
+import type { RestIssue } from "./diff";
 import * as issues from "./issues";
 import * as people from "./people";
 import { issueOf, listBaseline, listSince, maxUpdated } from "./sync";
@@ -30,6 +31,11 @@ export interface GithubIssuesTrackerDeps extends issues.IssueDeps {
 interface GithubCursor {
   since: string | null;
   etag: string | null;
+}
+
+/** The cursor for a listing from `since` whose single page had `etag`. */
+export function githubCursor(since: string | null, etag: string | null): TrackerCursor {
+  return JSON.stringify({ since, etag } satisfies GithubCursor);
 }
 
 export const GITHUB_CAPABILITIES: TrackerCapabilities = {
@@ -49,22 +55,37 @@ export const GITHUB_CAPABILITIES: TrackerCapabilities = {
 
 /**
  * GitHub Issues behind the tracker seam (FR-S7): the issue code that `GithubService` and
- * `GithubSync` use, with no lifecycle capabilities. A project's repository is its `github`.
+ * `TrackerSync` use, with no lifecycle capabilities. A project's repository is its `github`.
  */
 export class GithubIssuesTracker implements IssueTracker {
   readonly kind = "github" as const;
   readonly capabilities = GITHUB_CAPABILITIES;
 
+  /** PRs in each project's last issues listing, until `GithubSync` takes them. */
+  private readonly listedPulls = new Map<string, RestIssue[]>();
+
   constructor(private readonly deps: GithubIssuesTrackerDeps) {}
+
+  /**
+   * The PRs the last `sync` listed for a project (GitHub lists them with the issues), so the PR
+   * poll needs no listing of its own. Each listing is handed out once.
+   */
+  takeListedPulls(projectId: string): RestIssue[] {
+    const pulls = this.listedPulls.get(projectId) ?? [];
+    this.listedPulls.delete(projectId);
+    return pulls;
+  }
 
   async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
     const repo = repoOf(project);
     const prev = cursor ? (JSON.parse(cursor) as GithubCursor) : null;
+    this.listedPulls.delete(project.id);
     if (!prev) {
       const listed = await listBaseline(this.deps.client, repo, () => this.now());
+      this.keepPulls(project.id, listed);
       return {
         issues: issuesOf(project.id, listed),
-        cursor: JSON.stringify({ since: maxUpdated(listed, null), etag: null }),
+        cursor: githubCursor(maxUpdated(listed, null), null),
         changed: true,
       };
     }
@@ -75,10 +96,16 @@ export class GithubIssuesTracker implements IssueTracker {
       prev.etag ?? undefined,
     );
     if (pages === 0) return { issues: [], cursor, changed: false };
+    this.keepPulls(project.id, listed);
     const since = maxUpdated(listed, prev.since);
-    // As `GithubSync`: only the current cursor's single-page ETag is useful.
-    const next: GithubCursor = { since, etag: since === prev.since && pages === 1 ? etag : null };
-    return { issues: issuesOf(project.id, listed), cursor: JSON.stringify(next), changed: true };
+    // Only the current cursor's single-page ETag is useful; a moved cursor starts fresh.
+    const next = githubCursor(since, since === prev.since && pages === 1 ? etag : null);
+    return { issues: issuesOf(project.id, listed), cursor: next, changed: true };
+  }
+
+  private keepPulls(projectId: string, listed: RestIssue[]): void {
+    const pulls = listed.filter((i) => i.pull_request);
+    if (pulls.length > 0) this.listedPulls.set(projectId, pulls);
   }
 
   async newComments(

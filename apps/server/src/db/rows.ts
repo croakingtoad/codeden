@@ -6,6 +6,7 @@ import {
   type ItemRecord,
   inboxAttempts,
   Project,
+  ProjectTracker,
   Session,
   type Thread,
   type Turn,
@@ -56,6 +57,9 @@ export function projectToRow(p: Project): ProjectRow {
     pinned: p.pinned,
     sortOrder: p.sortOrder,
     github: p.kind === "github" ? p.github : null,
+    // JSON, so a project with no tracker ("null") differs from one that doesn't say (NULL: the
+    // default for its kind), like events written before trackers were pluggable.
+    tracker: p.tracker === undefined ? null : JSON.stringify(p.tracker),
     remoteWarning: p.remoteWarning ?? null,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
@@ -63,10 +67,20 @@ export function projectToRow(p: Project): ProjectRow {
   };
 }
 
+/**
+ * The tracker a project row stores; rows written before the column have the default for their
+ * kind (GitHub Issues for a GitHub project, none for a local one).
+ */
+export function rowTracker(r: Pick<ProjectRow, "kind" | "tracker">): ProjectTracker {
+  if (r.tracker !== null) return ProjectTracker.parse(JSON.parse(r.tracker));
+  return r.kind === "github" ? { kind: "github" } : null;
+}
+
 export function rowToProject(r: ProjectRow): Project {
-  const { github, factoryLimits, remoteWarning, executionBackend, ...rest } = r;
+  const { github, factoryLimits, remoteWarning, executionBackend, tracker: _tracker, ...rest } = r;
   return Project.parse({
     ...rest,
+    tracker: rowTracker(r),
     execution: { backend: executionBackend },
     factoryLimits: factoryLimits ?? undefined,
     ...(r.kind === "github" ? { github } : {}),

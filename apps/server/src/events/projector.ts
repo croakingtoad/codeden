@@ -1,6 +1,13 @@
 import type { EventEnvelope, NewEvent } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
-import { automationToRow, inboxToRow, projectToRow, runToRow, sessionToRow } from "../db/rows";
+import {
+  automationToRow,
+  inboxToRow,
+  projectToRow,
+  rowTracker,
+  runToRow,
+  sessionToRow,
+} from "../db/rows";
 import {
   artifacts,
   automationRuns,
@@ -17,6 +24,7 @@ import {
 } from "../services/github/projection";
 import { applyOrchestrationProjection } from "../services/orchestration/projection";
 import { indexUnfinishedItems } from "../services/search/index-writer";
+import { trackerSourceChanged } from "../services/trackers/source";
 import { applyUsageReport } from "../services/usage/ledger";
 import { applyMutations, DbProjectionReader, derivedEvents, type Tx } from "./projection-db";
 import { reduceAgentEvent } from "./reducer/agent";
@@ -39,13 +47,17 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
     case "project.created":
     case "project.updated": {
       const { project } = e.payload;
-      const before = tx
-        .select({ github: projects.github })
+      const stored = tx
+        .select({ kind: projects.kind, github: projects.github, tracker: projects.tracker })
         .from(projects)
         .where(eq(projects.id, project.id))
         .get();
-      // Another repository behind the project: its old issues and PRs don't belong to it.
-      if (githubRepoChanged(before, project)) resetGithubProjection(tx, project.id);
+      const before = stored && { github: stored.github, tracker: rowTracker(stored) };
+      // Another repository or issue source behind the project: its old issues and PRs don't
+      // belong to it, and the next sync imports the new ones silently (FR-S11).
+      if (githubRepoChanged(before, project) || trackerSourceChanged(before, project)) {
+        resetGithubProjection(tx, project.id);
+      }
       const row = projectToRow(project);
       tx.insert(projects).values(row).onConflictDoUpdate({ target: projects.id, set: row }).run();
       return [];
@@ -112,6 +124,7 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
       applyOrchestrationProjection(tx, e);
       return [];
     case "github.synced":
+    case "tracker.synced":
     case "issue.opened":
     case "issue.labeled":
     case "issue.updated":

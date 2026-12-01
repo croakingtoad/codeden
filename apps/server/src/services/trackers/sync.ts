@@ -1,0 +1,253 @@
+import type {
+  GithubIssue,
+  GithubNewComment,
+  NewEvent,
+  Project,
+  TrackerIssue,
+} from "@codeden/contracts";
+import type { EventStore } from "../../events/store";
+import { errorMessage } from "../errors";
+import type { GithubStore } from "../github/store";
+import { diffIssue } from "./github/diff";
+import { unapplied } from "./github/issues";
+import type { TrackerRegistry } from "./registry";
+import { projectSourceKey } from "./source";
+import type { IssueTracker } from "./types";
+
+export interface TrackerSyncDeps {
+  trackers: TrackerRegistry;
+  store: GithubStore;
+  events: EventStore;
+  projects: () => Project[];
+  /**
+   * Projects whose issues another loop polls together with something else (GitHub projects on
+   * GitHub Issues: `GithubSync` polls them with their PRs, through `poll`). This loop skips them.
+   */
+  polledElsewhere?: (project: Project) => boolean;
+  /** Poll interval (default 60 s). */
+  intervalMs?: number;
+  /** How often the scheduler checks for due projects (default 5 s). */
+  tickMs?: number;
+  now?: () => number;
+  log?: (message: string) => void;
+}
+
+/** One poll's issue half, not yet appended. */
+export interface IssuePoll {
+  /** The first import (or the first since the issue source changed): imported silently. */
+  baseline: boolean;
+  /** The first import's issues. */
+  issues: TrackerIssue[];
+  /** The incremental poll's `issue.*` events; each `issue.commented` still lacks its comments. */
+  events: NewEvent[];
+  /** The project's issue source changed while the tracker was read: drop this poll. */
+  stale(): boolean;
+  /** Record the poll (cursor, first-import time) once its events are appended. */
+  commit(opts?: { baselineAt?: string | null }): void;
+}
+
+const MAX_BACKOFF_MS = 15 * 60_000;
+const MAX_NEW_COMMENTS = 10;
+
+/**
+ * Polls each project's issue tracker (FR-S8): `tracker.sync()` from the stored cursor, then the
+ * same `issue.*` events `diffIssue()` gives GitHub. The first import is one silent
+ * `tracker.synced`. Errors back off exponentially up to 15 minutes.
+ */
+export class TrackerSync {
+  private timer: NodeJS.Timeout | undefined;
+  private readonly schedules = new Map<string, { nextAt: number; failures: number }>();
+  private readonly running = new Map<string, Promise<void>>();
+
+  constructor(private readonly deps: TrackerSyncDeps) {}
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick(), this.deps.tickMs ?? 5_000);
+    this.timer.unref();
+    setImmediate(() => this.tick());
+  }
+
+  stop(): void {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  /** Poll this project at the next scheduler tick (its tracker or source just changed). */
+  soon(projectId: string): void {
+    const schedule = this.schedules.get(projectId);
+    if (schedule) schedule.nextAt = 0;
+  }
+
+  /** Sync one project now (joins a sync already in flight). */
+  syncProject(projectId: string): Promise<void> {
+    const inFlight = this.running.get(projectId);
+    if (inFlight) return inFlight;
+    const project = this.own().find((p) => p.id === projectId);
+    if (!project) return Promise.resolve();
+    const run = this.runSync(project).finally(() => this.running.delete(projectId));
+    this.running.set(projectId, run);
+    return run;
+  }
+
+  /**
+   * Read the project's tracker since its cursor and diff the issues against the projection.
+   * Null when the project has no tracker CodeDen can read.
+   */
+  async poll(project: Project): Promise<IssuePoll | null> {
+    const tracker = this.deps.trackers.forProject(project);
+    if (!tracker) return null;
+    const source = projectSourceKey(project);
+    const state = this.deps.store.trackerState(project.id);
+    const baseline = state.tracker !== tracker.kind || !state.baselineAt;
+    const result = await tracker.sync(project, baseline ? null : state.cursor);
+    const events: NewEvent[] = [];
+    if (!baseline) {
+      for (const next of result.issues) {
+        const prev = this.deps.store.issue(project.id, next.number);
+        // A listing that overlaps the cursor returns issues already seen at this version.
+        if (prev?.updatedAt === next.updatedAt) continue;
+        events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
+      }
+    }
+    const stale = () => this.sourceOf(project.id) !== source;
+    return {
+      baseline,
+      issues: baseline ? result.issues : [],
+      events,
+      stale,
+      commit: (opts = {}) => {
+        if (stale()) return;
+        const newest = result.issues.reduce<string | null>(
+          (max, i) => (!max || i.updatedAt > max ? i.updatedAt : max),
+          null,
+        );
+        this.deps.store.saveTrackerState(project.id, {
+          tracker: tracker.kind,
+          cursor: result.cursor,
+          baselineAt: baseline ? (opts.baselineAt ?? newest ?? this.isoNow()) : state.baselineAt,
+          lastSyncAt: this.isoNow(),
+          lastError: null,
+        });
+      },
+    };
+  }
+
+  private tick(): void {
+    if (!this.timer) return; // stopped (the database may be closed)
+    const now = this.now();
+    for (const project of this.own()) {
+      const schedule = this.schedule(project.id);
+      if (now >= schedule.nextAt && !this.running.has(project.id)) {
+        void this.syncProject(project.id).catch(() => undefined);
+      }
+    }
+  }
+
+  /** Projects this loop polls: a readable tracker, not archived, not polled elsewhere. */
+  private own(): Project[] {
+    return this.deps
+      .projects()
+      .filter(
+        (p) =>
+          p.archivedAt === null &&
+          this.deps.trackers.forProject(p) !== null &&
+          !this.deps.polledElsewhere?.(p),
+      );
+  }
+
+  private schedule(projectId: string) {
+    let schedule = this.schedules.get(projectId);
+    if (!schedule) {
+      schedule = { nextAt: 0, failures: 0 };
+      this.schedules.set(projectId, schedule);
+    }
+    return schedule;
+  }
+
+  private async runSync(project: Project): Promise<void> {
+    const schedule = this.schedule(project.id);
+    const interval = this.deps.intervalMs ?? 60_000;
+    try {
+      const poll = await this.poll(project);
+      const tracker = this.deps.trackers.forProject(project);
+      if (!poll || !tracker) return;
+      if (!poll.baseline) await this.fillNewComments(project, tracker, poll.events);
+      const events: NewEvent[] = poll.baseline
+        ? [
+            {
+              type: "tracker.synced",
+              sessionId: null,
+              payload: { projectId: project.id, issues: poll.issues },
+            },
+          ]
+        : unapplied(this.deps.store, poll.events);
+      // No await between the check and the append: a source change can't slip in between.
+      if (poll.stale()) return;
+      if (events.length > 0) this.deps.events.append(events);
+      poll.commit();
+      schedule.failures = 0;
+      schedule.nextAt = this.now() + interval;
+    } catch (error) {
+      schedule.failures++;
+      schedule.nextAt =
+        this.now() + Math.min(interval * 2 ** (schedule.failures - 1), MAX_BACKOFF_MS);
+      const state = this.deps.store.trackerState(project.id);
+      if (state.tracker) {
+        this.deps.store.saveTrackerState(project.id, {
+          ...state,
+          tracker: state.tracker,
+          lastSyncAt: this.isoNow(),
+          lastError: errorMessage(error),
+        });
+      }
+      this.deps.log?.(`tracker sync ${project.name}: ${errorMessage(error)}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Read the new comments of each `issue.commented` (oldest first, up to 10); one that has none
+   * to show becomes an `issue.updated` of the comment count, as GitHub's does.
+   */
+  private async fillNewComments(
+    project: Project,
+    tracker: IssueTracker,
+    events: NewEvent[],
+  ): Promise<void> {
+    for (const [index, e] of events.entries()) {
+      if (e.type !== "issue.commented") continue;
+      const payload = e.payload as { issue: GithubIssue; comments: GithubNewComment[] };
+      const prev = this.deps.store.issue(project.id, payload.issue.number);
+      try {
+        const listed = await tracker.newComments(project, payload.issue, prev?.comments ?? 0);
+        // The tracker interface doesn't say which comments CodeDen wrote yet (CDEN-3).
+        payload.comments = listed
+          .slice(-MAX_NEW_COMMENTS)
+          .map((c) => ({ ...c, fromCodeden: false }));
+      } catch (error) {
+        this.deps.log?.(`tracker sync: comments of ${payload.issue.key}: ${errorMessage(error)}`);
+      }
+      if (payload.comments.length === 0) {
+        events[index] = {
+          type: "issue.updated",
+          sessionId: e.sessionId,
+          payload: { issue: payload.issue, changes: ["comments"] },
+        };
+      }
+    }
+  }
+
+  private sourceOf(projectId: string): string | null {
+    const project = this.deps.projects().find((p) => p.id === projectId);
+    return project ? projectSourceKey(project) : null;
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  private isoNow(): string {
+    return new Date(this.now()).toISOString();
+  }
+}

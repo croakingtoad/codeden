@@ -5,7 +5,8 @@ import { BODY_LIMIT } from "./issues";
 
 /**
  * The issue half of the GitHub poll: the issues listing, which GitHub also uses for PRs (they
- * carry `pull_request`). `GithubSync` and `GithubIssuesTracker.sync` both read it through here.
+ * carry `pull_request`). `GithubIssuesTracker.sync` reads it for `TrackerSync` (and hands the PRs
+ * it lists to `GithubSync`); `GithubSync` reads it itself for a project with another tracker.
  */
 
 const BASELINE_OPEN_PAGES = 5;

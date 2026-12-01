@@ -15,10 +15,14 @@ import { issueToRow, prToRow } from "./rows";
 /** A persisted GitHub domain event. */
 export type GithubEvent = EventOf<GithubEventType>;
 
-/** True for the GitHub domain events (`github.synced`, `issue.*`, `pr.*`, `review.*`). */
+/**
+ * True for the issue and PR domain events (`github.synced`, `tracker.synced`, `issue.*`, `pr.*`,
+ * `review.*`).
+ */
 export function isGithubEvent(e: { type: string }): e is GithubEvent {
   return (
     e.type === "github.synced" ||
+    e.type === "tracker.synced" ||
     e.type.startsWith("issue.") ||
     e.type.startsWith("pr.") ||
     e.type === "review.submitted"
@@ -76,6 +80,9 @@ export function applyGithubProjection(tx: Tx, e: GithubEvent): void {
     case "github.synced":
       for (const issue of e.payload.issues) upsertIssue(tx, issue, e.ts);
       for (const pr of e.payload.prs) upsertPr(tx, pr, e.ts);
+      return;
+    case "tracker.synced":
+      for (const issue of e.payload.issues) upsertIssue(tx, issue, e.ts);
       return;
     case "issue.opened":
     case "issue.labeled":

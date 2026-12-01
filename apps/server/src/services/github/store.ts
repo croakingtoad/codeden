@@ -2,7 +2,13 @@ import type { GithubIssue, GithubPr, Session } from "@codeden/contracts";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { rowToSession } from "../../db/rows";
-import { githubPrs, githubSyncState, sessions, trackerIssues } from "../../db/schema";
+import {
+  githubPrs,
+  githubSyncState,
+  sessions,
+  trackerIssues,
+  trackerSyncState,
+} from "../../db/schema";
 import { rowToIssue, rowToPr } from "./rows";
 
 export type IssueStateFilter = "open" | "closed" | "all";
@@ -11,6 +17,16 @@ export type IssueStateFilter = "open" | "closed" | "all";
 export interface SyncState {
   etags: Record<string, string>;
   since: string | null;
+  baselineAt: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+/** Issue sync cursor of one project's tracker (`tracker_sync_state`). */
+export interface TrackerSyncState {
+  /** The tracker kind that wrote it; null when there is none yet. */
+  tracker: string | null;
+  cursor: string | null;
   baselineAt: string | null;
   lastSyncAt: string | null;
   lastError: string | null;
@@ -105,6 +121,30 @@ export class GithubStore {
       .insert(githubSyncState)
       .values(row)
       .onConflictDoUpdate({ target: githubSyncState.projectId, set: row })
+      .run();
+  }
+
+  trackerState(projectId: string): TrackerSyncState {
+    const row = this.db
+      .select()
+      .from(trackerSyncState)
+      .where(eq(trackerSyncState.projectId, projectId))
+      .get();
+    return {
+      tracker: row?.tracker ?? null,
+      cursor: row?.cursor ?? null,
+      baselineAt: row?.baselineAt ?? null,
+      lastSyncAt: row?.lastSyncAt ?? null,
+      lastError: row?.lastError ?? null,
+    };
+  }
+
+  saveTrackerState(projectId: string, state: TrackerSyncState & { tracker: string }): void {
+    const row = { projectId, ...state, updatedAt: new Date().toISOString() };
+    this.db
+      .insert(trackerSyncState)
+      .values(row)
+      .onConflictDoUpdate({ target: trackerSyncState.projectId, set: row })
       .run();
   }
 

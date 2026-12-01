@@ -1,0 +1,40 @@
+import type { GitHubRepo, Project, ProjectTracker } from "@codeden/contracts";
+
+/**
+ * Where a project's issues come from: the tracker kind and its origin (the GitHub repository,
+ * itsaplan's base URL and project key). Settings that don't change which issues are synced
+ * (itsaplan's identity, missing labels, type overrides, phase toggles) are not part of it.
+ * Null when the project has no tracker.
+ */
+export function trackerSourceKey(
+  tracker: ProjectTracker,
+  github: Pick<GitHubRepo, "owner" | "repo"> | null,
+): string | null {
+  if (!tracker) return null;
+  switch (tracker.kind) {
+    case "github":
+      return github ? `github ${github.owner}/${github.repo}`.toLowerCase() : null;
+    case "itsaplan": {
+      const url = new URL(tracker.baseUrl);
+      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${tracker.projectKey}`;
+    }
+  }
+}
+
+export function projectSourceKey(project: Project): string | null {
+  return trackerSourceKey(project.tracker, project.kind === "github" ? project.github : null);
+}
+
+/**
+ * True when a `project.updated` points an existing project's issues at another source (FR-S11),
+ * so its synced issues no longer belong to it. A project left with no tracker keeps what was
+ * synced, as a project that loses its GitHub remote does.
+ */
+export function trackerSourceChanged(
+  before: { tracker: ProjectTracker; github: GitHubRepo | null } | undefined,
+  next: Project,
+): boolean {
+  if (!before) return false;
+  const key = projectSourceKey(next);
+  return key !== null && key !== trackerSourceKey(before.tracker, before.github);
+}
