@@ -35,6 +35,7 @@ Every adapter implements `IssueTracker` (`types.ts`). Each method takes the `Pro
 | writes | `setStatus(project, ref, status)` | Moves the issue to `started` (open), `completed` or `canceled` (closed) |
 | writes | `setChecklistItem?(project, ref, itemId, done)` | Ticks an acceptance criterion. Only when `capabilities.checklists` |
 | writes | `link?(project, ref, links)` | Adds `blocks`, `relates` or `duplicates` links. Only when `capabilities.dependencies` |
+| linkage | `issueUrl(project, ref)` | Where a person opens the issue in the tracker; built locally, no network call |
 | linkage | `closingKeywordFor(ref)` | The PR-body line that closes the issue (`Fixes #12`, `Fixes CDEN-12`) |
 | linkage | `parseClosingRefs(text)` | The keys of the issues a PR body or commit message closes |
 
@@ -115,7 +116,7 @@ The suite checks:
 - **sync:** a baseline lists every issue as a valid `TrackerIssue`; an idle poll returns `changed: false` and keeps the cursor; a touched issue shows up after the cursor.
 - **reads:** `getIssue` returns the issue with its recent comments; `issueAuthor` and `commenters` name the right people.
 - **writes:** `createIssue` (with its checklist where the tracker has checklists); `setLabels` skips or creates missing labels, following `createLabels`; `setStatus` closes and reopens, with state reasons where `stateReasons`; `comment` returns an id and an `http(s)` URL, and `newComments` counts from `sinceCount`.
-- **linkage:** `parseClosingRefs` finds the line `closingKeywordFor` writes, once, and ignores mentions without a closing keyword.
+- **linkage:** `issueUrl` returns an `http(s)` URL naming the ref, without a network call; `parseClosingRefs` finds the line `closingKeywordFor` writes, once, and ignores mentions without a closing keyword.
 - **capabilities:** `listPhases`, `setChecklistItem` and `link` work where their flag is on and are absent where it's off; with `hierarchy > 0`, a child created with `parent` shows up in its parent's `children`, `childCount` and `openChildCount`.
 
 Add your adapter to `apps/server/test/tracker-contract.test.ts`, next to `GithubIssuesTracker` (over the fake GitHub in `support/github-env.ts`) and `TestTracker`. Run it with:
@@ -143,7 +144,7 @@ To run the server on it, put it in a registry and pass that as `trackers` in the
 
 ## A minimal adapter
 
-A flat tracker with labels and state reasons, and no phases, checklists, hierarchy or dependencies. `AcmeClient` stands in for your tracker's HTTP client, and the `acme` kind and its `projectKey` setting stand in for the contracts from step 1. This adapter passes the contract suite.
+A flat tracker with labels and state reasons, and no phases, checklists, hierarchy or dependencies. `AcmeClient` stands in for your tracker's HTTP client, and the `acme` kind and its `baseUrl` and `projectKey` settings stand in for the contracts from step 1. This adapter passes the contract suite.
 
 ```ts
 import type { Project, TrackerComment, TrackerIssue, TrackerStatus } from "@codeden/contracts";
@@ -278,6 +279,11 @@ export class AcmeTracker implements IssueTracker {
     await this.client.updateIssue(projectKey(project), ref.number, { open, reason });
   }
 
+  issueUrl(project: Project, ref: TrackerRef): string {
+    // Built from the project's settings: no request to the tracker.
+    return `${acmeSettings(project).baseUrl}/issues/${ref.key}`;
+  }
+
   closingKeywordFor(ref: TrackerRef): string {
     return `Fixes ${ref.key}`;
   }
@@ -288,9 +294,13 @@ export class AcmeTracker implements IssueTracker {
   }
 }
 
-function projectKey(project: Project): string {
+function acmeSettings(project: Project) {
   if (project.tracker?.kind !== "acme") throw new Error(`${project.name} is not on Acme`);
-  return project.tracker.projectKey;
+  return project.tracker;
+}
+
+function projectKey(project: Project): string {
+  return acmeSettings(project).projectKey;
 }
 
 function toIssue(project: Project, i: AcmeIssue): TrackerIssue {
@@ -330,7 +340,7 @@ describeTrackerContract("AcmeTracker (fake Acme)", () => {
   const ref = (i: AcmeIssue) => ({ number: i.id, key: `ACME-${i.id}` });
   return {
     tracker: new AcmeTracker(acme),
-    project, // a project whose tracker is { kind: "acme", projectKey: "ACME", ... }
+    project, // a project whose tracker is { kind: "acme", baseUrl: "https://acme.example", projectKey: "ACME" }
     seed: (issue) => ref(acme.add(issue)),
     touch: (r) => {
       const issue = acme.get(r.number);

@@ -192,6 +192,14 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
         expect(h.tracker.parseClosingRefs(`${line}\n${line}`)).toEqual([ref.key]);
         expect(h.tracker.parseClosingRefs(`See ${other.key}; refs ${other.key}`)).toEqual([]);
       });
+
+      it("builds the issue's URL locally, naming the issue", () => {
+        const ref = h.seed({ title: "Open me" });
+        const url = new URL(h.tracker.issueUrl(h.project, ref));
+        expect(["http:", "https:"]).toContain(url.protocol);
+        const named = url.href.includes(ref.key) || url.href.includes(String(ref.number));
+        expect(named).toBe(true);
+      });
     });
 
     describe("optional methods follow capabilities", () => {
