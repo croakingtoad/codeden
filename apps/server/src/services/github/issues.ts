@@ -22,7 +22,8 @@ export interface IssueDeps {
   events: EventStore;
 }
 
-const BODY_LIMIT = 20_000;
+/** Longest issue or comment body kept (characters). */
+export const BODY_LIMIT = 20_000;
 const MAX_NEW_COMMENTS = 10;
 
 /** Project a REST issue we just read or changed (appends `issue.*` when it differs). */
@@ -36,8 +37,23 @@ async function project(
   const events = diffIssue(deps.store.issue(projectId, raw.number), next);
   // The stored row moves forward here, so its new comments are read now or never (CDEN-70).
   await fillNewComments(deps, repo, events);
-  if (events.length > 0) deps.events.append(events);
+  const fresh = unapplied(deps.store, events);
+  if (fresh.length > 0) deps.events.append(fresh);
   return deps.store.issue(projectId, raw.number) ?? next;
+}
+
+/**
+ * The issue events not yet applied: the sync and a read or write of the same issue can both
+ * diff it against the same stored row while they await GitHub, and only the first to append
+ * may report the change. Call right before appending, with no await in between.
+ */
+export function unapplied(store: Pick<GithubStore, "issue">, events: NewEvent[]): NewEvent[] {
+  return events.filter((e) => {
+    const issue = (e.payload as { issue?: GithubIssue }).issue;
+    if (!e.type.startsWith("issue.") || !issue) return true;
+    const stored = store.issue(issue.projectId, issue.number);
+    return !stored || stored.updatedAt < issue.updatedAt;
+  });
 }
 
 /**

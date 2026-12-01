@@ -278,6 +278,19 @@ describe("github sync", () => {
     expect(types(mark)).toEqual(["issue.labeled"]);
   });
 
+  it("reports a comment once when a poll and a read of the issue overlap (CDEN-70)", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    await env.service.syncNow(P);
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 7, body: "Still broken", author: "lee", createdAt: env.gh.tick() }),
+    );
+    const mark = env.events.length;
+    await Promise.all([env.service.syncNow(P), env.service.getIssue(P, 1)]);
+    const commented = env.events.slice(mark).filter((e) => e.type === "issue.commented");
+    expect(commented).toHaveLength(1);
+    expect(commented[0]?.payload).toMatchObject({ comments: [{ id: 7, author: "lee" }] });
+  });
+
   it("backs off on rate limits", async () => {
     env.gh.rateLimited = true;
     await expect(env.service.syncNow(P)).rejects.toBeInstanceOf(GithubRateLimitError);

@@ -11,7 +11,7 @@ import { errorMessage } from "../errors";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
 import { diffIssue, diffPr, type RestIssue, toGithubIssue } from "./diff";
 import { fetchPullRequests, type GqlPullRequest, toGithubPr } from "./graphql";
-import { fillNewComments } from "./issues";
+import { BODY_LIMIT, fillNewComments, unapplied } from "./issues";
 import type { GithubStore, SyncState } from "./store";
 
 export interface GithubSyncDeps {
@@ -41,7 +41,6 @@ const ENDED = new Set(["completed", "failed", "stopped"]);
 const MAX_BACKOFF_MS = 15 * 60_000;
 const BASELINE_OPEN_PAGES = 5;
 const BASELINE_CLOSED_DAYS = 30;
-const BODY_LIMIT = 20_000;
 const PAGE_SIZE = 100;
 /** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
 const SINCE_OVERLAP_MS = 2 * 60_000;
@@ -290,7 +289,8 @@ export class GithubSync {
       }
     }
     await fillNewComments(this.deps, repo, events);
-    if (events.length > 0) this.deps.events.append(events);
+    const fresh = unapplied(this.deps.store, events);
+    if (fresh.length > 0) this.deps.events.append(fresh);
   }
 
   private issueOf(projectId: string, raw: RestIssue): GithubIssue {
