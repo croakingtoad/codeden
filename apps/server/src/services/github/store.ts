@@ -2,7 +2,7 @@ import type { GithubIssue, GithubPr, Session } from "@codeden/contracts";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { rowToSession } from "../../db/rows";
-import { githubIssues, githubPrs, githubSyncState, sessions } from "../../db/schema";
+import { githubPrs, githubSyncState, sessions, trackerIssues } from "../../db/schema";
 import { rowToIssue, rowToPr } from "./rows";
 
 export type IssueStateFilter = "open" | "closed" | "all";
@@ -23,14 +23,14 @@ export class GithubStore {
   issues(projectId: string, state: IssueStateFilter = "open", limit = 500): GithubIssue[] {
     const rows = this.db
       .select()
-      .from(githubIssues)
+      .from(trackerIssues)
       .where(
         and(
-          eq(githubIssues.projectId, projectId),
-          state === "all" ? undefined : eq(githubIssues.state, state),
+          eq(trackerIssues.projectId, projectId),
+          state === "all" ? undefined : eq(trackerIssues.state, state),
         ),
       )
-      .orderBy(desc(githubIssues.updatedAt))
+      .orderBy(desc(trackerIssues.updatedAt))
       .limit(limit)
       .all();
     const bySession = this.sessionsByIssue(projectId);
@@ -40,8 +40,8 @@ export class GithubStore {
   issue(projectId: string, number: number): GithubIssue | undefined {
     const row = this.db
       .select()
-      .from(githubIssues)
-      .where(and(eq(githubIssues.projectId, projectId), eq(githubIssues.number, number)))
+      .from(trackerIssues)
+      .where(and(eq(trackerIssues.projectId, projectId), eq(trackerIssues.number, number)))
       .get();
     return row ? rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []) : undefined;
   }

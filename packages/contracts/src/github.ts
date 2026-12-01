@@ -245,7 +245,7 @@ const prPayload = { pr: GithubPr };
 
 /**
  * Domain events from GitHub sync (§9, §10 triggers). Each carries the full projection row, so
- * `github_issues` / `github_prs` can be rebuilt from the log. `github.synced` is the silent
+ * `tracker_issues` / `github_prs` can be rebuilt from the log. `github.synced` is the silent
  * first import of a project (no notices or automations fire for it).
  */
 export const GITHUB_EVENT_PAYLOADS = {

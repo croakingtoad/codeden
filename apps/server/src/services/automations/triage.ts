@@ -17,7 +17,7 @@ import {
 } from "@codeden/contracts";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { githubIssues } from "../../db/schema";
+import { trackerIssues } from "../../db/schema";
 import { badRequest, conflict } from "../errors";
 import type { FactoryGithub } from "../factory/github-port";
 import { hasWriteAccess, isTrustedAuthor, trustedLogins } from "../factory/trust";
@@ -271,8 +271,8 @@ export class TriageService {
   ): { issue: GitHubIssueRef; author: string | null } {
     const row = this.deps.db
       .select()
-      .from(githubIssues)
-      .where(and(eq(githubIssues.projectId, project.id), eq(githubIssues.number, number)))
+      .from(trackerIssues)
+      .where(and(eq(trackerIssues.projectId, project.id), eq(trackerIssues.number, number)))
       .get();
     if (row) {
       const issue = rowToIssue(row);
