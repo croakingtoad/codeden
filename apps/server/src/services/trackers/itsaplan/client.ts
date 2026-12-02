@@ -168,16 +168,26 @@ export async function toItsaplanError(res: Response): Promise<Error> {
     return new ItsaplanRateLimitError(Date.now() + waitMs);
   }
   let message = `${res.status} ${res.statusText}`.trim();
+  let code: unknown;
   try {
-    const body = (await res.json()) as { error?: unknown };
+    const body = (await res.json()) as { error?: unknown; code?: unknown };
     if (typeof body?.error === "string") message = body.error;
+    code = body?.code;
   } catch {
     // Not JSON: keep the status line.
   }
   message = `itsaplan: ${message}`;
   if (res.status === 404) return new ServiceError(404, "itsaplan_not_found", message);
   if (res.status === 403) return new ServiceError(403, "itsaplan_forbidden", message);
-  if (res.status === 409) return new ServiceError(409, "itsaplan_conflict", message);
+  if (res.status === 409) {
+    // Completing an issue with open checklist items (FR-W2) is a conflict callers branch on.
+    const checklist = code === "checklist_open";
+    return new ServiceError(
+      409,
+      checklist ? "itsaplan_checklist_open" : "itsaplan_conflict",
+      message,
+    );
+  }
   if (res.status === 400 || res.status === 422) {
     return new ServiceError(422, "itsaplan_validation", message);
   }
