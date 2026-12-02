@@ -4,6 +4,7 @@ import {
   TrackerIssue,
   type TrackerIssueType,
 } from "@codeden/contracts";
+import { z } from "zod";
 import { ServiceError } from "../../errors";
 import type { TrackerCursor, TrackerRef, TrackerSyncResult } from "../types";
 import type { ItsaplanClient } from "./client";
@@ -24,19 +25,22 @@ import {
 /** itsaplan's list limit is 1-500; the largest page keeps a burst to few calls. */
 export const PAGE_SIZE = 500;
 const COMMENT_PAGE_SIZE = 100;
+/** At most this many per-issue reads run at once, so a big first import isn't a burst. */
+export const ISSUE_READ_CONCURRENCY = 4;
 
 /**
  * Where the last sync left off. `updatedFrom` is inclusive, so the issues already taken at
  * `updatedAt` are remembered (`ids`) and skipped when the next listing returns them again.
  */
-interface ItsaplanCursor {
+const ItsaplanCursor = z.object({
   /** The `board:<projectId>` marker the listing was made under. */
-  rev: string;
-  updatedAt: string | null;
-  ids: number[];
+  rev: z.string(),
+  updatedAt: z.string().nullable(),
+  ids: z.array(z.number().int()),
   /** The ids archived when the listing was made; absent in cursors written before CDEN-99. */
-  archived?: number[];
-}
+  archived: z.array(z.number().int()).optional(),
+});
+type ItsaplanCursor = z.infer<typeof ItsaplanCursor>;
 
 /** One entry of `GET /issues/:id/feed`. */
 interface FeedItem {
@@ -60,6 +64,8 @@ export interface ItsaplanSyncDeps {
   webBaseUrl: string;
   /** Per-project issue type overrides (itsaplan type name → CodeDen type). */
   typeOverridesOf?: (project: Project) => Record<string, TrackerIssueType> | undefined;
+  /** Server-side warnings (stderr by default). */
+  warn?: (message: string) => void;
 }
 
 export class ItsaplanSync {
@@ -68,6 +74,7 @@ export class ItsaplanSync {
   private readonly creators = new Map<number, string | null>();
   /** `<project key>#<number>` → issue id, from the listings. */
   private readonly ids = new Map<string, number>();
+  private readonly issueReads = new Limiter(ISSUE_READ_CONCURRENCY);
 
   constructor(private readonly deps: ItsaplanSyncDeps) {}
 
@@ -88,7 +95,7 @@ export class ItsaplanSync {
     let map = await cache.get();
     // Read the marker before listing: a change made during the listing moves it again.
     const rev = await this.boardRev(map.raw.project.id);
-    const prev = cursor ? (JSON.parse(cursor) as ItsaplanCursor) : null;
+    const prev = this.readCursor(key, cursor);
     if (prev && prev.rev === rev) return { issues: [], cursor, changed: false };
 
     const since = await this.listSince(key, prev);
@@ -135,6 +142,27 @@ export class ItsaplanSync {
         url: `${url}#comment-${c.id}`,
       }),
     );
+  }
+
+  /** The stored cursor, or null (a full first sync) when there is none or it can't be read. */
+  private readCursor(key: string, cursor: TrackerCursor): ItsaplanCursor | null {
+    if (!cursor) return null;
+    let value: unknown;
+    try {
+      value = JSON.parse(cursor);
+    } catch {
+      value = null;
+    }
+    const parsed = ItsaplanCursor.safeParse(value);
+    if (parsed.success) return parsed.data;
+    const warn = this.deps.warn ?? defaultWarn;
+    warn(`itsaplan: ${key} sync cursor is unreadable, syncing everything again`);
+    return null;
+  }
+
+  /** A per-issue read, at most `ISSUE_READ_CONCURRENCY` at once. */
+  private issueGet<T>(path: string, query?: Parameters<ItsaplanClient["get"]>[1]): Promise<T> {
+    return this.issueReads.run(() => this.deps.client.get<T>(path, query));
   }
 
   private async boardRev(projectId: number): Promise<string> {
@@ -219,7 +247,7 @@ export class ItsaplanSync {
   /** An issue that left the archive: restored, or deleted (gone, so nothing to report). */
   private async restoredIssue(id: number): Promise<ItsaplanIssue | null> {
     try {
-      return await this.deps.client.get<ItsaplanIssue>(`/issues/${id}`);
+      return await this.issueGet<ItsaplanIssue>(`/issues/${id}`);
     } catch (err) {
       if (err instanceof ServiceError && err.status === 404) return null;
       throw err;
@@ -231,7 +259,7 @@ export class ItsaplanSync {
     raw: ItsaplanIssue,
   ): Promise<{ comments: number; creatorUserId: string | null }> {
     const [counts, creatorUserId] = await Promise.all([
-      this.deps.client.get<{ comments: number }>(`/issues/${raw.id}/feed/counts`),
+      this.issueGet<{ comments: number }>(`/issues/${raw.id}/feed/counts`),
       this.creatorOf(raw.id),
     ]);
     return { comments: counts.comments, creatorUserId };
@@ -240,7 +268,7 @@ export class ItsaplanSync {
   /** The actor of the issue's first history entry, `created`. */
   private async creatorOf(issueId: number): Promise<string | null> {
     if (this.creators.has(issueId)) return this.creators.get(issueId) ?? null;
-    const page = await this.deps.client.get<FeedPage>(`/issues/${issueId}/feed`, {
+    const page = await this.issueGet<FeedPage>(`/issues/${issueId}/feed`, {
       filter: "history",
       order: "asc",
       limit: 1,
@@ -294,4 +322,29 @@ function knows(map: ItsaplanProjectMap, raw: ItsaplanIssue, creator?: string | n
     raw.labelIds.every((id) => map.labelNames.has(id)) &&
     (!creator || map.usernames.has(creator))
   );
+}
+
+function defaultWarn(message: string): void {
+  console.warn(`[codeden] ${new Date().toISOString()} ${message}`);
+}
+
+/** Runs at most `max` tasks at once; the rest wait their turn in order. */
+class Limiter {
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(private readonly max: number) {}
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active < this.max) this.active++;
+    else await new Promise<void>((resolve) => this.waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      // Hand the slot straight to the next waiter, or free it.
+      const next = this.waiting.shift();
+      if (next) next();
+      else this.active--;
+    }
+  }
 }

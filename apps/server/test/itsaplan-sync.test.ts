@@ -3,7 +3,11 @@ import { Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { ServiceError } from "../src/services/errors";
 import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
-import { ItsaplanSync, PAGE_SIZE } from "../src/services/trackers/itsaplan/sync";
+import {
+  ISSUE_READ_CONCURRENCY,
+  ItsaplanSync,
+  PAGE_SIZE,
+} from "../src/services/trackers/itsaplan/sync";
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(new URL(`./fixtures/itsaplan/${name}`, import.meta.url), "utf8"));
@@ -256,6 +260,57 @@ describe("ItsaplanSync.sync", () => {
     expect(next.issues[0]?.labels).toEqual(["fresh"]);
     expect(fake.calls.filter((c) => c.path === "/projects/CDEN")).toHaveLength(2);
   });
+
+  it("runs at most ISSUE_READ_CONCURRENCY per-issue reads at once on a big import", async () => {
+    const fake = new FakeItsaplan();
+    let active = 0;
+    let peak = 0;
+    const get = async <T>(path: string, query?: Query): Promise<T> => {
+      if (!path.startsWith("/issues/")) return fake.get<T>(path, query);
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        // Yield so every read the sync has started is in flight together.
+        await new Promise((resolve) => setImmediate(resolve));
+        return await fake.get<T>(path, query);
+      } finally {
+        active--;
+      }
+    };
+    const sync = new ItsaplanSync({ client: { get }, webBaseUrl: "https://plan.example.com" });
+    for (let i = 1; i <= 20; i++) fake.issue(i, { updatedAt: T1 });
+    const result = await sync.sync(project, null);
+    expect(result.issues).toHaveLength(20);
+    expect(peak).toBe(ISSUE_READ_CONCURRENCY);
+    expect(ISSUE_READ_CONCURRENCY).toBe(4);
+  });
+
+  it.each([
+    ["not JSON", "{oops"],
+    ["an unknown shape", JSON.stringify({ version: 2, position: "abc" })],
+    ["wrong types", JSON.stringify({ rev: 1, updatedAt: T1, ids: [1] })],
+    ["a bad archived list", JSON.stringify({ rev: "1", updatedAt: T1, ids: [], archived: ["x"] })],
+  ])("falls back to a full sync with one warning when the cursor is %s", async (_, cursor) => {
+    const fake = new FakeItsaplan();
+    const warnings: string[] = [];
+    const sync = new ItsaplanSync({
+      client: fake,
+      webBaseUrl: "https://plan.example.com",
+      warn: (message) => warnings.push(message),
+    });
+    fake.issue(1, { updatedAt: T1 });
+    const result = await sync.sync(project, cursor);
+    expect(result.issues.map((i) => i.key)).toEqual(["CDEN-1"]);
+    expect(fake.listCalls()).toMatchObject([{ updatedFrom: undefined }]);
+    expect(JSON.parse(result.cursor ?? "")).toEqual({
+      rev: "1",
+      updatedAt: T1,
+      ids: [1],
+      archived: [],
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/CDEN sync cursor is unreadable/);
+  });
 });
 
 describe("ItsaplanSync.newComments", () => {
@@ -283,5 +338,20 @@ describe("ItsaplanSync.newComments", () => {
     ]);
     // The issue id came from its number, as no sync had listed it.
     expect(fake.calls.some((call) => call.path === "/projects/CDEN/issues/1")).toBe(true);
+  });
+
+  it("orders comments that arrive out of order by time, then id", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const c = (id: number, minute: number) => ({
+      id,
+      replyToId: null,
+      createdAt: `2026-12-01T10:0${minute}:00.000Z`,
+      actorUserId: QWENNY,
+    });
+    // itsaplan returns them as stored: pages [21, 23] then [22, 20]; 22 and 23 share a time.
+    fake.comments.set(1, [c(21, 5), c(23, 3), c(22, 3), c(20, 1)]);
+    const listed = await sync.newComments(project, { number: 1, key: "CDEN-1" }, 0);
+    expect(listed.map((comment) => comment.id)).toEqual([20, 22, 23, 21]);
   });
 });
