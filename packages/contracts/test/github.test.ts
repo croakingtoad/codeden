@@ -229,5 +229,6 @@ describe("github contracts", () => {
       close: false,
     });
     expect(SecretKey.options).toContain("github.token");
+    expect(SecretKey.parse("itsaplan.token")).toBe("itsaplan.token");
   });
 });

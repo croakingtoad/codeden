@@ -1,0 +1,165 @@
+import { CODEDEN_VERSION } from "@codeden/contracts";
+import { errorMessage, ServiceError } from "../../errors";
+import type { SecretStore } from "../../secrets";
+
+const RECONNECT = "Reconnect itsaplan in Settings → Integrations.";
+
+/** itsaplan is not connected (no key in the keychain), or rejected the key. */
+export class ItsaplanNotConnectedError extends ServiceError {
+  constructor(message = `itsaplan is not connected. ${RECONNECT}`) {
+    super(409, "itsaplan_not_connected", message);
+    this.name = "ItsaplanNotConnectedError";
+  }
+}
+
+/** The per-key rate limit was hit; retry after `resetAt` (epoch ms). */
+export class ItsaplanRateLimitError extends ServiceError {
+  constructor(readonly resetAt: number) {
+    super(
+      503,
+      "itsaplan_rate_limited",
+      `itsaplan rate limit reached until ${new Date(resetAt).toISOString()}`,
+    );
+    this.name = "ItsaplanRateLimitError";
+  }
+}
+
+export interface ItsaplanClientDeps {
+  /** The keychain; the API key is `itsaplan.token`. */
+  secrets: SecretStore;
+  /** API base URL, e.g. `http://localhost:3000/api`. */
+  baseUrl: string;
+  /** Tests pass a fake itsaplan. */
+  fetch?: typeof fetch;
+}
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+/** How long to wait after a 429 without `retry-after` (itsaplan's window is a fixed minute). */
+const RATE_LIMIT_WAIT_MS = 60_000;
+
+/**
+ * itsaplan's REST API with the same semantics as `GithubClient`: the key comes from the keychain
+ * (cached in memory only, never put in an agent's environment), a 401 reads the keychain again
+ * once in case the key was replaced, rate limits become `ItsaplanRateLimitError`, and other
+ * failures become `ServiceError`s with itsaplan's message. Auth is the `x-api-key` header:
+ * itsaplan's REST routes don't accept `Authorization: Bearer`.
+ */
+export class ItsaplanClient {
+  private key: string | null = null;
+
+  constructor(private readonly deps: ItsaplanClientDeps) {}
+
+  get<T>(path: string, query?: Query): Promise<T> {
+    return this.request<T>("GET", path, { query });
+  }
+
+  post<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>("POST", path, { body });
+  }
+
+  patch<T>(path: string, body?: unknown): Promise<T> {
+    return this.request<T>("PATCH", path, { body });
+  }
+
+  delete<T>(path: string): Promise<T> {
+    return this.request<T>("DELETE", path, {});
+  }
+
+  /** Forget the cached key (after the user disconnects or replaces it). */
+  invalidate(): void {
+    this.key = null;
+  }
+
+  /** A JSON request; resolves to the parsed body, or `undefined` for an empty one (204). */
+  async request<T>(
+    method: string,
+    path: string,
+    opts: { query?: Query; body?: unknown },
+  ): Promise<T> {
+    const key = await this.loadKey();
+    if (!key) throw new ItsaplanNotConnectedError();
+    let res = await this.send(method, path, opts, key);
+    if (res.status === 401) {
+      // The key was revoked or replaced in the keychain: read it again once.
+      this.key = null;
+      const fresh = await this.loadKey();
+      if (!fresh || fresh === key) throw rejected();
+      res = await this.send(method, path, opts, fresh);
+      if (res.status === 401) {
+        this.key = null;
+        throw rejected();
+      }
+    }
+    if (!res.ok) throw await toItsaplanError(res);
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  }
+
+  private async loadKey(): Promise<string | null> {
+    this.key ??= (await this.deps.secrets.get("itsaplan.token"))?.trim() || null;
+    return this.key;
+  }
+
+  private async send(
+    method: string,
+    path: string,
+    opts: { query?: Query; body?: unknown },
+    key: string,
+  ): Promise<Response> {
+    const url = new URL(this.deps.baseUrl.replace(/\/+$/, "") + path);
+    for (const [name, value] of Object.entries(opts.query ?? {})) {
+      if (value !== undefined) url.searchParams.set(name, String(value));
+    }
+    const headers: Record<string, string> = {
+      accept: "application/json",
+      "user-agent": `codeden/${CODEDEN_VERSION}`,
+      "x-api-key": key,
+    };
+    if (opts.body !== undefined) headers["content-type"] = "application/json";
+    try {
+      return await (this.deps.fetch ?? fetch)(url, {
+        method,
+        headers,
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      });
+    } catch (error) {
+      throw new ServiceError(
+        502,
+        "itsaplan_error",
+        `itsaplan request failed: ${errorMessage(error)}`,
+      );
+    }
+  }
+}
+
+function rejected(): ItsaplanNotConnectedError {
+  return new ItsaplanNotConnectedError(`itsaplan rejected the API key. ${RECONNECT}`);
+}
+
+/**
+ * Map a failed response to a `ServiceError`. A 429 becomes `ItsaplanRateLimitError`, waiting
+ * `retry-after` seconds, else a minute (the same policy as `toGithubError`).
+ */
+export async function toItsaplanError(res: Response): Promise<Error> {
+  if (res.status === 429) {
+    const seconds = Number(res.headers.get("retry-after") ?? Number.NaN);
+    const waitMs = seconds >= 0 ? seconds * 1000 : RATE_LIMIT_WAIT_MS;
+    return new ItsaplanRateLimitError(Date.now() + waitMs);
+  }
+  let message = `${res.status} ${res.statusText}`.trim();
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    if (typeof body?.error === "string") message = body.error;
+  } catch {
+    // Not JSON: keep the status line.
+  }
+  message = `itsaplan: ${message}`;
+  if (res.status === 404) return new ServiceError(404, "itsaplan_not_found", message);
+  if (res.status === 403) return new ServiceError(403, "itsaplan_forbidden", message);
+  if (res.status === 409) return new ServiceError(409, "itsaplan_conflict", message);
+  if (res.status === 400 || res.status === 422) {
+    return new ServiceError(422, "itsaplan_validation", message);
+  }
+  return new ServiceError(502, "itsaplan_error", message);
+}
