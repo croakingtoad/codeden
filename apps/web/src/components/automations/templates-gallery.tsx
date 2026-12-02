@@ -1,7 +1,7 @@
 import { type AutomationTemplate, templateNeeds } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, FileCode2, GitBranch, Pencil, Plus, Sparkles } from "lucide-react";
+import { Check, CircleDot, FileCode2, GitBranch, Pencil, Plus, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -65,10 +65,16 @@ function TemplateCard({
         <span className="rounded bg-muted px-1.5 py-px">
           {OVERLAP_LABEL[template.guards.overlapPolicy]}
         </span>
-        {(template.requiresCodeHost || template.requiresTracker) && (
+        {template.requiresCodeHost ? (
           <span className="flex items-center gap-1 rounded bg-muted px-1.5 py-px">
             <GitBranch className="size-3" /> GitHub
           </span>
+        ) : (
+          template.requiresTracker && (
+            <span className="flex items-center gap-1 rounded bg-muted px-1.5 py-px">
+              <CircleDot className="size-3" /> Issue tracker
+            </span>
+          )
         )}
         {template.source === "global_file" && template.path && (
           <span className="flex items-center gap-1 truncate font-mono" title={template.path}>

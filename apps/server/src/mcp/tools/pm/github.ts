@@ -6,7 +6,7 @@ import { trackerProject } from "../shared/helpers";
 /** `list_issues` (§8.3). */
 export const listIssues = defineTool({
   name: "list_issues",
-  description: "List this project's GitHub issues (open by default), optionally by label.",
+  description: "List this project's issue tracker issues (open by default), optionally by label.",
   roles: ["pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -27,7 +27,7 @@ export const listIssues = defineTool({
 /** `get_issue` (§8.3). */
 export const getIssue = defineTool({
   name: "get_issue",
-  description: "One GitHub issue of this project with its body and comments.",
+  description: "One issue from this project's issue tracker with its body and comments.",
   roles: ["pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -60,7 +60,7 @@ export const triageIssue = defineTool({
 export const createIssue = defineTool({
   name: "create_issue",
   description:
-    "Create a GitHub issue in this project (for planned work: include a work key and acceptance criteria in the body).",
+    "Create an issue in this project's issue tracker (for planned work: include a work key and acceptance criteria in the body).",
   roles: ["pm"],
   scope: "project",
   isAvailable: inTrackerProject,
