@@ -3,8 +3,11 @@ import type {
   ItsaplanAgent,
   ItsaplanAgentsRequest,
   ItsaplanIntegrationStatus,
+  ItsaplanProjectSummary,
   ItsaplanTeam,
   ItsaplanTestRequest,
+  NewEvent,
+  Project,
   SaveItsaplanRequest,
   SaveItsaplanResponse,
 } from "@codeden/contracts";
@@ -14,6 +17,7 @@ import type { SettingsStore } from "../../../settings-store";
 import { ServiceError } from "../../errors";
 import { MemorySecretStore, type SecretStore } from "../../secrets";
 import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
+import { sameUrl } from "./tracker";
 
 /** How long a connection test waits for itsaplan before calling it unreachable. */
 const TEST_TIMEOUT_MS = 10_000;
@@ -23,6 +27,12 @@ export interface ItsaplanConnectionDeps {
   secrets: SecretStore;
   settings: Pick<SettingsStore, "get" | "update">;
   store: Pick<EventStore, "append">;
+  /**
+   * Every project, archived ones included. When the saved URL changes, the itsaplan projects
+   * move to it in the same append (their tracker URL is never set per project), which resets
+   * their synced issues (FR-S11): the old URL's rows may be another server's.
+   */
+  projects?: () => Project[];
   /** The saved key and URL are about to change: project trackers hold their requests. */
   onKeyChanging?: () => void;
   /** The saved key changed: clients that cached the old one read it again. */
@@ -47,6 +57,15 @@ const MeBody = z.union([
 ]);
 const TeamsBody = z.array(
   z.object({ id: z.int(), name: z.string(), ref: z.string(), role: z.string() }),
+);
+const ProjectsBody = z.array(
+  z.object({
+    key: z.string(),
+    ref: z.string(),
+    name: z.string(),
+    teamName: z.string(),
+    archivedAt: z.string().nullable().optional(),
+  }),
 );
 const AgentsBody = z.array(
   z.object({
@@ -120,6 +139,14 @@ export class ItsaplanConnection {
       }));
   }
 
+  /** The projects the saved key can see (not archived), for the project key picker. */
+  async projects(): Promise<ItsaplanProjectSummary[]> {
+    const client = await this.clientFor({});
+    return parse(ProjectsBody, await call(() => client.get("/projects")), "/projects")
+      .filter((p) => !p.archivedAt)
+      .map(({ key, ref, name, teamName }) => ({ key, ref, name, teamName }));
+  }
+
   /** Test the key; when it works (and belongs to the picked agent), save it and the URL. */
   save(req: SaveItsaplanRequest): Promise<SaveItsaplanResponse> {
     // In the queue from the start, so saves and disconnects apply in the order they arrived.
@@ -178,6 +205,7 @@ export class ItsaplanConnection {
         const settings = this.deps.settings.update({ integrations: { itsaplan: { baseUrl } } });
         this.deps.store.append([
           { type: "settings.updated", sessionId: null, payload: { settings } },
+          ...this.followUrl(baseUrl),
         ]);
       }
     } catch (error) {
@@ -190,6 +218,17 @@ export class ItsaplanConnection {
       this.deps.onKeyChanged?.();
       throw error;
     }
+  }
+
+  /** `project.updated` for each itsaplan project not on `baseUrl`, moving it there. */
+  private followUrl(baseUrl: string): NewEvent[] {
+    const updatedAt = new Date().toISOString();
+    return (this.deps.projects?.() ?? []).flatMap((project): NewEvent[] => {
+      const tracker = project.tracker;
+      if (tracker?.kind !== "itsaplan" || sameUrl(tracker.baseUrl, baseUrl)) return [];
+      const moved = { ...project, tracker: { ...tracker, baseUrl }, updatedAt };
+      return [{ type: "project.updated", sessionId: null, payload: { project: moved } }];
+    });
   }
 
   /** A client for the given key and URL, falling back to the saved ones. */

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Timestamp } from "../common";
 import { ProjectExecution } from "../execution";
 import { AutonomyMode, DEFAULT_VISION_PATH, FactoryLimits } from "../factory";
+import { TrackerIssueType } from "../trackers";
 
 /**
  * Something re-detecting a project's folder found that CodeDen does not apply on its own (§9).
@@ -118,8 +119,20 @@ export const ItsaplanIdentity = z.object({
 export type ItsaplanIdentity = z.infer<typeof ItsaplanIdentity>;
 
 /**
+ * Type-mapping overrides (FR-U1): the tracker's own type name (`Story`, `Spike`) → the
+ * normalised type, for names the adapter's default mapping gets wrong or doesn't know.
+ */
+export const TrackerTypeOverrides = z.record(z.string().min(1), TrackerIssueType);
+export type TrackerTypeOverrides = z.infer<typeof TrackerTypeOverrides>;
+
+/**
  * The project's issue tracker; exactly one, or null for none. Choosing itsaplan turns GitHub
  * issue sync off for the project. `missingLabels`: create labels the project lacks, or skip them.
+ * `baseUrl` is always the one saved in Settings → Integrations → itsaplan (the server writes it,
+ * and moves projects along when that one changes); it is never typed per project.
+ *
+ * The options added for CDEN-31 are optional so trackers written before them still parse; read
+ * them through `trackerOptions`, which fills the defaults.
  */
 export const ProjectTracker = z
   .discriminatedUnion("kind", [
@@ -130,10 +143,33 @@ export const ProjectTracker = z
       projectKey: z.string().min(1),
       identity: ItsaplanIdentity,
       missingLabels: z.enum(["create", "skip"]),
+      typeOverrides: TrackerTypeOverrides.optional(),
+      /** Agents may start leaves of later phases (cycles) too (used from PR D/E). */
+      workAheadOfPhase: z.boolean().optional(),
+      /** When a phase's leaves are all closed, the next one becomes eligible (PR D/E, FR-F6). */
+      advancePhasesAutomatically: z.boolean().optional(),
     }),
   ])
   .nullable();
 export type ProjectTracker = z.infer<typeof ProjectTracker>;
+
+/** A tracker's options that don't change its source (FR-S11), with their defaults filled. */
+export interface TrackerOptions {
+  missingLabels: "create" | "skip";
+  typeOverrides: TrackerTypeOverrides;
+  workAheadOfPhase: boolean;
+  advancePhasesAutomatically: boolean;
+}
+
+export function trackerOptions(tracker: ProjectTracker): TrackerOptions {
+  const t = tracker?.kind === "itsaplan" ? tracker : null;
+  return {
+    missingLabels: t?.missingLabels ?? "create",
+    typeOverrides: t?.typeOverrides ?? {},
+    workAheadOfPhase: t?.workAheadOfPhase ?? false,
+    advancePhasesAutomatically: t?.advancePhasesAutomatically ?? false,
+  };
+}
 
 /**
  * True when the tracker's issues live on the project's code host (GitHub Issues, in its GitHub

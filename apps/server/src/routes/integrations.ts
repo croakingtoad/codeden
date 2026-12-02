@@ -1,6 +1,7 @@
 import {
   ItsaplanAgentsRequest,
   type ItsaplanAgentsResponse,
+  type ItsaplanProjectsResponse,
   ItsaplanTestRequest,
   type ItsaplanTestResponse,
   SaveItsaplanRequest,
@@ -13,7 +14,7 @@ const codes = { baseUrl: "itsaplan_invalid_url" };
 
 /**
  * `/api/integrations/itsaplan` (FR-ID1): status, connection test, the team's AI agents, save and
- * disconnect. Keys travel only in request bodies and are never returned.
+ * disconnect, and the projects the saved key can see (the project key picker, FR-U1). Keys travel only in request bodies and are never returned.
  */
 export function integrationRoutes(s: AppServices) {
   return new Hono()
@@ -28,6 +29,10 @@ export function integrationRoutes(s: AppServices) {
       const body: ItsaplanAgentsResponse = {
         agents: await s.itsaplan.agents(c.req.valid("json")),
       };
+      return c.json(body);
+    })
+    .get("/itsaplan/projects", async (c) => {
+      const body: ItsaplanProjectsResponse = { projects: await s.itsaplan.projects() };
       return c.json(body);
     })
     .put("/itsaplan", jsonBody(SaveItsaplanRequest, codes), async (c) =>

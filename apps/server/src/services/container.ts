@@ -63,6 +63,7 @@ import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
 import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
 import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
+import { ProjectTrackerService } from "./trackers/project-tracker";
 import type { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
@@ -197,6 +198,8 @@ export interface AppServices {
   trackers: TrackerRegistry;
   /** Settings → Integrations → itsaplan: connection test, agent list, saving the key (FR-ID1). */
   itsaplan: ItsaplanConnection;
+  /** Project settings → Issue tracker: the tracker, its options and availability (FR-U1). */
+  projectTrackers: ProjectTrackerService;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
   usage: UsageService;
   /** Automations: definitions, scheduler, runs and issue triage (§10). */
@@ -468,6 +471,21 @@ export function createServices(opts: ServicesOptions): AppServices {
     ...opts.unwatchedApprovals,
     log: opts.log,
   });
+  const itsaplan = new ItsaplanConnection({
+    secrets: opts.secrets,
+    settings: opts.settings,
+    store: opts.store,
+    projects: () => projects.list({ includeArchived: true }),
+    onKeyChanging: () => {
+      const tracker = trackers.get("itsaplan");
+      if (tracker instanceof ItsaplanTracker) tracker.keyChanging();
+    },
+    onKeyChanged: () => {
+      const tracker = trackers.get("itsaplan");
+      if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
+    },
+    ...opts.itsaplan,
+  });
   const services: AppServices = {
     db: opts.db,
     store: opts.store,
@@ -583,20 +601,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     }),
     github,
     trackers,
-    itsaplan: new ItsaplanConnection({
-      secrets: opts.secrets,
-      settings: opts.settings,
-      store: opts.store,
-      onKeyChanging: () => {
-        const tracker = trackers.get("itsaplan");
-        if (tracker instanceof ItsaplanTracker) tracker.keyChanging();
-      },
-      onKeyChanged: () => {
-        const tracker = trackers.get("itsaplan");
-        if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
-      },
-      ...opts.itsaplan,
-    }),
+    itsaplan,
+    projectTrackers: new ProjectTrackerService({ projects, store: opts.store, trackers, itsaplan }),
     orchestration,
     automations,
     userHome,

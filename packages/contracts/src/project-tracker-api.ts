@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { Project, ProjectTracker, TrackerTypeOverrides } from "./entities/project";
+
+/**
+ * Project settings → Issue tracker (FR-U1, FR-S5, FR-S11). The itsaplan base URL is not chosen
+ * here: it is always the one saved in Settings → Integrations → itsaplan (CDEN-108).
+ */
+
+/**
+ * The tracker to use. For itsaplan, an option left out keeps the project's current value (or its
+ * default when the project wasn't on itsaplan). `null`: no tracker.
+ */
+export const ProjectTrackerChoice = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("github") }),
+    z.object({
+      kind: z.literal("itsaplan"),
+      /** From `GET /api/integrations/itsaplan/projects`. */
+      projectKey: z.string().trim().min(1).max(100),
+      missingLabels: z.enum(["create", "skip"]).optional(),
+      typeOverrides: TrackerTypeOverrides.optional(),
+      workAheadOfPhase: z.boolean().optional(),
+      advancePhasesAutomatically: z.boolean().optional(),
+    }),
+  ])
+  .nullable();
+export type ProjectTrackerChoice = z.infer<typeof ProjectTrackerChoice>;
+
+/**
+ * `PUT /api/projects/:id/tracker`. A change of tracker source (the kind, or itsaplan's project
+ * key) drops the project's synced issues and PRs and re-imports them (FR-S11): without
+ * `confirmReset: true` such a change is refused with 409 `tracker_reset_required`, so the screen
+ * can show its re-import warning first and send the same request again confirmed. Other changes
+ * save at once.
+ */
+export const SetProjectTrackerRequest = z.object({
+  tracker: ProjectTrackerChoice,
+  confirmReset: z.boolean().default(false),
+});
+export type SetProjectTrackerRequest = z.infer<typeof SetProjectTrackerRequest>;
+
+/** Why a configured tracker can't be used right now. */
+export const TrackerUnavailableReason = z.enum([
+  /** This CodeDen has no adapter for the tracker kind. */
+  "adapter_missing",
+  /** Settings → Integrations → itsaplan has no URL or no key. */
+  "itsaplan_not_connected",
+  /** The project's itsaplan URL isn't the connected one, so no key is sent to it. */
+  "itsaplan_url_mismatch",
+]);
+export type TrackerUnavailableReason = z.infer<typeof TrackerUnavailableReason>;
+
+/**
+ * Whether the project's issues can come in: `none` (no tracker), `ready`, or `unavailable` with
+ * the reason, so a configured but unusable tracker isn't shown as an empty project.
+ */
+export const TrackerAvailability = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("none") }),
+  z.object({ state: z.literal("ready") }),
+  z.object({
+    state: z.literal("unavailable"),
+    reason: TrackerUnavailableReason,
+    message: z.string(),
+  }),
+]);
+export type TrackerAvailability = z.infer<typeof TrackerAvailability>;
+
+/** `GET /api/projects/:id/tracker`. */
+export const ProjectTrackerResponse = z.object({
+  tracker: ProjectTracker,
+  availability: TrackerAvailability,
+});
+export type ProjectTrackerResponse = z.infer<typeof ProjectTrackerResponse>;
+
+/** `PUT /api/projects/:id/tracker`: the saved project, and whether its issues were reset. */
+export const SetProjectTrackerResponse = ProjectTrackerResponse.extend({
+  project: Project,
+  reset: z.boolean(),
+});
+export type SetProjectTrackerResponse = z.infer<typeof SetProjectTrackerResponse>;
+
+/** A project the saved itsaplan key can see, for the project key picker. */
+export const ItsaplanProjectSummary = z.object({
+  key: z.string(),
+  /** `<teamRef>.<key>`: keys are unique per team only. */
+  ref: z.string(),
+  name: z.string(),
+  teamName: z.string(),
+});
+export type ItsaplanProjectSummary = z.infer<typeof ItsaplanProjectSummary>;
+
+/** `GET /api/integrations/itsaplan/projects`, through the saved key and URL. */
+export const ItsaplanProjectsResponse = z.object({ projects: z.array(ItsaplanProjectSummary) });
+export type ItsaplanProjectsResponse = z.infer<typeof ItsaplanProjectsResponse>;

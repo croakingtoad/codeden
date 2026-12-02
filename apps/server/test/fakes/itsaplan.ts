@@ -223,6 +223,14 @@ export class FakeItsaplan {
     const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
     const r = `${method} /${seg.map((s, i) => (i > 0 && /^\d+$/.test(s) ? ":n" : s)).join("/")}`;
     const n = Number(seg.find((s, i) => i > 0 && /^\d+$/.test(s)));
+    // The caller's projects and teams (itsaplan's `GET /projects`, `GET /teams`; fields read).
+    if (r === "GET /projects") {
+      const { key, name } = this.project.project as { key: string; name?: string };
+      return {
+        body: [{ key, ref: `team.${key}`, name: name ?? key, teamName: "Team", archivedAt: null }],
+      };
+    }
+    if (r === "GET /teams") return { body: [{ id: 1, name: "Team", ref: "team", role: "agent" }] };
     if (seg[0] === "projects" && seg[1] !== this.projectKey) {
       throw new HttpError(404, "Project not found");
     }
