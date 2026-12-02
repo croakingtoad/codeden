@@ -72,8 +72,8 @@ PR A. It is the only test that is not green.
   (1 file, 1 test passed, 0 failed, 26 s).
 
 The failure is a read right after a write to GitHub, not a seam change (checks are code-host
-code). Filed as CDEN-92 (blocks CDEN-22). Both runs could not delete their sandbox repository:
-the `gh` login has no `delete_repo` scope.
+code). Filed as CDEN-92 (blocks CDEN-22). All three runs used the same sandbox repository; run 3
+created none. It could not be deleted: the `gh` login has no `delete_repo` scope.
 
 (`pnpm --filter @codeden/server test:live -- github`, the command in the test's header, runs every
 live file, not only the GitHub one; its other provider tests need tools this machine does not
@@ -172,7 +172,7 @@ about 55.4 polls per hour, the same as the baseline. A 65 s cycle fits 55 or 56 
 fails. Filed as CDEN-93 (blocks CDEN-22), for a decision. Nothing was changed.
 
 **Decision (CDEN-93).** Marty chose to read the AC as a rate. It passes when every idle request
-is a `304` poll and the mean gap between polls is at least the baseline's (65.03–65.06 s). This
+is a `304` poll and the mean gap between polls is at least 65 s. This
 run meets it: 56 of 56 requests are `304` polls, with a mean gap of 65.04 s. So it passes.
 
 ## 7. Test diff audit
@@ -210,7 +210,7 @@ Mechanical or additive only (listed for completeness):
 | `pnpm test`, `test:slow`, `typecheck`, `lint`, `build`, `desktop:build` green | pass with one known exception: `test:slow` fails only on CDEN-89, which fails the same way at the baseline |
 | Live GitHub test passes | pass on `40d1eb96` (CDEN-92 fixed): run 1 on `5c068dd6` failed at step 5 (commit status read right after the write), run 2 passed, run 3 on `40d1eb96` passed |
 | Manual parity checklist matches the baseline | pass: 14 of 14 match or improve (item 12 now includes review; D1 and D2 are fixed) |
-| Idle request count ≤ baseline | pass under the rate reading (CDEN-93 decision): 56 requests (56 × 304, 0 other) against the baseline's 55. The poll rate is unchanged (mean gap 65.04 s, baseline 65.0 s) |
+| Idle request count ≤ baseline | pass under the rate reading (CDEN-93 decision): 56 requests (56 × 304, 0 other) against the baseline's 55. Every request is a `304` poll and the mean gap between polls is 65.04 s, at least 65 s (baseline 65.03–65.06 s) |
 | Test diff audit: no existing test edited beyond mechanical renames, exceptions listed | pass: three exceptions listed in §7, each from a seam rename with the same or stronger assertions |
 | Grep check (A09) and TestTracker e2e (A11) green | pass |
 
