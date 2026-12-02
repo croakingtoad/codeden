@@ -9,7 +9,7 @@ workKey: automation:stale-pr-follow-up
 title: Stale PR follow-up
 autonomy: auto
 starter: true
-requiresGithub: true
+requiresCodeHost: true
 guards:
   overlapPolicy: skip-if-running
   maxPerDay: 1

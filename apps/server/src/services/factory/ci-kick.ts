@@ -68,8 +68,8 @@ export async function kickCi(
   }
   const sha = pr.headSha;
   try {
-    if ((await ctx.github.behindBy(project.id, pr.ref.number, sha)) > 0) {
-      await ctx.github.updateBranch(project.id, pr.ref.number, sha);
+    if ((await ctx.codeHost.behindBy(project.id, pr.ref.number, sha)) > 0) {
+      await ctx.codeHost.updateBranch(project.id, pr.ref.number, sha);
       note(
         ctx,
         item,

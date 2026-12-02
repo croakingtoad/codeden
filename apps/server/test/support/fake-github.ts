@@ -22,11 +22,15 @@ export class FakeGithub {
   readonly owner = OWNER;
   readonly repo = REPO;
   issues = new Map<number, FakeIssue>();
+  /** The repository's labels (`GET /labels`); adding a label to an issue creates it, as GitHub does. */
+  readonly repoLabels = new Set<string>();
   requests: FakeRequest[] = [];
   validTokens = new Set(["tok-1"]);
   /** The account each token signs in as (`/user`, GraphQL `viewer`); default `octo`. */
   accounts = new Map<string, string>();
   rateLimited = false;
+  /** Issues the issues listing leaves out for now (GitHub listing them late). */
+  readonly unlisted = new Set<number>();
   /** Git objects created through the Git Data API. */
   readonly gitData = new FakeGitData();
   private clock = Date.parse("2026-11-01T00:00:00Z");
@@ -54,6 +58,7 @@ export class FakeGithub {
       closedAt: null,
       ...partial,
     };
+    for (const l of issue.labels) this.repoLabels.add(l);
     this.issues.set(issue.number, issue);
     return issue;
   }
@@ -156,13 +161,17 @@ export class FakeGithub {
     if (method === "GET" && rest === "/issues") {
       const state = query.get("state") ?? "open";
       const since = query.get("since");
-      let list = [...this.issues.values()].filter((i) => state === "all" || i.state === state);
+      let list = [...this.issues.values()].filter(
+        (i) => (state === "all" || i.state === state) && !this.unlisted.has(i.number),
+      );
       if (since) list = list.filter((i) => i.updatedAt >= since);
       list.sort(
         (a, b2) =>
           (query.get("direction") === "asc" ? 1 : -1) * a.updatedAt.localeCompare(b2.updatedAt),
       );
-      return ok(list.slice(0, Number(query.get("per_page") ?? 30)).map((i) => this.restIssue(i)));
+      const perPage = Number(query.get("per_page") ?? 30);
+      const start = (Number(query.get("page") ?? 1) - 1) * perPage;
+      return ok(list.slice(start, start + perPage).map((i) => this.restIssue(i)));
     }
     if (method === "POST" && rest === "/issues") {
       const issue = this.addIssue({
@@ -181,6 +190,11 @@ export class FakeGithub {
           if (b.state === "closed") {
             i.state = "closed";
             i.closedAt = this.tick();
+            i.stateReason = (b.state_reason as FakeIssue["stateReason"]) ?? "completed";
+          } else if (b.state === "open") {
+            i.state = "open";
+            i.closedAt = null;
+            i.stateReason = null;
           }
         });
       }
@@ -191,14 +205,17 @@ export class FakeGithub {
       const issue = this.issues.get(Number(m[1]));
       if (!issue) return notFound;
       if (method === "GET") {
+        const since = query.get("since");
         return ok(
-          issue.comments.map((c) => ({
-            id: c.id,
-            body: c.body,
-            user: { login: c.author },
-            created_at: c.createdAt,
-            html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
-          })),
+          issue.comments
+            .filter((c) => !since || c.createdAt >= since)
+            .map((c) => ({
+              id: c.id,
+              body: c.body,
+              user: { login: c.author },
+              created_at: c.createdAt,
+              html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
+            })),
         );
       }
       const comment = {
@@ -221,9 +238,15 @@ export class FakeGithub {
     if (m && method === "POST") {
       const n = Number(m[1]);
       this.touch(n, (i) => {
-        for (const l of b.labels as string[]) if (!i.labels.includes(l)) i.labels.push(l);
+        for (const l of b.labels as string[]) {
+          if (!i.labels.includes(l)) i.labels.push(l);
+          this.repoLabels.add(l);
+        }
       });
       return ok([]);
+    }
+    if (method === "GET" && rest === "/labels") {
+      return ok([...this.repoLabels].map((name) => ({ name })));
     }
     m = rest.match(/^\/issues\/(\d+)\/labels\/(.+)$/);
     if (m && method === "DELETE") {
@@ -312,6 +335,7 @@ export class FakeGithub {
       created_at: i.createdAt,
       updated_at: i.updatedAt,
       closed_at: i.closedAt,
+      state_reason: i.stateReason ?? null,
       ...(i.pr ? { pull_request: { url: "x" } } : {}),
     };
   }

@@ -81,7 +81,7 @@ export async function revertStillRed(
   const branch = baseBranchOf(project);
   const revert = revertName(item);
   const sha = item.mergeSha ?? "";
-  const failed = sha ? await ctx.github.failedChecks(project.id, sha).catch(() => []) : [];
+  const failed = sha ? await ctx.codeHost.failedChecks(project.id, sha).catch(() => []) : [];
   const names = failed.length ? ` (${failed.join(", ").slice(0, 200)})` : "";
   ctx.store.updateItem(item.id, (i) => ({
     ...i,

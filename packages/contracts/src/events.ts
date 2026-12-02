@@ -160,6 +160,7 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("pty.exited", z.object({ ptyId: PtyId, exitCode: z.int().nullable() })),
   // GitHub sync (§9); `sessionId` is the PR's linked session when there is one.
   globalEvent("github.synced", GITHUB_EVENT_PAYLOADS["github.synced"]),
+  globalEvent("tracker.synced", GITHUB_EVENT_PAYLOADS["tracker.synced"]),
   globalEvent("issue.opened", GITHUB_EVENT_PAYLOADS["issue.opened"]),
   globalEvent("issue.labeled", GITHUB_EVENT_PAYLOADS["issue.labeled"]),
   globalEvent("issue.updated", GITHUB_EVENT_PAYLOADS["issue.updated"]),

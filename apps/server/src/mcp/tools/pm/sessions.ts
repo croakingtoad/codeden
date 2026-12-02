@@ -10,6 +10,7 @@ import {
   WorkKey,
 } from "@codeden/contracts";
 import { z } from "zod";
+import { issueRef } from "../../../services/trackers/refs";
 import { defineTool, ToolError } from "../../define";
 import { agentSessionOf, compactSession, compactWork, projectFor } from "../shared/helpers";
 import { describeProviderParam, fallbackProvider } from "../shared/provider-choices";
@@ -92,11 +93,15 @@ export const startSession = defineTool({
       input.conflict?.resolution === "join" || input.conflict?.resolution === "skip";
     const provider =
       named ?? (startsNothing ? undefined : await fallbackProvider(services, project));
+    const tracker = input.issueNumber ? services.trackers.forProject(project) : null;
     const issue =
-      input.issueNumber && project.kind === "github"
+      input.issueNumber && tracker
         ? {
             number: input.issueNumber,
-            url: `https://github.com/${project.github.owner}/${project.github.repo}/issues/${input.issueNumber}`,
+            url: tracker.issueUrl(
+              project,
+              issueRef(services.github.data, project.id, input.issueNumber),
+            ),
           }
         : undefined;
     const req = StartSessionRequest.parse({

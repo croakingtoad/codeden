@@ -16,7 +16,8 @@ import type { NoticeDraft } from "../orchestration/notices";
 import type { ProjectService } from "../projects/project-service";
 import type { SessionRepo } from "../sessions/repo";
 import type { RateLimitReading } from "./availability";
-import type { FactoryGithub } from "./github-port";
+import type { FactoryCodeHost } from "./github-port";
+import type { FactoryIssues } from "./issues-port";
 import type { LedgerTurn } from "./item-cost";
 import type { MainCiReads } from "./main-ci";
 import type { PrFiles } from "./overlap";
@@ -28,7 +29,8 @@ import { readVision } from "./vision";
 /** Everything the loop steps need; built once by `FactoryService`. */
 export interface FactoryContext {
   store: FactoryStore;
-  github: FactoryGithub;
+  issues: FactoryIssues;
+  codeHost: FactoryCodeHost;
   sessions: FactorySessions;
   projects: ProjectService;
   repo: SessionRepo;

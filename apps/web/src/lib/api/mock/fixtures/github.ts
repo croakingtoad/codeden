@@ -57,7 +57,9 @@ function issue(
 ): GithubIssue {
   return {
     projectId: "p-storefront",
+    tracker: "github",
     number,
+    key: `#${number}`,
     title,
     state: "open",
     url: `${SF}/issues/${number}`,

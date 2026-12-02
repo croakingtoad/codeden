@@ -7,7 +7,7 @@ trigger:
 action: triage
 workKey: "triage:{{issue.number}}"
 starter: true
-requiresGithub: true
+requiresTracker: true
 policy:
   comment: true
   closeRejected: false

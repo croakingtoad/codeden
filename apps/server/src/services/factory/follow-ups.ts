@@ -85,7 +85,7 @@ async function fileOne(
   if (f.issue) return f.issue;
   const issue =
     openIssueFor(ctx, project.id, f.title, filed) ??
-    (await ctx.github.createIssue(project.id, {
+    (await ctx.issues.createIssue(project.id, {
       title: f.title,
       body: issueBody(item, f),
       labels: [FACTORY_LABEL, FOLLOW_UP_LABEL],

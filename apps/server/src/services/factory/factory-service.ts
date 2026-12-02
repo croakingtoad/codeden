@@ -60,8 +60,9 @@ import { writeDigest } from "./digest";
 import { advanceDrain, drainInboxId, drainStatus, startDrain } from "./drain";
 import { fileFollowUp } from "./follow-ups";
 import { dismissFollowUp } from "./follow-ups-held";
-import type { FactoryGithub } from "./github-port";
+import type { FactoryCodeHost } from "./github-port";
 import { holdIssue, releaseIssue } from "./hold";
+import type { FactoryIssues } from "./issues-port";
 import { itemCosts } from "./item-cost";
 import { allowLargeChange } from "./large-change";
 import { forgetLesson, keepLessons } from "./lessons";
@@ -119,7 +120,8 @@ export interface FactoryServiceDeps {
   notify: (draft: NoticeDraft, wake?: boolean) => void;
   settings: SettingsStore;
   exec: Exec;
-  github: FactoryGithub;
+  issues: FactoryIssues;
+  codeHost: FactoryCodeHost;
   /** The utility model, for the "Identify type" step (keywords decide without it). */
   complete?: (job: string, system: string, prompt: string) => Promise<string | null>;
   /** The session archive path (`WorktreeCleanup.archive`): hides it and removes its worktree. */
@@ -166,7 +168,8 @@ export class FactoryService {
     });
     this.ctx = {
       store: this.data,
-      github: deps.github,
+      issues: deps.issues,
+      codeHost: deps.codeHost,
       sessions: new FactorySessions({
         sessions: deps.sessions,
         repo: deps.repo,
@@ -337,10 +340,10 @@ export class FactoryService {
   async putVision(projectId: string, contents: string): Promise<VisionResponse> {
     const project = this.deps.projects.get(projectId);
     const saved = writeVision(project, contents);
-    if (project.kind !== "github" || !this.ctx.github.isGithubProject(projectId)) return saved;
+    if (project.kind !== "github" || !this.ctx.codeHost.isGithubProject(projectId)) return saved;
     try {
       const path = saved.path.replaceAll("\\", "/").replace(/^\.\//, "");
-      const pr = await this.ctx.github.shareVision(projectId, path, saved.contents);
+      const pr = await this.ctx.codeHost.shareVision(projectId, path, saved.contents);
       return { ...saved, pr, shareError: null };
     } catch (error) {
       this.deps.log?.(`factory: committing the vision: ${errorMessage(error)}`);

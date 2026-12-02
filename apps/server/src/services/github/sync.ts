@@ -1,18 +1,22 @@
 import {
   type GitHubRepo,
-  GithubIssue,
-  type GithubNewComment,
   GithubPr,
   type GithubSyncStatus,
   type NewEvent,
   type Project,
+  trackerOnCodeHost,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
+import type { RestIssue } from "../trackers/github/diff";
+import { fillNewComments, unapplied } from "../trackers/github/issues";
+import { listBaseline, listSince, maxUpdated } from "../trackers/github/sync";
+import { githubCursor } from "../trackers/github/tracker";
+import { projectResetKey } from "../trackers/source";
+import type { IssuePoll, TrackerSync } from "../trackers/sync";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
-import { diffIssue, diffPr, type RestIssue, toGithubIssue } from "./diff";
+import { diffPr } from "./diff";
 import { fetchPullRequests, type GqlPullRequest, toGithubPr } from "./graphql";
-import { isCodedenComment, withoutMarker } from "./issues";
 import type { GithubStore, SyncState } from "./store";
 
 export interface GithubSyncDeps {
@@ -21,6 +25,13 @@ export interface GithubSyncDeps {
   events: EventStore;
   /** Projects to sync (only `github` projects that are not archived are used). */
   projects: () => Project[];
+  /**
+   * The issue loop. A project on GitHub Issues has its issues polled here, through it, in the
+   * same poll as its PRs: GitHub lists both in one listing, so an idle poll stays one request.
+   */
+  issues?: TrackerSync;
+  /** The PRs the GitHub tracker's last listing of a project returned (taken once). */
+  listedPulls?: (projectId: string) => RestIssue[];
   /** Poll interval with no session PR open (default 60 s). */
   idleIntervalMs?: number;
   /** Poll interval while a session has an open PR (default 15 s). */
@@ -40,16 +51,14 @@ interface Schedule {
 
 const ENDED = new Set(["completed", "failed", "stopped"]);
 const MAX_BACKOFF_MS = 15 * 60_000;
-const BASELINE_OPEN_PAGES = 5;
-const BASELINE_CLOSED_DAYS = 30;
-const BODY_LIMIT = 20_000;
-const MAX_NEW_COMMENTS = 10;
 
 /**
- * Polls GitHub for each GitHub project (§9): the issues listing with `If-None-Match` (a 304
- * costs nothing), then batched GraphQL for the PRs that changed or still have pending checks.
- * Differences become domain events, appended (with their projections) in one transaction. The
- * interval adapts: fast while a session's PR is open, slow otherwise, backing off on errors.
+ * Polls the pull requests of each GitHub project (§9): batched GraphQL for the PRs that changed
+ * or still have pending checks. Which PRs changed comes from GitHub's issues listing (with
+ * `If-None-Match`, so a 304 costs nothing): for a project on GitHub Issues it is the tracker's
+ * own listing, polled first through `TrackerSync`, whose issue events go in the same append;
+ * otherwise this loop lists, for the PRs only. The interval adapts: fast while a session's PR
+ * is open, slow otherwise, backing off on errors.
  */
 export class GithubSync {
   private timer: NodeJS.Timeout | undefined;
@@ -76,9 +85,7 @@ export class GithubSync {
     if (inFlight) return inFlight;
     const project = this.githubProjects().find((p) => p.id === projectId);
     if (project?.kind !== "github") return Promise.resolve();
-    const run = this.runSync(project.id, project.github).finally(() =>
-      this.running.delete(projectId),
-    );
+    const run = this.runSync(project).finally(() => this.running.delete(projectId));
     this.running.set(projectId, run);
     return run;
   }
@@ -116,6 +123,16 @@ export class GithubSync {
     }
   }
 
+  /** True when this loop polls the project's issues (with its PRs), so `TrackerSync` skips it. */
+  pollsIssuesOf(project: Project): boolean {
+    return project.kind === "github" && this.sharesListing(project);
+  }
+
+  /** On GitHub Issues: the tracker's issues listing is this poll's PR listing too. */
+  private sharesListing(project: Project): boolean {
+    return this.deps.issues !== undefined && trackerOnCodeHost(project.tracker);
+  }
+
   private githubProjects(): Project[] {
     return this.deps.projects().filter((p) => p.kind === "github" && p.archivedAt === null);
   }
@@ -129,12 +146,22 @@ export class GithubSync {
     return schedule;
   }
 
-  private async runSync(projectId: string, repo: GitHubRepo): Promise<void> {
+  private async runSync(project: Project & { kind: "github" }): Promise<void> {
+    const projectId = project.id;
+    const repo = project.github;
     const schedule = this.schedule(projectId);
     const state = this.deps.store.syncState(projectId);
+    // A reset (another repository or issue source) while this poll is in flight deletes the
+    // state it started from: it then appends nothing and saves nothing, so the next poll
+    // starts from scratch with a baseline.
+    const resetKey = projectResetKey(project);
+    const stale = () =>
+      projectResetKey(this.deps.projects().find((p) => p.id === projectId)) !== resetKey;
     try {
-      if (!state.baselineAt) await this.baseline(projectId, repo, state);
-      else await this.incremental(projectId, repo, state, schedule.ticks);
+      const issues = await this.pollIssues(project, state);
+      if (issues ? issues.baseline : !state.baselineAt) {
+        await this.baseline(projectId, repo, state, issues, stale);
+      } else await this.incremental(projectId, repo, state, schedule.ticks, issues, stale);
       state.lastError = null;
       schedule.failures = 0;
       schedule.ticks++;
@@ -157,42 +184,51 @@ export class GithubSync {
       throw error;
     } finally {
       state.lastSyncAt = new Date(this.now()).toISOString();
-      this.deps.store.saveSyncState(projectId, state);
+      if (!stale()) this.deps.store.saveSyncState(projectId, state);
     }
   }
 
-  /** First import: open issues and PRs plus recently closed ones, as one silent event. */
-  private async baseline(projectId: string, repo: GitHubRepo, state: SyncState): Promise<void> {
-    const listed: RestIssue[] = [];
-    await this.deps.client.run(async (octokit) => {
-      for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
-        const res = await octokit.rest.issues.listForRepo({
-          owner: repo.owner,
-          repo: repo.repo,
-          state: "open",
-          per_page: 100,
-          page,
-        });
-        listed.push(...(res.data as RestIssue[]));
-        if (res.data.length < 100) break;
-      }
-      const since = new Date(this.now() - BASELINE_CLOSED_DAYS * 86_400_000).toISOString();
-      const closed = await octokit.rest.issues.listForRepo({
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "closed",
-        sort: "updated",
-        since,
-        per_page: 100,
+  /**
+   * The issue half through `TrackerSync`, for a project on GitHub Issues; null when this loop
+   * lists for itself. A project synced before the tracker seam keeps its cursor and ETag.
+   */
+  private async pollIssues(project: Project, state: SyncState): Promise<IssuePoll | null> {
+    if (!this.deps.issues || !this.sharesListing(project)) return null;
+    if (state.baselineAt && this.deps.store.trackerState(project.id).tracker === null) {
+      const etag = state.etags[`issues?since=${state.since ?? ""}`] ?? null;
+      this.deps.store.saveTrackerState(project.id, {
+        tracker: "github",
+        cursor: githubCursor(state.since, etag),
+        baselineAt: state.baselineAt,
+        lastSyncAt: state.lastSyncAt,
+        lastError: null,
       });
-      listed.push(...(closed.data as RestIssue[]));
-    });
-    const issues = listed.filter((i) => !i.pull_request).map((i) => this.issueOf(projectId, i));
+    }
+    return this.deps.issues.poll(project);
+  }
+
+  /** The issues listing's PRs: the tracker's, or this loop's own listing. */
+  private listedPulls(projectId: string, listed: RestIssue[] | null): RestIssue[] {
+    return listed
+      ? listed.filter((i) => i.pull_request)
+      : (this.deps.listedPulls?.(projectId) ?? []);
+  }
+
+  /** First import: open issues and PRs plus recently closed ones, as one silent event. */
+  private async baseline(
+    projectId: string,
+    repo: GitHubRepo,
+    state: SyncState,
+    issues: IssuePoll | null,
+    stale: () => boolean,
+  ): Promise<void> {
+    const listed = issues ? null : await listBaseline(this.deps.client, repo, () => this.now());
+    const pulls = this.listedPulls(projectId, listed);
     const prNodes = await fetchPullRequests(
       this.deps.client,
       repo.owner,
       repo.repo,
-      listed.filter((i) => i.pull_request).map((i) => i.number),
+      pulls.map((i) => i.number),
     );
     const prs = prNodes.map(({ node }) => this.prOf(projectId, node, undefined));
     // The import itself is silent, but a PR that already belongs to a session (one started
@@ -205,14 +241,21 @@ export class GithubSync {
         sessionId: pr.sessionId,
         payload: { pr, changes: ["sessionId"] },
       }));
+    if (stale()) return;
     this.deps.events.append([
-      { type: "github.synced", sessionId: null, payload: { projectId, issues, prs } },
+      {
+        type: "github.synced",
+        sessionId: null,
+        payload: { projectId, issues: issues?.issues ?? [], prs },
+      },
       ...linked,
     ]);
-    state.since = maxUpdated(listed, state.since);
+    const updated = [...pulls, ...(issues?.issues ?? []).map((i) => ({ updated_at: i.updatedAt }))];
+    state.since = maxUpdated(listed ?? updated, state.since);
     // On GitHub's clock when possible: items created after this are new, not imported.
     state.baselineAt = state.since ?? new Date(this.now()).toISOString();
     state.etags = {};
+    issues?.commit({ baselineAt: state.baselineAt });
   }
 
   private async incremental(
@@ -220,37 +263,28 @@ export class GithubSync {
     repo: GitHubRepo,
     state: SyncState,
     tick: number,
+    issues: IssuePoll | null,
+    stale: () => boolean,
   ): Promise<void> {
-    const key = `issues?since=${state.since ?? ""}`;
-    const res = await this.deps.client.conditionalGet<RestIssue[]>(
-      "GET /repos/{owner}/{repo}/issues",
-      {
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "all",
-        sort: "updated",
-        direction: "asc",
-        per_page: 100,
-        ...(state.since ? { since: state.since } : {}),
-      },
-      state.etags[key],
-    );
-    const events: NewEvent[] = [];
+    const events: NewEvent[] = [...(issues?.events ?? [])];
     const changedPrs = new Set<number>();
-    if (res.status === 200) {
-      for (const raw of res.data) {
-        if (raw.pull_request) {
-          changedPrs.add(raw.number);
-          continue;
-        }
-        const next = this.issueOf(projectId, raw);
-        const prev = this.deps.store.issue(projectId, raw.number);
-        events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
+    if (issues) {
+      for (const pr of this.listedPulls(projectId, null)) changedPrs.add(pr.number);
+    } else {
+      const key = `issues?since=${state.since ?? ""}`;
+      const { listed, pages, etag } = await listSince(
+        this.deps.client,
+        repo,
+        state.since,
+        state.etags[key],
+      );
+      if (pages > 0) {
+        for (const pr of this.listedPulls(projectId, listed)) changedPrs.add(pr.number);
+        const since = maxUpdated(listed, state.since);
+        // Only the current cursor's single-page ETag is useful; a moved cursor starts fresh.
+        state.etags = since === state.since && pages === 1 && etag ? { [key]: etag } : {};
+        state.since = since;
       }
-      const since = maxUpdated(res.data, state.since);
-      // Only the current cursor's ETag is useful; a moved cursor starts fresh.
-      state.etags = since === state.since && res.etag ? { [key]: res.etag } : {};
-      state.since = since;
     }
 
     const open = this.deps.store.prs(projectId, "open");
@@ -272,52 +306,12 @@ export class GithubSync {
         events.push(...diffPr(prev, next, { importedBefore: state.baselineAt, viewer }));
       }
     }
-    await this.fillNewComments(repo, events);
-    if (events.length > 0) this.deps.events.append(events);
-  }
-
-  /** Read the new comments of each `issue.commented` (best effort: left empty on errors). */
-  private async fillNewComments(repo: GitHubRepo, events: NewEvent[]): Promise<void> {
-    for (const e of events) {
-      if (e.type !== "issue.commented") continue;
-      const payload = e.payload as { issue: GithubIssue; comments: GithubNewComment[] };
-      const prev = this.deps.store.issue(payload.issue.projectId, payload.issue.number);
-      const added = Math.max(1, payload.issue.comments - (prev?.comments ?? 0));
-      try {
-        const listed = await this.deps.client.run(async (octokit) => {
-          const res = await octokit.rest.issues.listComments({
-            owner: repo.owner,
-            repo: repo.repo,
-            issue_number: payload.issue.number,
-            per_page: 100,
-            ...(prev ? { since: prev.updatedAt } : {}),
-          });
-          return res.data;
-        });
-        payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => {
-          const raw = c.body ?? "";
-          const body = withoutMarker(raw);
-          return {
-            id: c.id,
-            author: c.user?.login ?? null,
-            body: body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) : body,
-            createdAt: c.created_at,
-            url: c.html_url,
-            fromCodeden: isCodedenComment(raw),
-          };
-        });
-      } catch (error) {
-        this.deps.log?.(
-          `github sync: comments of #${payload.issue.number}: ${errorMessage(error)}`,
-        );
-      }
-    }
-  }
-
-  private issueOf(projectId: string, raw: RestIssue): GithubIssue {
-    const issue = toGithubIssue(projectId, raw);
-    if (issue.body && issue.body.length > BODY_LIMIT) issue.body = issue.body.slice(0, BODY_LIMIT);
-    return GithubIssue.parse(issue);
+    await fillNewComments(this.deps, repo, events);
+    const fresh = unapplied(this.deps.store, events);
+    // No await between the check and the append: a source change can't slip in between.
+    if (stale()) return;
+    if (fresh.length > 0) this.deps.events.append(fresh);
+    issues?.commit();
   }
 
   /** Map a PR and link it to its session: kept from before, or the session on its branch. */
@@ -366,10 +360,4 @@ export class GithubSync {
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
-}
-
-function maxUpdated(items: Array<{ updated_at: string }>, current: string | null): string | null {
-  let max = current;
-  for (const item of items) if (!max || item.updated_at > max) max = item.updated_at;
-  return max;
 }

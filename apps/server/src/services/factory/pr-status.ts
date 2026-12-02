@@ -81,7 +81,7 @@ export function pullRequests(
   for (const i of items) {
     // PRs a newer one replaced stay listed until the factory has closed them.
     for (const old of replacedPrs(i)) {
-      const ref = ctx.github.prRef(project.id, old.number) ?? {
+      const ref = ctx.codeHost.prRef(project.id, old.number) ?? {
         number: old.number,
         url: i.rebuiltFrom?.number === old.number ? i.rebuiltFrom.url : "",
         state: "open" as const,

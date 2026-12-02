@@ -36,7 +36,7 @@ export function builderOpenPr(
   projectId: string,
   builder: Session,
 ): GitHubPrRef | null {
-  const pr = builder.pr ?? ctx.github.prForSession(projectId, builder.id, builder.branch);
+  const pr = builder.pr ?? ctx.codeHost.prForSession(projectId, builder.id, builder.branch);
   return pr && (pr.state === "open" || pr.state === "draft") ? pr : null;
 }
 
@@ -54,7 +54,7 @@ export async function holdEarlyPr(
   let told = Boolean(item.nudges[key]);
   if (!told) {
     const on = item.issue ? `#${item.issue.number}` : `"${item.title}"`;
-    told = await ctx.github
+    told = await ctx.issues
       .comment(
         item.projectId,
         pr.number,
@@ -105,10 +105,10 @@ export async function closeEarlyPrs(ctx: FactoryContext, project: Project): Prom
       const number = Number(key.slice(EARLY_PR.length));
       const adopted = item.pr?.number === number;
       if (!adopted && !item.pr && !STOPPED.has(item.stage)) continue;
-      const state = ctx.github.prRef(project.id, number)?.state ?? "open";
+      const state = ctx.codeHost.prRef(project.id, number)?.state ?? "open";
       if (!adopted && (state === "open" || state === "draft")) {
         try {
-          await ctx.github.closePr(project.id, number, closing(item, item.pr));
+          await ctx.codeHost.closePr(project.id, number, closing(item, item.pr));
         } catch (error) {
           ctx.log?.(`factory: closing #${number}: ${errorMessage(error)}`);
           continue;

@@ -148,7 +148,10 @@ export function toTemplate(
     guards: parsed.guards,
     workKey: parsed.workKey,
     starter: parsed.frontmatter.starter,
-    requiresGithub: parsed.frontmatter.requiresGithub,
+    requiresCodeHost:
+      parsed.frontmatter.requiresCodeHost || parsed.frontmatter.requiresGithub === true,
+    requiresTracker:
+      parsed.frontmatter.requiresTracker || parsed.frontmatter.requiresGithub === true,
   };
 }
 

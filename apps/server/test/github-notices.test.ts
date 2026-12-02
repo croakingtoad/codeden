@@ -5,7 +5,9 @@ import { prReviewInboxId } from "../src/services/github/review-inbox";
 import { InboxService } from "../src/services/inbox-service";
 import { renderNotices } from "../src/services/orchestration/digest";
 import { deriveGithubNotices } from "../src/services/orchestration/github-notices";
-import { GithubServicePort } from "../src/services/orchestration/github-port";
+import { TrackerIssuesPort } from "../src/services/orchestration/issues-port";
+import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
+import { TrackerRegistry } from "../src/services/trackers/registry";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
 let env: GithubEnv;
@@ -220,11 +222,15 @@ describe("pr_review inbox items", () => {
   });
 });
 
-describe("GithubServicePort", () => {
-  it("backs the PM issue tools with GithubService", async () => {
+describe("TrackerIssuesPort", () => {
+  it("backs the PM issue tools with the project's tracker", async () => {
     env.gh.addIssue({ title: "Bug", labels: ["bug"] });
     await env.service.syncNow(P);
-    const port = new GithubServicePort(env.service);
+    const { client, data } = env.service;
+    const port = new TrackerIssuesPort(
+      new TrackerRegistry([new GithubIssuesTracker({ client, store: data, events: env.store })]),
+      data,
+    );
     expect((await port.listIssues(env.githubProject, { labels: ["bug"] }))[0]).toMatchObject({
       number: 1,
       title: "Bug",
@@ -236,5 +242,7 @@ describe("GithubServicePort", () => {
     expect(triaged).toMatchObject({ decision: "ready", closed: false });
     const created = await port.createIssue(env.githubProject, { title: "Next", body: "" });
     expect(created.title).toBe("Next");
+    // GitHub keys stay `#N`, so `comment_on_issue` reads "Commented on #1: …" as before.
+    expect(await port.comment(env.githubProject, 1, "Looks good")).toMatchObject({ key: "#1" });
   });
 });

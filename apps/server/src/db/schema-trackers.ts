@@ -1,0 +1,72 @@
+import type { TrackerPhase } from "@codeden/contracts";
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+/**
+ * Issue tracker projections (§6, §9). `tracker_issues` (formerly `github_issues`) is written in
+ * the same transaction as the issue events (`github.synced`, `issue.*`), so it can be rebuilt
+ * from the log. `tracker_sync_state` is operational (cursors), like `github_sync_state`, and is
+ * not event-sourced.
+ */
+
+const json = <T>(name: string) => text(name, { mode: "json" }).$type<T>();
+
+export const trackerIssues = sqliteTable(
+  "tracker_issues",
+  {
+    projectId: text("project_id").notNull(),
+    /** The per-project integer: GitHub's issue number, itsaplan's sequence number. */
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    state: text("state").notNull(),
+    url: text("url").notNull(),
+    labels: json<string[]>("labels").notNull(),
+    author: text("author"),
+    /** Unused (ETags live in `github_sync_state`); kept for the existing column. */
+    etag: text("etag"),
+    body: text("body"),
+    comments: integer("comments").notNull().default(0),
+    createdAt: text("created_at"),
+    updatedAt: text("updated_at").notNull(),
+    closedAt: text("closed_at"),
+    /** Why a closed issue was closed (`completed`, `not_planned`, `duplicate`). */
+    stateReason: text("state_reason"),
+    syncedAt: text("synced_at").notNull(),
+    /** `TrackerKind`; rows from before pluggable trackers are GitHub's. */
+    tracker: text("tracker").notNull().default("github"),
+    /** What people write (`#12`, `CDEN-12`). */
+    key: text("key").notNull(),
+    externalId: text("external_id"),
+    // Lifecycle columns (`TrackerIssue`), all nullable: GitHub has none of them.
+    type: text("type"),
+    typeName: text("type_name"),
+    parentKey: text("parent_key"),
+    childCount: integer("child_count"),
+    openChildCount: integer("open_child_count"),
+    blockedBy: json<string[]>("blocked_by"),
+    phase: json<TrackerPhase>("phase"),
+    initiative: text("initiative"),
+    priority: text("priority"),
+    assignee: text("assignee"),
+    delegate: text("delegate"),
+    statusName: text("status_name"),
+    checklist: json<{ done: number; total: number }>("checklist"),
+    /** Tracker-specific fields with no column of their own. */
+    extra: json<Record<string, unknown>>("extra"),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.number] })],
+);
+
+/** Per-project issue sync cursors of the project's tracker (not event-sourced). */
+export const trackerSyncState = sqliteTable("tracker_sync_state", {
+  projectId: text("project_id").primaryKey(),
+  tracker: text("tracker").notNull(),
+  /** The tracker's opaque sync cursor (`TrackerCursor`). */
+  cursor: text("cursor"),
+  /** The tracker's last-seen revision marker, to skip a sync when nothing changed. */
+  rev: text("rev"),
+  /** When the silent first import finished. */
+  baselineAt: text("baseline_at"),
+  lastSyncAt: text("last_sync_at"),
+  lastError: text("last_error"),
+  updatedAt: text("updated_at").notNull(),
+});

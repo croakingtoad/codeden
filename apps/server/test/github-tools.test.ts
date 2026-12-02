@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EVIDENCE_BRANCH } from "../src/services/github/evidence";
 import { pullRequestBody } from "../src/services/github/pull-requests";
+import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
+import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
 let env: GithubEnv;
@@ -96,8 +98,18 @@ describe("create pull request", () => {
   });
 
   it("does not repeat an issue link the body already has", () => {
-    const body = pullRequestBody("Closes #4", 4, { id: "s1", title: null } as never);
+    const tracker = new GithubIssuesTracker({} as never);
+    const closing = { ref: { number: 4, key: "#4" }, tracker };
+    const body = pullRequestBody("Closes #4", closing, { id: "s1", title: null } as never);
     expect(body.match(/#4/g)).toHaveLength(1);
+  });
+
+  it("writes the closing line of the project's tracker", () => {
+    const session = { id: "s1", title: null } as never;
+    const closing = { ref: { number: 4, key: "TT-4" }, tracker: new TestTracker() };
+    expect(pullRequestBody("Done.", closing, session)).toContain("Fixes TT-4");
+    expect(pullRequestBody("Fixes TT-4", closing, session).match(/TT-4/g)).toHaveLength(1);
+    expect(pullRequestBody("Done.", null, session)).not.toContain("Fixes");
   });
 });
 

@@ -183,9 +183,9 @@ export async function advanceWatching(
     done(null);
     return item.source === "revert" ? revertLanded(ctx, project, loop, item) : loop;
   };
-  let state: Awaited<ReturnType<typeof ctx.github.commitChecks>>;
+  let state: Awaited<ReturnType<typeof ctx.codeHost.commitChecks>>;
   try {
-    state = await ctx.github.commitChecks(project.id, item.mergeSha);
+    state = await ctx.codeHost.commitChecks(project.id, item.mergeSha);
   } catch (error) {
     ctx.store.updateItem(item.id, (i) => ({
       ...i,
@@ -249,7 +249,7 @@ async function regression(
   if (item.source === "revert") return revertStillRed(ctx, project, next, item);
   // What failed on the merge goes back to the builder with its revise round (`revert.ts`).
   const failed = await recordMainFailure(ctx, project, item);
-  const revertPr = await ctx.github
+  const revertPr = await ctx.codeHost
     .revertMerge(project.id, { sha, prNumber, title: item.title })
     .catch((error: unknown) => {
       ctx.log?.(`factory: revert via API: ${errorMessage(error)}`);

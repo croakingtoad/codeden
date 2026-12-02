@@ -122,7 +122,7 @@ export function openIssueFor(
 ): GitHubIssueRef | null {
   const earlier = filed.find((i) => sameFollowUpTitle(i.title ?? "", title));
   if (earlier) return earlier;
-  const open = ctx.github.openIssues(projectId).find((i) => sameFollowUpTitle(i.title, title));
+  const open = ctx.issues.openIssues(projectId).find((i) => sameFollowUpTitle(i.title, title));
   return open ? { number: open.number, url: open.url, title: open.title } : null;
 }
 

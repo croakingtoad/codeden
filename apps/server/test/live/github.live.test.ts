@@ -283,13 +283,24 @@ describe.skipIf(!LIVE)("live github", () => {
         "-f",
         "context=codeden/live",
       );
+    // GitHub can serve the previous combined status for a moment after a write: sync again until
+    // the new state shows (bounded), then let the assertion below report a real failure.
+    const syncUntil = async (state: string) => {
+      await waitUntil(async () => {
+        await api("POST", `/projects/${projectId}/github/sync`);
+        if (server.services.github.data.pr(projectId, prNumber)?.checks.state === state) {
+          return true;
+        }
+        await new Promise((r) => setTimeout(r, 2_000));
+        return undefined;
+      }, 30_000).catch(() => undefined);
+      return server.services.github.data.pr(projectId, prNumber);
+    };
     status("pending");
-    await api("POST", `/projects/${projectId}/github/sync`);
-    let pr = server.services.github.data.pr(projectId, prNumber);
+    let pr = await syncUntil("pending");
     expect(pr?.checks.state).toBe("pending");
     status("success");
-    await api("POST", `/projects/${projectId}/github/sync`);
-    pr = server.services.github.data.pr(projectId, prNumber);
+    pr = await syncUntil("success");
     expect(pr?.checks).toMatchObject({ state: "success", passed: 1 });
     const types = server.store.listAfter(0, 10_000).map((e) => e.type);
     expect(types).toEqual(

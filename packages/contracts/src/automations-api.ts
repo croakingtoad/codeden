@@ -12,6 +12,7 @@ import {
   TriagePolicy,
 } from "./entities/automation";
 import { InboxItem } from "./entities/inbox";
+import { hasIssueTracker, type Project } from "./entities/project";
 import { TriageDecision } from "./github";
 import { ConflictDecision, OverlapPolicy, ScheduledRun, WorkSummary } from "./work";
 
@@ -59,8 +60,15 @@ export const AutomationFileFrontmatter = z.object({
   policy: TriagePolicy.optional(),
   /** Part of the starter set offered to new projects (templates only). */
   starter: z.boolean().default(false),
-  /** Needs a GitHub project (issues, PRs); hidden from the starter set of local projects. */
-  requiresGithub: z.boolean().default(false),
+  /** Needs a code host (GitHub: PRs, checks); hidden from projects without one. */
+  requiresCodeHost: z.boolean().default(false),
+  /** Needs an issue tracker (issues to read, label, comment on); hidden from projects without one. */
+  requiresTracker: z.boolean().default(false),
+  /**
+   * Deprecated: `requiresCodeHost` plus `requiresTracker`. Files written before the split still
+   * parse, and `true` sets both.
+   */
+  requiresGithub: z.boolean().optional(),
 });
 export type AutomationFileFrontmatter = z.infer<typeof AutomationFileFrontmatter>;
 
@@ -77,9 +85,25 @@ export const AutomationTemplate = z.object({
   guards: AutomationGuards,
   workKey: z.string(),
   starter: z.boolean(),
-  requiresGithub: z.boolean(),
+  /** Runs only in projects with a code host (GitHub). */
+  requiresCodeHost: z.boolean(),
+  /** Runs only in projects with an issue tracker. */
+  requiresTracker: z.boolean(),
 });
 export type AutomationTemplate = z.infer<typeof AutomationTemplate>;
+
+/**
+ * What a project lacks to run a template: a code host (a GitHub project), an issue tracker (any
+ * kind), or nothing (null). The server's starter set and the templates gallery both read it.
+ */
+export function templateNeeds(
+  template: Pick<AutomationTemplate, "requiresCodeHost" | "requiresTracker">,
+  project: Pick<Project, "kind" | "tracker">,
+): "code_host" | "tracker" | null {
+  if (template.requiresCodeHost && project.kind !== "github") return "code_host";
+  if (template.requiresTracker && !hasIssueTracker(project)) return "tracker";
+  return null;
+}
 
 /** Schedule state of an automation in one project. */
 export const AutomationState = z.object({

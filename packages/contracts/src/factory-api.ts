@@ -944,7 +944,10 @@ export const FactoryStatus = z.object({
    * in and those whose item is parked in the queue (left out of `backlog`). Oldest issue first.
    */
   held: z.array(FactoryHeldIssue).default([]),
-  /** The account CodeDen uses on GitHub (always trusted); null when unknown. */
+  /**
+   * The account CodeDen writes as in the project's issue tracker (always trusted); null when
+   * unknown. Named for GitHub, the first tracker.
+   */
   githubLogin: z.string().nullable().default(null),
   /** The dark factory's scout; null in the software factory. */
   scout: ScoutStatus.nullable().default(null),

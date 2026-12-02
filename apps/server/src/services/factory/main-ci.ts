@@ -1,4 +1,4 @@
-import type { FactoryGithub, MainHead } from "./github-port";
+import type { FactoryCodeHost, MainHead } from "./github-port";
 
 /**
  * CI on a project's default branch as the loop sees it on one tick:
@@ -27,10 +27,10 @@ export class MainCiReads {
   }
 
   /** The default branch's head and its CI, read once per tick; null when GitHub couldn't be read. */
-  head(github: FactoryGithub, projectId: string): Promise<MainHead | null> {
+  head(codeHost: FactoryCodeHost, projectId: string): Promise<MainHead | null> {
     let read = this.reads.get(projectId);
     if (!read) {
-      read = github.mainHead(projectId).then(
+      read = codeHost.mainHead(projectId).then(
         (head) => {
           if (head.checks === "failure") this.red.set(projectId, head);
           else if (head.checks === "success") this.red.delete(projectId);
@@ -44,8 +44,8 @@ export class MainCiReads {
   }
 
   /** CI on the default branch on this tick; null when GitHub couldn't be read. */
-  async view(github: FactoryGithub, projectId: string): Promise<MainCiView | null> {
-    const head = await this.head(github, projectId);
+  async view(codeHost: FactoryCodeHost, projectId: string): Promise<MainCiView | null> {
+    const head = await this.head(codeHost, projectId);
     if (!head) return null;
     if (head.checks === "success") return { state: "green" };
     const red = this.red.get(projectId);

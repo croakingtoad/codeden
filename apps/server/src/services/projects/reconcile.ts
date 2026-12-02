@@ -150,6 +150,7 @@ function reconcileRemote(
         ...project,
         kind: "github",
         github: gh,
+        tracker: project.tracker ?? { kind: "github" },
         defaultBranch: project.defaultBranch ?? gh.defaultBranch,
       },
       "github_connected",

@@ -78,9 +78,25 @@ describe("reconcileProject", () => {
     expect(result.project).toMatchObject({
       kind: "github",
       github: repo("octo", "todo"),
+      tracker: { kind: "github" },
       defaultBranch: "main",
       updatedAt: now,
     });
+
+    // A tracker the project already has is kept.
+    const itsaplan = {
+      kind: "itsaplan",
+      baseUrl: "https://plan.example.com",
+      projectKey: "TODO",
+      identity: { itsaplanUserId: "u1", username: "pm", actsAs: "pm" },
+      missingLabels: "skip",
+    } as const;
+    const kept = reconcileProject(
+      { ...localProject, tracker: itsaplan },
+      withGithub("octo", "todo"),
+      facts,
+    );
+    expect(kept.project.tracker).toEqual(itsaplan);
   });
 
   it("records the default branch of a folder that became a git checkout", () => {
@@ -213,7 +229,12 @@ async function plainFolderProject(): Promise<{ id: string; folder: string }> {
   const folder = join(dir, "test-todo");
   mkdirSync(folder);
   const { project } = await service.create({ source: { type: "local", path: folder } });
-  expect(project).toMatchObject({ kind: "local", defaultBranch: null, isGitRepo: false });
+  expect(project).toMatchObject({
+    kind: "local",
+    defaultBranch: null,
+    isGitRepo: false,
+    tracker: null,
+  });
   return { id: project.id, folder };
 }
 
@@ -233,6 +254,7 @@ describe("ProjectService.refresh", () => {
     const stored = service.get(id);
     expect(stored).toMatchObject({
       kind: "github",
+      tracker: { kind: "github" },
       defaultBranch: "main",
       github: {
         owner: "octo",
@@ -274,7 +296,9 @@ describe("ProjectService.refresh", () => {
     await service.refresh(id);
     const issue: GithubIssue = {
       projectId: id,
+      tracker: "github",
       number: 1,
+      key: "#1",
       title: "Old repo issue",
       state: "open",
       url: "https://github.com/octo/test-todo/issues/1",
@@ -358,8 +382,8 @@ describe("ProjectService.refresh", () => {
       },
     ]);
     const { project } = await service.disconnectGithub(id);
-    expect(project.kind).toBe("local");
-    expect(service.get(id)).toMatchObject({ kind: "local", defaultBranch: "main" });
+    expect(project).toMatchObject({ kind: "local", tracker: null });
+    expect(service.get(id)).toMatchObject({ kind: "local", defaultBranch: "main", tracker: null });
     expect(service.get(id).remoteWarning).toBeUndefined();
   });
 

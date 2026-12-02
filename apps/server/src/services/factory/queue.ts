@@ -165,7 +165,7 @@ export async function act(
   if (!item.pr) return nothing;
   let pr: FactoryPr;
   try {
-    pr = await ctx.github.prDetails(project.id, item.pr.number);
+    pr = await ctx.codeHost.prDetails(project.id, item.pr.number);
   } catch (error) {
     note(ctx, item, `Could not read the PR: ${errorMessage(error)}`);
     return nothing;
@@ -212,7 +212,7 @@ async function mergeOrUpdate(
 ): Promise<Step> {
   let main: MainSince;
   try {
-    main = await ctx.github.mainSince(project.id, pr.ref.number, sha);
+    main = await ctx.codeHost.mainSince(project.id, pr.ref.number, sha);
   } catch (error) {
     note(ctx, item, `Could not compare it with ${baseBranchOf(project)}: ${errorMessage(error)}`);
     return { did: "nothing", loop };
@@ -323,7 +323,7 @@ async function updateWithMain(
   if (asked && ctx.now().getTime() - Date.parse(asked) < ctx.ciGraceMs)
     return { did: "updating", loop };
   try {
-    await ctx.github.updateBranch(project.id, prNumber, sha);
+    await ctx.codeHost.updateBranch(project.id, prNumber, sha);
   } catch (error) {
     const doing = `Could not update it with ${branch}`;
     const next = failed(ctx, loop, item, sha, doing, errorMessage(error), githubRefused(error));

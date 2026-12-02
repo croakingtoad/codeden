@@ -20,6 +20,7 @@ import type { AutomationPort } from "../orchestration/ports";
 import type { ProjectService } from "../projects/project-service";
 import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
+import type { TrackerRegistry } from "../trackers/registry";
 import { runAutonomy } from "./approval";
 import { effectiveTimezone } from "./cron";
 import { AutomationDefinitions } from "./definitions";
@@ -49,6 +50,8 @@ export interface AutomationServiceDeps {
   orchestration: () => OrchestrationService;
   /** Issue authors and the account CodeDen uses on GitHub, for triage's trust check. */
   github: TriageGithub;
+  /** Each project's issue tracker: triage runs only in projects that have one. */
+  trackers: TrackerRegistry;
   /** `~/.codeden` (global automation files live in `automations/`). */
   home: string;
   templatesDir?: string;
@@ -121,6 +124,7 @@ export class AutomationService implements AutomationPort {
       projects: deps.projects,
       orchestration: deps.orchestration,
       github: deps.github,
+      trackers: deps.trackers,
       triageAutomation: (projectId) => this.triageAutomation(projectId),
       sessionAutonomy: (automation, project) => this.runAutonomy(automation, project),
       reported: (projectId, issueNumber, decision) =>
@@ -173,7 +177,9 @@ export class AutomationService implements AutomationPort {
   isEnabled(automation: Automation, project: Project): boolean {
     if (!this.deps.settings.get().automations.enabled || project.archivedAt) return false;
     if (!this.schedules.projectSettings(project.id).enabled) return false;
-    if (automation.action.type === "triage" && project.kind !== "github") return false;
+    if (automation.action.type === "triage" && !this.deps.trackers.forProject(project)) {
+      return false;
+    }
     return this.switchedOn(automation, project);
   }
 

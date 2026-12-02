@@ -12,7 +12,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type RunningServer, startServer } from "../src";
 import { type Exec, runTool } from "../src/services/exec";
-import { GithubFactoryPort } from "../src/services/factory/github-port";
+import { GithubFactoryCodeHost } from "../src/services/factory/github-port";
 import { changeSize } from "../src/services/factory/size";
 import { FakeGithub, type FakePrFile } from "./support/fake-github";
 import { removeTree } from "./support/remove-tree";
@@ -257,7 +257,7 @@ describe("github routes", () => {
     expect(fileReads()).toBe(2); // 100 + 51
 
     // The factory's size check sees every file too.
-    const factoryPr = await new GithubFactoryPort(server.services.github).prDetails(
+    const factoryPr = await new GithubFactoryCodeHost(server.services.github).prDetails(
       projectId,
       pr.number,
     );
