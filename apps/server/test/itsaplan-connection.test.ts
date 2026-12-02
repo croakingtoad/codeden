@@ -283,6 +283,20 @@ describe("itsaplan integration errors", () => {
     expect(server.services.settings.get().integrations.itsaplan.baseUrl).toBeNull();
   });
 
+  it("never sends the saved key to a URL other than the saved one", async () => {
+    await api("PUT", "", { baseUrl: URL_OK, key: "monet-key" });
+    for (const body of [
+      { baseUrl: "https://evil.test/api" },
+      { baseUrl: "https://evil.test/api", teamId: 1 },
+    ]) {
+      const r = await api("POST", "teamId" in body ? "/agents" : "/test", body);
+      expect([r.status, errorCode(r)]).toEqual([400, "itsaplan_key_required"]);
+    }
+    // The saved URL, given explicitly, still uses the saved key.
+    const same = await api("POST", "/test", { baseUrl: URL_OK });
+    expect(same.status).toBe(200);
+  });
+
   it("testing without a saved URL asks for one", async () => {
     const r = await api("POST", "/test", { key: "manager-key" });
     expect([r.status, errorCode(r)]).toEqual([400, "itsaplan_invalid_url"]);

@@ -150,9 +150,14 @@ export class ItsaplanConnection {
 
   /** A client for the given key and URL, falling back to the saved ones. */
   private async clientFor(req: ItsaplanTestRequest): Promise<ItsaplanClient> {
-    const baseUrl = req.baseUrl ?? this.deps.settings.get().integrations.itsaplan.baseUrl;
+    const saved = this.deps.settings.get().integrations.itsaplan.baseUrl;
+    const baseUrl = req.baseUrl ?? saved;
     if (!baseUrl) {
       throw new ServiceError(400, "itsaplan_invalid_url", "Enter the itsaplan base URL");
+    }
+    // The saved key only ever goes to the saved URL, never to a host the request names.
+    if (req.key === undefined && baseUrl !== saved) {
+      throw new ServiceError(400, "itsaplan_key_required", "Enter the API key to use this URL");
     }
     const key = req.key ?? (await this.deps.secrets.get("itsaplan.token"));
     if (!key) throw new ItsaplanNotConnectedError("No itsaplan API key is saved: enter one");
