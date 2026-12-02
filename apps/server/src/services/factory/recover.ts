@@ -73,7 +73,7 @@ export function recoverable(item: FactoryItem): boolean {
  */
 function openPr(ctx: FactoryContext, project: Project, item: FactoryItem, builder?: Session) {
   if (item.pr) {
-    const ref = ctx.github.prRef(project.id, item.pr.number) ?? item.pr;
+    const ref = ctx.codeHost.prRef(project.id, item.pr.number) ?? item.pr;
     return ref.state === "open" || ref.state === "draft" ? ref : null;
   }
   if (!builder || specHeld(item)) return null;
@@ -132,7 +132,9 @@ export async function recoverInfraFailures(
     // A builder that lost a message race to its own turn is told to carry on by `turn-race.ts`.
     if (ownsTurnRaceFailure(ctx, item)) continue;
     // A person merged or closed its PR meanwhile: ownership finishes the item instead.
-    const state = item.pr ? (ctx.github.prRef(project.id, item.pr.number) ?? item.pr).state : null;
+    const state = item.pr
+      ? (ctx.codeHost.prRef(project.id, item.pr.number) ?? item.pr).state
+      : null;
     if (state === "merged" || state === "closed") continue;
     // The cause is gone only once the runner offers the builder's provider (`provider-wait.ts`).
     const provider = awaitedProvider(ctx, item, providers);
@@ -162,7 +164,7 @@ async function recoverOne(
   // The cause is gone (its provider can take work, see above), and nothing of it is busy.
   if (builder && isBusy(builder)) return loop;
   const noCi = NO_CI.test(item.reason ?? "");
-  if (noCi && (await ctx.github.actionsAvailable(project.id)) === false) {
+  if (noCi && (await ctx.codeHost.actionsAvailable(project.id)) === false) {
     return markStuck(
       ctx,
       loop,

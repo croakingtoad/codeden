@@ -35,7 +35,7 @@ export function issueHeld(issue: GithubIssue | null | undefined): boolean {
  */
 export function itemHeld(ctx: FactoryContext, item: FactoryItem): boolean {
   if (!item.issue || item.source === "revert") return false;
-  return issueHeld(ctx.github.issue(item.projectId, item.issue.number));
+  return issueHeld(ctx.issues.issue(item.projectId, item.issue.number));
 }
 
 /** The loop without the records of issues no longer held (label removed, issue closed). */
@@ -44,7 +44,7 @@ export function settleHolds(
   projectId: string,
   loop: FactoryLoop,
 ): FactoryLoop {
-  const holds = loop.holds.filter((h) => issueHeld(ctx.github.issue(projectId, h.issueNumber)));
+  const holds = loop.holds.filter((h) => issueHeld(ctx.issues.issue(projectId, h.issueNumber)));
   return holds.length === loop.holds.length ? loop : { ...loop, holds };
 }
 
@@ -68,7 +68,7 @@ export function heldIssues(
     }
   }
   const records = new Map(loop.holds.map((h) => [h.issueNumber, h]));
-  return ctx.github
+  return ctx.issues
     .openIssues(projectId)
     .filter(issueHeld)
     .sort((a, b) => a.number - b.number)
@@ -105,7 +105,7 @@ export async function holdIssue(
   if (issue.state !== "open") {
     throw conflict(`Issue #${issue.number} is closed: there is nothing to hold`, "issue_closed");
   }
-  await ctx.github.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  await ctx.issues.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   const record: FactoryHold = {
     issueNumber: issue.number,
     reason: req.reason ?? null,
@@ -154,7 +154,7 @@ export async function releaseIssue(
   if (!labelled && !recorded) {
     return { ...result, stage: item?.stage ?? null, message: `#${issue.number} wasn't held.` };
   }
-  if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  if (labelled) await ctx.issues.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
     ctx.store.saveLoop({
       ...loop,
@@ -188,10 +188,10 @@ function knownIssue(ctx: FactoryContext, projectId: string, number: number): Git
   if (!isFactoryMode(ctx.projects.get(projectId).autonomyMode)) {
     throw conflict("The factory isn't on for this project", "not_a_factory");
   }
-  if (!ctx.github.isGithubProject(projectId)) {
+  if (!ctx.codeHost.isGithubProject(projectId)) {
     throw conflict("Not a GitHub project", "not_a_github_project");
   }
-  const issue = ctx.github.issue(projectId, number);
+  const issue = ctx.issues.issue(projectId, number);
   if (!issue) {
     throw notFound(
       `Issue #${number} isn't known: it hasn't been synced from GitHub`,
@@ -241,7 +241,7 @@ async function comment(
   what: string,
   reason: string,
 ): Promise<void> {
-  await ctx.github
+  await ctx.issues
     .comment(projectId, number, `**CodeDen software factory**: ${what}: ${reason}`)
     .catch((error: unknown) => ctx.log?.(`factory: comment on #${number}: ${errorMessage(error)}`));
 }

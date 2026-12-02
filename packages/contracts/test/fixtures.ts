@@ -188,6 +188,7 @@ export const sampleAgentEvents: AgentEvent[] = [
 export const sampleProject: Project = {
   id: "p1",
   kind: "github",
+  tracker: { kind: "github" },
   name: "CodeDen",
   slug: "codeden",
   path: "C:/Projects/codeden",

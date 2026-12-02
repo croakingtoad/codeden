@@ -112,7 +112,7 @@ function awaitingReviewer(item: FactoryItem): boolean {
 export function waitingOnLargeChange(ctx: FactoryContext, item: FactoryItem): boolean {
   if (item.stage !== "failed" || !item.pr) return false;
   if (!item.checks.some((c) => c.name === "size" && c.state === "fail")) return false;
-  const state = ctx.github.prRef(item.projectId, item.pr.number)?.state ?? item.pr.state;
+  const state = ctx.codeHost.prRef(item.projectId, item.pr.number)?.state ?? item.pr.state;
   return state === "open" || state === "draft";
 }
 

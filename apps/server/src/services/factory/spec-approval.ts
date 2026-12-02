@@ -64,7 +64,7 @@ export function assertSpecAllowsPr(ctx: FactoryContext, session: Session): void 
 
 async function comment(ctx: FactoryContext, item: FactoryItem, body: string): Promise<void> {
   if (!item.issue) return;
-  await ctx.github
+  await ctx.issues
     .comment(item.projectId, item.issue.number, body)
     .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
 }

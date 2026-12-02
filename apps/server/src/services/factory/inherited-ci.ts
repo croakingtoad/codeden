@@ -76,7 +76,7 @@ export async function inheritedCi(
   if (pr.checks !== "failure" || !head || repairsMain(item)) return null;
   const branch = baseBranchOf(project);
   const key = `${MAIN_RED}${head}`;
-  const main = await ctx.mainCi.view(ctx.github, project.id);
+  const main = await ctx.mainCi.view(ctx.codeHost, project.id);
   if (main?.state === "red" && failsOnlyWhatMainFails(pr.failedChecks, main.head.failed)) {
     if (!item.nudges[key]) {
       const at = ctx.now().toISOString();
@@ -114,7 +114,7 @@ async function updateWithMain(
   // GitHub makes the new head in the background; asked again if none came within the CI grace.
   if (asked && ctx.now().getTime() - Date.parse(asked) < ctx.ciGraceMs) return updating;
   try {
-    await ctx.github.updateBranch(project.id, number, head);
+    await ctx.codeHost.updateBranch(project.id, number, head);
   } catch (error) {
     if (githubRefused(error)) return null;
     const why = errorMessage(error).replace(/[.\s]+$/, "");
@@ -160,11 +160,11 @@ export async function restoreInherited(
   // longer needed.
   if (repairsMain(item) || !failedOnCiOnly(item) || pr.checks !== "failure") return false;
   if (ctx.now().getTime() - Date.parse(finished) > RESTORE_WINDOW_MS) return false;
-  const main = await ctx.mainCi.view(ctx.github, project.id);
+  const main = await ctx.mainCi.view(ctx.codeHost, project.id);
   if (main?.state !== "green") return false;
-  let then: Awaited<ReturnType<typeof ctx.github.mainHeadAt>>;
+  let then: Awaited<ReturnType<typeof ctx.codeHost.mainHeadAt>>;
   try {
-    then = await ctx.github.mainHeadAt(project.id, finished);
+    then = await ctx.codeHost.mainHeadAt(project.id, finished);
   } catch (error) {
     ctx.log?.(
       `factory: ${item.id}: reading the default branch's head then: ${errorMessage(error)}`,

@@ -19,7 +19,9 @@ const ts = "2026-11-07T10:00:00.000Z";
 
 const issue: GithubIssue = {
   projectId: "p1",
+  tracker: "github",
   number: 3,
+  key: "#3",
   title: "Bug",
   state: "open",
   url: "https://github.com/acme/widgets/issues/3",
@@ -164,6 +166,13 @@ describe("github contracts", () => {
         payload: { projectId: "p1", issues: [issue], prs: [pr] },
       }).type,
     ).toBe("github.synced");
+    const synced = EventEnvelope.parse({
+      ...base,
+      type: "tracker.synced",
+      payload: { projectId: "p1", issues: [issue] },
+    });
+    expect(synced.type).toBe("tracker.synced");
+    expect(EventEnvelope.parse(JSON.parse(JSON.stringify(synced)))).toEqual(synced);
     const comment = {
       id: 9,
       author: "lee",

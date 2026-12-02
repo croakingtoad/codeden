@@ -213,6 +213,84 @@ describe("github sync", () => {
     expect(types(mark2)).not.toContain("pr.review_requested");
   });
 
+  it("picks up an issue the listing returns late, exactly once (CDEN-69)", async () => {
+    env.gh.addIssue({ title: "A" });
+    env.gh.addIssue({ title: "B" });
+    await env.service.syncNow(P);
+    // A changes before B, but GitHub's listing returns only B on the first poll.
+    env.gh.touch(1, (i) => i.labels.push("ready"));
+    env.gh.touch(2, (i) => {
+      i.title = "B2";
+    });
+    env.gh.unlisted.add(1);
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+    expect(types(mark)).toEqual(["issue.updated"]);
+
+    env.gh.unlisted.delete(1);
+    await env.service.syncNow(P);
+    // Returned again, unchanged, beside a new change to B: no duplicate for A.
+    env.gh.touch(2, (i) => {
+      i.title = "B3";
+    });
+    await env.service.syncNow(P);
+    const forA = env.events
+      .slice(mark)
+      .filter((e) => (e.payload as { issue?: { number: number } }).issue?.number === 1);
+    expect(forA.map((e) => e.type)).toEqual(["issue.labeled"]);
+    expect(types(mark).filter((t) => t === "issue.updated")).toHaveLength(2);
+  });
+
+  it("reports a person's comment that lands around CodeDen's own write (CDEN-70)", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 7, body: "Repro attached", author: "lee", createdAt: env.gh.tick() }),
+    );
+    await env.service.triageIssue(P, 1, {
+      decision: "needs_info",
+      labels: [],
+      removeLabels: [],
+      comment: "Which version?",
+      close: false,
+    });
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 8, body: "v0.7.12", author: "lee", createdAt: env.gh.tick() }),
+    );
+    await env.service.syncNow(P);
+
+    const commented = env.events.slice(mark).filter((e) => e.type === "issue.commented");
+    const lists = commented.map((e) => (e.payload as { comments: Array<{ id: number }> }).comments);
+    expect(lists.every((l) => l.length > 0)).toBe(true);
+    expect(lists.flat().map((c) => c.id)).toEqual([7, expect.any(Number), 8]);
+  });
+
+  it("moves the cursor past a full page of issues already seen (CDEN-69)", async () => {
+    // 105 issues updated within the overlap window: more than one page of them.
+    for (let n = 0; n < 105; n++) env.gh.addIssue({ title: `Issue ${n}` });
+    await env.service.syncNow(P);
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    env.gh.touch(1, (i) => i.labels.push("ready"));
+    await env.service.syncNow(P);
+    await env.service.syncNow(P);
+    expect(types(mark)).toEqual(["issue.labeled"]);
+  });
+
+  it("reports a comment once when a poll and a read of the issue overlap (CDEN-70)", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    await env.service.syncNow(P);
+    env.gh.touch(1, (i) =>
+      i.comments.push({ id: 7, body: "Still broken", author: "lee", createdAt: env.gh.tick() }),
+    );
+    const mark = env.events.length;
+    await Promise.all([env.service.syncNow(P), env.service.getIssue(P, 1)]);
+    const commented = env.events.slice(mark).filter((e) => e.type === "issue.commented");
+    expect(commented).toHaveLength(1);
+    expect(commented[0]?.payload).toMatchObject({ comments: [{ id: 7, author: "lee" }] });
+  });
+
   it("backs off on rate limits", async () => {
     env.gh.rateLimited = true;
     await expect(env.service.syncNow(P)).rejects.toBeInstanceOf(GithubRateLimitError);

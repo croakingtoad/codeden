@@ -44,7 +44,7 @@ export async function rebuild(
     );
   }
   const earlier = item.sessionsArchivedAt ? [] : sessionsToArchive(ctx, item).map((s) => s.id);
-  const state = ctx.github.prRef(project.id, old.number)?.state ?? old.state;
+  const state = ctx.codeHost.prRef(project.id, old.number)?.state ?? old.state;
   ctx.store.updateItem(item.id, (i) => ({
     ...i,
     stage: "backlog",
@@ -68,7 +68,7 @@ export async function rebuild(
     finishedAt: null,
   }));
   closeInboxFor(ctx, item.id, "rebuilding");
-  await ctx.github
+  await ctx.issues
     .comment(
       project.id,
       old.number,
@@ -102,7 +102,7 @@ export function rebuildOriginal(item: FactoryItem): GitHubPrRef | null {
 export function unreplacedOriginal(ctx: FactoryContext, item: FactoryItem): GitHubPrRef | null {
   const old = rebuildOriginal(item);
   if (!old) return null;
-  const ref = ctx.github.prRef(item.projectId, old.number) ?? old;
+  const ref = ctx.codeHost.prRef(item.projectId, old.number) ?? old;
   return isOpen(ref.state) ? ref : null;
 }
 
@@ -174,7 +174,7 @@ export function ownershipAfterRetry(ctx: FactoryContext, item: FactoryItem): Fac
   const closed = item.nudges[REPLACED_CLOSED];
   if (closed) keep[REPLACED_CLOSED] = closed;
   if (item.pr) {
-    const state = ctx.github.prRef(item.projectId, item.pr.number)?.state ?? item.pr.state;
+    const state = ctx.codeHost.prRef(item.projectId, item.pr.number)?.state ?? item.pr.state;
     if (isOpen(state)) keep[`${SUPERSEDE}${item.pr.number}`] = ctx.now().toISOString();
   }
   return keep;
@@ -192,14 +192,14 @@ export async function closeReplacedPrs(ctx: FactoryContext, project: Project): P
     if (!current) continue;
     for (const old of replacedPrs(item)) {
       if (old.number === current.number) continue;
-      const state = ctx.github.prRef(project.id, old.number)?.state ?? "open";
+      const state = ctx.codeHost.prRef(project.id, old.number)?.state ?? "open";
       if (isOpen(state)) {
         const why =
           old.by === "rebuild"
             ? "which redoes this work from the latest default branch"
             : "which carries on this work";
         try {
-          await ctx.github.closePr(
+          await ctx.codeHost.closePr(
             project.id,
             old.number,
             `Superseded by #${current.number} (${current.url}), ${why}. Closed by the CodeDen factory.`,
@@ -241,7 +241,7 @@ export function adoptAgentPr(
   if (!item.pr || !item.builderSessionId) return item;
   const agent = ctx.repo.find(item.builderSessionId)?.session;
   if (!agent) return item;
-  const own = ctx.github.prForSession(project.id, agent.id, agent.branch);
+  const own = ctx.codeHost.prForSession(project.id, agent.id, agent.branch);
   if (!own || own.number === item.pr.number || !isOpen(own.state)) return item;
   const old = item.pr;
   const at = ctx.now().toISOString();

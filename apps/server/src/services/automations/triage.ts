@@ -17,19 +17,22 @@ import {
 } from "@codeden/contracts";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { githubIssues } from "../../db/schema";
+import { trackerIssues } from "../../db/schema";
 import { badRequest, conflict } from "../errors";
-import type { FactoryGithub } from "../factory/github-port";
+import type { FactoryIssues } from "../factory/issues-port";
 import { hasWriteAccess, isTrustedAuthor, trustedLogins } from "../factory/trust";
 import { rowToIssue } from "../github/rows";
 import type { InboxService } from "../inbox-service";
 import type { OrchestrationService } from "../orchestration/orchestration-service";
 import type { ProjectService } from "../projects/project-service";
 import type { SessionService } from "../sessions/session-service";
+import { unsyncedRef } from "../trackers/refs";
+import type { TrackerRegistry } from "../trackers/registry";
+import type { IssueTracker } from "../trackers/types";
 import { issueSessionPrompt, triageRequestText } from "./triage-prompts";
 
 /** What triage asks GitHub to decide whether an issue's author is trusted. */
-export type TriageGithub = Pick<FactoryGithub, "viewerLogin" | "issueAuthor">;
+export type TriageGithub = Pick<FactoryIssues, "viewerLogin" | "issueAuthor">;
 
 /** Whether an issue's author may have work started for them without asking. */
 export interface AuthorTrust {
@@ -47,6 +50,8 @@ export interface TriageDeps {
   orchestration: () => OrchestrationService;
   /** Who opened an issue and whether they have write access (shared with the factory). */
   github: TriageGithub;
+  /** Each project's issue tracker: triage needs one. */
+  trackers: TrackerRegistry;
   /** The project's enabled triage automation, if any. */
   triageAutomation: (projectId: string) => Automation | undefined;
   /**
@@ -97,7 +102,7 @@ export class TriageService {
     run: AutomationRun,
     issue: GithubIssue | GitHubIssueRef,
   ): Promise<string> {
-    if (project.kind !== "github") throw badRequest("Triage needs a GitHub project", "not_github");
+    this.tracker(project);
     const policy = policyOf(automation);
     const canStart = policy.autoStart && project.autonomyMode !== "manual";
     const text = triageRequestText({ automation, run, issue, policy, canStart });
@@ -254,7 +259,7 @@ export class TriageService {
     number: number,
     synced: string | null,
   ): Promise<AuthorTrust> {
-    const viewer = await this.deps.github.viewerLogin().catch(() => null);
+    const viewer = await this.deps.github.viewerLogin(project.id).catch(() => null);
     const logins = trustedLogins(project.factoryLimits, viewer);
     if (isTrustedAuthor(synced, logins)) return { trusted: true, author: synced, checked: true };
     const live = await this.deps.github.issueAuthor(project.id, number).catch(() => null);
@@ -264,22 +269,27 @@ export class TriageService {
     return { trusted, author, checked: true };
   }
 
-  /** The synced issue and its author when known, else a link built from the repository. */
+  /** The synced issue and its author when known, else a link from the project's tracker. */
   private syncedIssue(
     project: Project,
     number: number,
   ): { issue: GitHubIssueRef; author: string | null } {
     const row = this.deps.db
       .select()
-      .from(githubIssues)
-      .where(and(eq(githubIssues.projectId, project.id), eq(githubIssues.number, number)))
+      .from(trackerIssues)
+      .where(and(eq(trackerIssues.projectId, project.id), eq(trackerIssues.number, number)))
       .get();
     if (row) {
       const issue = rowToIssue(row);
       return { issue: { number, url: issue.url, title: issue.title }, author: issue.author };
     }
-    if (project.kind !== "github") throw badRequest("Triage needs a GitHub project", "not_github");
-    const url = `https://github.com/${project.github.owner}/${project.github.repo}/issues/${number}`;
+    const url = this.tracker(project).issueUrl(project, unsyncedRef(number));
     return { issue: { number, url }, author: null };
+  }
+
+  private tracker(project: Project): IssueTracker {
+    const tracker = this.deps.trackers.forProject(project);
+    if (!tracker) throw badRequest("Triage needs an issue tracker", "no_issue_tracker");
+    return tracker;
   }
 }

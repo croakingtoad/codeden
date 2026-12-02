@@ -130,7 +130,7 @@ export function retry(
 ): FactoryItem {
   const item = projectItem(ctx, projectId, itemId);
   // The shared rule (`stoppedRetry`), with the PR's state as last synced from GitHub.
-  const synced = item.pr ? (ctx.github.prRef(item.projectId, item.pr.number) ?? item.pr) : null;
+  const synced = item.pr ? (ctx.codeHost.prRef(item.projectId, item.pr.number) ?? item.pr) : null;
   const can = stoppedRetry({ ...item, pr: synced });
   if (!can) {
     throw conflict(`Only stopped items can be retried (this one is ${item.stage})`, "not_stopped");

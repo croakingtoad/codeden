@@ -13,6 +13,7 @@ import { EventStore } from "../src/events/store";
 import { AutomationService } from "../src/services/automations/automation-service";
 import { InboxService } from "../src/services/inbox-service";
 import { ProjectService } from "../src/services/projects/project-service";
+import { TrackerRegistry } from "../src/services/trackers/registry";
 import { SettingsStore } from "../src/settings-store";
 import { removeTree } from "./support/remove-tree";
 
@@ -105,6 +106,7 @@ describe("an automation's last run in the list (#605)", () => {
       inbox: new InboxService(db.db, store, () => async () => {}),
       orchestration: () => ({}) as never,
       github: {} as never,
+      trackers: new TrackerRegistry(),
       home: join(dir, "home"),
       rescanMs: 0,
     });

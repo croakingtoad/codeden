@@ -107,6 +107,43 @@ export const GitHubRepo = z.object({
 export type GitHubRepo = z.infer<typeof GitHubRepo>;
 
 /**
+ * The itsaplan account CodeDen writes as in a project, and the CodeDen actor it stands for
+ * (the project's PM by default, or the orchestrator).
+ */
+export const ItsaplanIdentity = z.object({
+  itsaplanUserId: z.string().min(1),
+  username: z.string().min(1),
+  actsAs: z.enum(["pm", "orchestrator"]).default("pm"),
+});
+export type ItsaplanIdentity = z.infer<typeof ItsaplanIdentity>;
+
+/**
+ * The project's issue tracker; exactly one, or null for none. Choosing itsaplan turns GitHub
+ * issue sync off for the project. `missingLabels`: create labels the project lacks, or skip them.
+ */
+export const ProjectTracker = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("github") }),
+    z.object({
+      kind: z.literal("itsaplan"),
+      baseUrl: z.url(),
+      projectKey: z.string().min(1),
+      identity: ItsaplanIdentity,
+      missingLabels: z.enum(["create", "skip"]),
+    }),
+  ])
+  .nullable();
+export type ProjectTracker = z.infer<typeof ProjectTracker>;
+
+/**
+ * True when the tracker's issues live on the project's code host (GitHub Issues, in its GitHub
+ * repository): it needs a GitHub project, and GitHub lists its issues together with the PRs.
+ */
+export function trackerOnCodeHost(tracker: ProjectTracker): boolean {
+  return tracker?.kind === "github";
+}
+
+/**
  * A project. `github` projects get the full issue/PR/evidence flow; `local` projects
  * (no GitHub remote) get sessions, worktrees, checkpoints, diffs and automations only (§9).
  * The kind is detected when the project is added and again later (on server start, after
@@ -114,11 +151,27 @@ export type GitHubRepo = z.infer<typeof GitHubRepo>;
  * `github` project. Losing the remote never downgrades a project on its own.
  */
 export const Project = z.discriminatedUnion("kind", [
-  z.object({ ...projectBase, kind: z.literal("github"), github: GitHubRepo }),
-  z.object({ ...projectBase, kind: z.literal("local") }),
+  z.object({
+    ...projectBase,
+    kind: z.literal("github"),
+    github: GitHubRepo,
+    /** Defaults to GitHub Issues so events written before trackers were pluggable still parse. */
+    tracker: ProjectTracker.default({ kind: "github" }),
+  }),
+  /** Local projects have no tracker unless they use itsaplan. */
+  z.object({ ...projectBase, kind: z.literal("local"), tracker: ProjectTracker.default(null) }),
 ]);
 export type Project = z.infer<typeof Project>;
 export type ProjectKind = Project["kind"];
+
+/**
+ * True when the project takes its issues from a tracker (any kind). Issue features (the Issues
+ * tab, triage, issue templates) read this, never the project's kind or the tracker's kind; the
+ * server further needs an adapter for the kind (its tracker registry).
+ */
+export function hasIssueTracker(project: Pick<Project, "tracker">): boolean {
+  return project.tracker !== null;
+}
 
 type Orderable = Pick<Project, "id" | "name" | "pinned" | "sortOrder">;
 

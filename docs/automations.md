@@ -261,7 +261,9 @@ Tip: quote any value that starts with `{{`, as in the `workKey` above, so YAML d
 | `guards.catchUpMissed` | boolean | `false` | |
 | `policy` | object | | `triage` only, see below |
 | `starter` | boolean | `false` | Offer it in the starter set (global templates) |
-| `requiresGithub` | boolean | `false` | Hide it from local-only projects |
+| `requiresCodeHost` | boolean | `false` | Hide it from projects without a GitHub remote (PRs, checks) |
+| `requiresTracker` | boolean | `false` | Hide it from projects without an issue tracker |
+| `requiresGithub` | boolean | | Deprecated: `true` sets both of the above |
 
 ### Placeholders
 
@@ -290,7 +292,7 @@ A run's work key (`<kind>:<id>`, default `automation:<file name>`) says what the
 
 ## Issue triage
 
-With the **Issue triage** automation on (GitHub projects only), each new issue goes to the PM with your triage policy. The PM reads it (`get_issue`, `list_issues` for duplicates), applies the decision with `triage_issue` and reports it with `report_triage`:
+With the **Issue triage** automation on (projects with an issue tracker), each new issue goes to the PM with your triage policy. The PM reads it (`get_issue`, `list_issues` for duplicates), applies the decision with `triage_issue` and reports it with `report_triage`:
 
 | Decision | Default labels |
 |---|---|

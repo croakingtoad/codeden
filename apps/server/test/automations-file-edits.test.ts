@@ -10,6 +10,7 @@ import { AutomationService } from "../src/services/automations/automation-servic
 import { pmChangeInboxId } from "../src/services/automations/pm-change-notice";
 import { InboxService } from "../src/services/inbox-service";
 import { ProjectService } from "../src/services/projects/project-service";
+import { TrackerRegistry } from "../src/services/trackers/registry";
 import { SettingsStore } from "../src/settings-store";
 import { removeTree } from "./support/remove-tree";
 
@@ -107,6 +108,7 @@ describe("automation files changed while on (#389)", () => {
       inbox,
       orchestration: () => ({}) as never,
       github: {} as never,
+      trackers: new TrackerRegistry(),
       home: join(dir, "home"),
       rescanMs: 0,
     });

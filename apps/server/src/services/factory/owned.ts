@@ -71,7 +71,7 @@ export async function advanceOwned(
   if (!item.pr) return loop;
   const adopted = item.pr.number !== before;
   // Merged or closed by a person: the synced PR says so, no API call.
-  const ref = ctx.github.prRef(project.id, item.pr.number);
+  const ref = ctx.codeHost.prRef(project.id, item.pr.number);
   if (ref && (ref.state === "merged" || ref.state === "closed")) {
     prDecidedOutside(ctx, item, ref);
     return loop;
@@ -81,7 +81,7 @@ export async function advanceOwned(
   if (!adopted && !due(ctx, item)) return loop;
   let pr: FactoryPr;
   try {
-    pr = await ctx.github.prDetails(project.id, item.pr.number);
+    pr = await ctx.codeHost.prDetails(project.id, item.pr.number);
   } catch (error) {
     note(ctx, item, `Could not read the PR: ${errorMessage(error)}`);
     return loop;
@@ -178,11 +178,11 @@ async function advanceOriginal(
   const decided = (ref: GitHubPrRef | null): ref is GitHubPrRef =>
     ref?.state === "merged" || ref?.state === "closed";
   // The synced PR says so without an API call; GitHub itself is read every few minutes.
-  let ref = ctx.github.prRef(project.id, original.number);
+  let ref = ctx.codeHost.prRef(project.id, original.number);
   if (!decided(ref)) {
     if (!due(ctx, item)) return;
     try {
-      ref = (await ctx.github.prDetails(project.id, original.number)).ref;
+      ref = (await ctx.codeHost.prDetails(project.id, original.number)).ref;
     } catch (error) {
       note(ctx, item, `Could not read #${original.number}: ${errorMessage(error)}`);
       return;

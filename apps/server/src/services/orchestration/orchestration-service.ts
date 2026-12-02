@@ -50,9 +50,9 @@ import {
 } from "./notices";
 import {
   type AutomationPort,
-  type GithubPort,
+  type IssuesPort,
   UnavailableAutomationPort,
-  UnavailableGithubPort,
+  UnavailableIssuesPort,
 } from "./ports";
 import { Reminders } from "./reminders";
 import { RoleLimitSwitch } from "./role-limit-switch";
@@ -81,7 +81,7 @@ export interface OrchestrationDeps {
   runner: Pick<RunnerPort, "isConnected" | "providers">;
   /** Saves the pasted images of a conflicting start before it is recorded. */
   artifacts: Pick<ArtifactService, "externalizeAttachments">;
-  github?: GithubPort;
+  issues?: IssuesPort;
   /** The project's trusted authors, whose PR reviews count without write access. Default: none. */
   trustedAuthors?: TrustedAuthors;
   automation?: AutomationPort;
@@ -109,7 +109,7 @@ export class OrchestrationService {
   readonly conflicts: ConflictService;
   readonly notes: ProjectNotes;
   readonly asks: PmAsks;
-  readonly github: GithubPort;
+  readonly issues: IssuesPort;
   readonly automation: AutomationPort;
   readonly wakes: WakeScheduler;
   readonly loops: LoopGuard;
@@ -138,7 +138,7 @@ export class OrchestrationService {
     this.notices = new NoticeStore(deps.db, deps.store);
     this.cards = new NoticeCards(deps.store);
     this.notes = new ProjectNotes(deps.projects);
-    this.github = deps.github ?? new UnavailableGithubPort();
+    this.issues = deps.issues ?? new UnavailableIssuesPort();
     this.automation = deps.automation ?? new UnavailableAutomationPort();
     this.conflicts = new ConflictService({
       ...deps,

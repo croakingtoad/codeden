@@ -7,7 +7,7 @@ import type {
   Project,
 } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
-import { githubIssues, githubPrs, githubSyncState } from "../../db/schema";
+import { githubPrs, githubSyncState, trackerIssues, trackerSyncState } from "../../db/schema";
 import type { Tx } from "../../events/projection-db";
 import { sameGithubRepo } from "../projects/reconcile";
 import { issueToRow, prToRow } from "./rows";
@@ -15,10 +15,14 @@ import { issueToRow, prToRow } from "./rows";
 /** A persisted GitHub domain event. */
 export type GithubEvent = EventOf<GithubEventType>;
 
-/** True for the GitHub domain events (`github.synced`, `issue.*`, `pr.*`, `review.*`). */
+/**
+ * True for the issue and PR domain events (`github.synced`, `tracker.synced`, `issue.*`, `pr.*`,
+ * `review.*`).
+ */
 export function isGithubEvent(e: { type: string }): e is GithubEvent {
   return (
     e.type === "github.synced" ||
+    e.type === "tracker.synced" ||
     e.type.startsWith("issue.") ||
     e.type.startsWith("pr.") ||
     e.type === "review.submitted"
@@ -27,9 +31,11 @@ export function isGithubEvent(e: { type: string }): e is GithubEvent {
 
 function upsertIssue(tx: Tx, issue: GithubIssue, ts: string): void {
   const row = issueToRow(issue, ts);
-  tx.insert(githubIssues)
+  // `extra` belongs to the tracker adapter that wrote it; an issue event never wipes it.
+  const { extra: _extra, ...update } = row;
+  tx.insert(trackerIssues)
     .values(row)
-    .onConflictDoUpdate({ target: [githubIssues.projectId, githubIssues.number], set: row })
+    .onConflictDoUpdate({ target: [trackerIssues.projectId, trackerIssues.number], set: update })
     .run();
 }
 
@@ -59,13 +65,14 @@ export function githubRepoChanged(
  * `githubRepoChanged`, so a replay of the log does the same.
  */
 export function resetGithubProjection(tx: Tx, projectId: string): void {
-  tx.delete(githubIssues).where(eq(githubIssues.projectId, projectId)).run();
+  tx.delete(trackerIssues).where(eq(trackerIssues.projectId, projectId)).run();
   tx.delete(githubPrs).where(eq(githubPrs.projectId, projectId)).run();
   tx.delete(githubSyncState).where(eq(githubSyncState.projectId, projectId)).run();
+  tx.delete(trackerSyncState).where(eq(trackerSyncState.projectId, projectId)).run();
 }
 
 /**
- * Project a GitHub domain event into `github_issues` / `github_prs`, inside the append
+ * Project a GitHub domain event into `tracker_issues` / `github_prs`, inside the append
  * transaction. Every event carries the full row, so replaying the log rebuilds both tables.
  */
 export function applyGithubProjection(tx: Tx, e: GithubEvent): void {
@@ -73,6 +80,9 @@ export function applyGithubProjection(tx: Tx, e: GithubEvent): void {
     case "github.synced":
       for (const issue of e.payload.issues) upsertIssue(tx, issue, e.ts);
       for (const pr of e.payload.prs) upsertPr(tx, pr, e.ts);
+      return;
+    case "tracker.synced":
+      for (const issue of e.payload.issues) upsertIssue(tx, issue, e.ts);
       return;
     case "issue.opened":
     case "issue.labeled":

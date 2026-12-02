@@ -62,14 +62,14 @@ export async function intakeIssues(
 ): Promise<FactoryLoop> {
   const items = ctx.store.items(project.id);
   const known = new Set(items.flatMap((i) => (i.issue ? [i.issue.number] : [])));
-  const openIssues = ctx.github.openIssues(project.id);
+  const openIssues = ctx.issues.openIssues(project.id);
   const open = new Set(openIssues.map((i) => i.number));
   const fresh = openIssues.filter(
     (issue) => !known.has(issue.number) && !issueHeld(issue) && takenIn(loop, issue),
   );
   const ignored = items.filter((i) => i.stage === "ignored");
   if (fresh.length === 0 && ignored.length === 0) return loop;
-  const viewer = await ctx.github.viewerLogin().catch(() => null);
+  const viewer = await ctx.issues.viewerLogin(project.id).catch(() => null);
   const trusted = trustedLogins(project.factoryLimits, viewer);
 
   for (const issue of fresh.sort((a, b) => a.number - b.number)) {
@@ -95,7 +95,7 @@ export async function intakeIssues(
     const closed =
       item.issue !== null &&
       !open.has(item.issue.number) &&
-      ctx.github.issue(project.id, item.issue.number)?.state === "closed";
+      ctx.issues.issue(project.id, item.issue.number)?.state === "closed";
     if (closed) {
       ctx.store.updateItem(item.id, (i) => ({
         ...i,
@@ -140,7 +140,7 @@ export async function classifyPending(ctx: FactoryContext, project: Project): Pr
 }
 
 async function classifyOne(ctx: FactoryContext, project: Project, item: FactoryItem) {
-  const labels = item.issue ? (ctx.github.issue(project.id, item.issue.number)?.labels ?? []) : [];
+  const labels = item.issue ? (ctx.issues.issue(project.id, item.issue.number)?.labels ?? []) : [];
   const classification = await classifyIssue(
     { title: item.title, body: item.summary, labels },
     (system, prompt) => ctx.complete("factory classification", system, prompt),
@@ -170,7 +170,7 @@ export async function announceType(
 ): Promise<void> {
   if (!item.issue) return;
   const { type } = classification;
-  await ctx.github
+  await ctx.issues
     .labelIssue(projectId, item.issue.number, [FACTORY_LABEL, TYPE_LABEL[type]])
     .catch(() => undefined);
   const why: Record<Classification["by"], string> = {
@@ -182,7 +182,7 @@ export async function announceType(
     user: "by a maintainer",
     pm: "by the project manager",
   };
-  await ctx.github
+  await ctx.issues
     .comment(
       projectId,
       item.issue.number,
@@ -203,7 +203,7 @@ async function createIssueFor(
   type: WorkType,
 ) {
   const criteria = item.acceptanceCriteria;
-  return ctx.github
+  return ctx.issues
     .createIssue(project.id, {
       title: item.title,
       body: [
@@ -231,14 +231,14 @@ export async function intakeFailedChecks(
 ): Promise<FactoryLoop> {
   // Regressions after factory merges are handled by the watch step.
   if (ctx.store.items(project.id, ["watching"]).length > 0) return loop;
-  const head = await ctx.mainCi.head(ctx.github, project.id);
+  const head = await ctx.mainCi.head(ctx.codeHost, project.id);
   if (!head) return loop;
   if (head.checks !== "failure" || loop.seenFailedShas.includes(head.sha)) return loop;
   const failing = head.failed.join(", ") || "CI";
   const at = ctx.now().toISOString();
   const title = `Fix failing ${failing} on the default branch`.slice(0, 200);
   const criteria = [`${failing} passes on the default branch`];
-  const issue = await ctx.github
+  const issue = await ctx.issues
     .createIssue(project.id, {
       title,
       body: [

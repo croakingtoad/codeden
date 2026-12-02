@@ -29,7 +29,7 @@ export function decidedPr(ctx: FactoryContext, item: FactoryItem): GitHubPrRef |
   const pr = item.pr;
   if (!pr) return null;
   if (decided(pr)) return pr;
-  const synced = ctx.github.prRef(item.projectId, pr.number);
+  const synced = ctx.codeHost.prRef(item.projectId, pr.number);
   return synced && decided(synced) ? synced : null;
 }
 

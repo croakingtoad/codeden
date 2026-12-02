@@ -129,7 +129,7 @@ export async function readyForYou(
     body: `Every factory check passed (${passed}); ${why}. Review the evidence on the pull request and merge it on GitHub.`,
   });
   if (item.pr) {
-    await ctx.github
+    await ctx.issues
       .comment(
         project.id,
         item.pr.number,
@@ -209,7 +209,7 @@ export async function autoMerge(
   how: { path: MergePath; note?: string },
 ): Promise<FactoryLoop | MergeFailed> {
   const title = `${current.title} (#${pr.ref.number})`;
-  const res = await ctx.github
+  const res = await ctx.codeHost
     .merge(project.id, pr.ref.number, { sha: pr.headSha, title })
     .catch((error: unknown) => ({
       merged: false,
@@ -254,7 +254,7 @@ export async function autoMerge(
       .filter((c) => c.state === "pass")
       .map((c) => c.name)
       .join(", ");
-    await ctx.github
+    await ctx.issues
       .comment(
         project.id,
         current.issue.number,

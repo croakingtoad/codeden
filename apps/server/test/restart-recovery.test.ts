@@ -150,7 +150,9 @@ it("keeps a PM turn the user started through a server-only restart (#137)", asyn
       payload: {
         issue: {
           projectId: GH,
+          tracker: "github",
           number: 46,
+          key: "#46",
           title: "Add a webhook",
           state: "open",
           url: "https://github.com/acme/widgets/issues/46",

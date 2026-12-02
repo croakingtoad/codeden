@@ -298,7 +298,7 @@ export async function fileIssue(
     (h) => req.findingIds?.includes(h.id) || sameFollowUpTitle(h.title, req.title),
   );
   const prs = [...new Set(covered.flatMap((h) => (h.pr ? [`#${h.pr.number}`] : [])))];
-  const issue = await ctx.github.createIssue(projectId, {
+  const issue = await ctx.issues.createIssue(projectId, {
     title: req.title,
     body: [
       req.summary,

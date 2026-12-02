@@ -35,7 +35,7 @@ export function closedIssueOf(
   item: FactoryItem,
 ): GithubIssue | null {
   if (!item.issue || item.source === "revert") return null;
-  const issue = ctx.github.issue(projectId, item.issue.number);
+  const issue = ctx.issues.issue(projectId, item.issue.number);
   return issue?.state === "closed" ? issue : null;
 }
 
@@ -58,7 +58,7 @@ function settle(ctx: FactoryContext, project: Project, item: FactoryItem, issue:
   // A duplicate or a "not planned" was resolved by nothing, whatever links to it.
   const resolvedBy =
     issue.stateReason === "completed" || !issue.stateReason
-      ? ctx.github.mergedPrClosing(project.id, issue.number)
+      ? ctx.codeHost.mergedPrClosing(project.id, issue.number)
       : null;
   const reason = resolvedBy
     ? `The issue was closed on GitHub: resolved by #${resolvedBy.number}`

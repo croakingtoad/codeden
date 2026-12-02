@@ -268,7 +268,7 @@ async function fileIssue(
 ): Promise<FactoryItem> {
   const check = item.spotCheck as SpotCheck;
   const title = cut(`Spot-check: ${item.title}`, 200);
-  const created = await ctx.github.createIssue(project.id, {
+  const created = await ctx.issues.createIssue(project.id, {
     title,
     body: issueBody(item, check),
     labels: [FACTORY_LABEL, FOLLOW_UP_LABEL],
