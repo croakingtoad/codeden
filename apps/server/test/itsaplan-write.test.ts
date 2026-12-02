@@ -472,6 +472,7 @@ describe("itsaplan closing keywords", () => {
     expect(parseClosingRefs("Part of CDEN-3")).toEqual([]);
     expect(parseClosingRefs("Refs CDEN-12")).toEqual([]);
     expect(parseClosingRefs("ref: CDEN-12\npart  of CDEN-3")).toEqual([]);
+    expect(parseClosingRefs("See CDEN-2; refs CDEN-2")).toEqual([]);
   });
 
   it("leaves out other projects' keys when given the project key", () => {
