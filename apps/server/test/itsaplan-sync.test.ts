@@ -56,6 +56,8 @@ class FakeItsaplan {
   project: ItsaplanProject = structuredClone(projectRaw);
   comments = new Map<number, Comment[]>();
   readonly calls: Array<{ path: string; query?: Query }> = [];
+  /** Runs once, just before the next archive read: a change racing the sync. */
+  beforeArchivedRead?: () => void;
 
   issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
     this.issues = this.issues.filter((i) => i.id !== id);
@@ -70,7 +72,11 @@ class FakeItsaplan {
   private answer(path: string, query: Query = {}): unknown {
     if (path === "/projects/CDEN") return structuredClone(this.project);
     if (path === "/sync/rev") return { revs: { [String(query.scopes)]: this.rev } };
-    if (path === "/projects/CDEN/issues/archived") return this.issues.filter((i) => i.archivedAt);
+    if (path === "/projects/CDEN/issues/archived") {
+      this.beforeArchivedRead?.();
+      this.beforeArchivedRead = undefined;
+      return this.issues.filter((i) => i.archivedAt);
+    }
     if (path === "/projects/CDEN/issues") {
       const from = query.updatedFrom as string | undefined;
       return this.issues
@@ -237,6 +243,51 @@ describe("ItsaplanSync.sync", () => {
     const gone = await sync.sync(project, both.cursor);
     expect(gone.issues).toEqual([]);
     expect(JSON.parse(gone.cursor ?? "")).toMatchObject({ archived: [] });
+  });
+
+  it("reports an issue archived between the listing and the archive read (CDEN-99)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const first = await sync.sync(project, null);
+    // Edited since the cursor, so listed open; archived before the sync reads the archive.
+    fake.issue(1, { updatedAt: T2 });
+    fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: T2 });
+    fake.rev = "2";
+    const raced = await sync.sync(project, first.cursor);
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+    fake.rev = "3";
+    const next = await sync.sync(project, raced.cursor);
+    expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+  });
+
+  it("reports an issue restored between the listing and the archive read (CDEN-99)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1, archivedAt: T1 });
+    const first = await sync.sync(project, null);
+    expect(first.issues.map((i) => i.state)).toEqual(["closed"]);
+    // Edited since the cursor, so listed archived; restored before the sync reads the archive.
+    fake.issue(1, { updatedAt: T2, archivedAt: T1 });
+    fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: null });
+    fake.rev = "2";
+    const raced = await sync.sync(project, first.cursor);
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+    fake.rev = "3";
+    const next = await sync.sync(project, raced.cursor);
+    expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+  });
+
+  it("reports archived issues once on the first sync from a cursor older than CDEN-99", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1, archivedAt: T2 });
+    // Written before CDEN-99: no archived list, so the archive is all news once.
+    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2] });
+    fake.rev = "2";
+    const upgraded = await sync.sync(project, old);
+    expect(upgraded.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-2", "closed"]]);
+    expect(JSON.parse(upgraded.cursor ?? "")).toMatchObject({ archived: [2] });
+    fake.rev = "3";
+    expect((await sync.sync(project, upgraded.cursor)).issues).toEqual([]);
   });
 
   it("imports archived issues as closed on the first sync, once", async () => {

@@ -223,7 +223,9 @@ export class ItsaplanSync {
   /**
    * The issues archived or restored since the cursor that the listing didn't return. itsaplan
    * moves the board marker on archive and restore but leaves `updatedAt` alone, so `updatedFrom`
-   * never sees them: the archive is compared with the ids the cursor remembers instead.
+   * never sees them: the archive is compared with the ids the cursor remembers instead. The ids
+   * saved are the archive as reported: an issue archived or restored between the listing and
+   * the archive read keeps its listed state, so the next sync sees the change.
    */
   private async archiveChanges(
     key: string,
@@ -241,7 +243,12 @@ export class ItsaplanSync {
     for (const raw of await Promise.all(restored.map((id) => this.restoredIssue(id)))) {
       if (raw) changed.push(raw);
     }
-    return { changed, ids: [...now].sort((a, b) => a - b) };
+    const ids = new Set(now);
+    for (const raw of [...listed, ...changed]) {
+      if (raw.archivedAt) ids.add(raw.id);
+      else ids.delete(raw.id);
+    }
+    return { changed, ids: [...ids].sort((a, b) => a - b) };
   }
 
   /** An issue that left the archive: restored, or deleted (gone, so nothing to report). */
