@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AutonomyLevel, ProviderId, QuietHours, ReasoningEffort } from "./common";
+import { ItsaplanBaseUrl } from "./itsaplan-integration";
 import { TokenSaverSettings } from "./token-saver";
 import { UpdateMode } from "./updates";
 import { DictationEngine, WhisperModelId } from "./voice-api";
@@ -332,6 +333,13 @@ export const Settings = z.object({
     .object({
       completed: z.boolean().default(false),
       completedAt: z.iso.datetime().nullable().default(null),
+    })
+    .prefault({}),
+  /** Settings → Integrations. Their API keys live in the OS keychain, never here. */
+  integrations: z
+    .object({
+      /** itsaplan (FR-ID1): the API base URL; the key is the keychain's `itsaplan.token`. */
+      itsaplan: z.object({ baseUrl: ItsaplanBaseUrl.nullable().default(null) }).prefault({}),
     })
     .prefault({}),
 });

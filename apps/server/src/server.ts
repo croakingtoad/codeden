@@ -128,6 +128,8 @@ export interface StartServerOptions {
    * background polling (default on unless `CODEDEN_GITHUB_SYNC=0`).
    */
   github?: ServicesOptions["github"] & { sync?: boolean };
+  /** Settings → Integrations → itsaplan's connection tests (tests pass a fake itsaplan). */
+  itsaplan?: ServicesOptions["itsaplan"];
   /** Automations (§10): clock, scheduler timings and file rescans for tests. */
   automations?: ServicesOptions["automations"];
   /** Factory loop (§10.1): tick interval, background ticking, a scripted GitHub for tests. */
@@ -259,6 +261,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
     localStt: opts.localStt,
     orchestration: opts.orchestration,
     github: opts.github,
+    itsaplan: opts.itsaplan,
     automations: opts.automations,
     factory: opts.factory,
     selfUpdate: opts.selfUpdate,

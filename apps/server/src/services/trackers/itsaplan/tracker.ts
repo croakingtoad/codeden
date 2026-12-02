@@ -73,6 +73,11 @@ export class ItsaplanTracker implements IssueTracker {
 
   constructor(private readonly deps: ItsaplanTrackerDeps) {}
 
+  /** The key in the keychain changed (Settings → Integrations): read it again on next use. */
+  invalidateKey(): void {
+    for (const { client } of this.clients.values()) client.invalidate();
+  }
+
   async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
     const result = await this.syncOf(project).sync(project, cursor);
     await this.rememberTeam(project);

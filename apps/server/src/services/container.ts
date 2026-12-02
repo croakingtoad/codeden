@@ -61,6 +61,8 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
+import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
 import type { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
@@ -122,6 +124,8 @@ export interface ServicesOptions {
   >;
   /** The issue trackers projects resolve (plan §4.1); by default GitHub Issues and itsaplan. */
   trackers?: TrackerRegistry;
+  /** Settings → Integrations → itsaplan's connection tests (tests pass a fake itsaplan). */
+  itsaplan?: Pick<ItsaplanConnectionDeps, "fetch" | "timeoutMs">;
   /** Factory loop timings and its GitHub port (§10.1; tests pass a scripted GitHub). */
   factory?: FactoryOptions & { github?: FactoryGithub };
   /** How the hosting process was started and how it restarts into another version (§16). */
@@ -191,6 +195,8 @@ export interface AppServices {
   github: GithubService;
   /** Each project's issue tracker, by its tracker config; null means the project has no issues. */
   trackers: TrackerRegistry;
+  /** Settings → Integrations → itsaplan: connection test, agent list, saving the key (FR-ID1). */
+  itsaplan: ItsaplanConnection;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
   usage: UsageService;
   /** Automations: definitions, scheduler, runs and issue triage (§10). */
@@ -576,6 +582,16 @@ export function createServices(opts: ServicesOptions): AppServices {
     }),
     github,
     trackers,
+    itsaplan: new ItsaplanConnection({
+      secrets: opts.secrets,
+      settings: opts.settings,
+      store: opts.store,
+      onKeyChanged: () => {
+        const tracker = trackers.get("itsaplan");
+        if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
+      },
+      ...opts.itsaplan,
+    }),
     orchestration,
     automations,
     userHome,
