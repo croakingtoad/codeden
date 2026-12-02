@@ -1,5 +1,5 @@
-import type { TrackerIssue, TrackerIssueType, TrackerStatus } from "@codeden/contracts";
-import { ServiceError } from "../../errors";
+import { TrackerIssue, type TrackerIssueType, type TrackerStatus } from "@codeden/contracts";
+import { errorMessage, ServiceError } from "../../errors";
 import type {
   Commenter,
   CreateTrackerIssue,
@@ -35,6 +35,29 @@ export class ItsaplanChecklistOpenError extends ServiceError {
     this.name = "ItsaplanChecklistOpenError";
   }
 }
+
+/**
+ * `createIssue` created the issue, then failed to add its blocked_by links or its checklist.
+ * Retrying the create would file a duplicate: the caller keeps `issue` and finishes or reports
+ * the step that failed (`cause` holds that step's error).
+ */
+export class ItsaplanPartialCreateError extends ServiceError {
+  constructor(
+    readonly issue: TrackerIssue,
+    readonly failedStep: "links" | "checklist",
+    override readonly cause: unknown,
+  ) {
+    super(
+      502,
+      "itsaplan_partial_create",
+      `Created ${issue.key}, but adding its ${failedStep === "links" ? "blocked_by links" : "checklist"} failed: ${errorMessage(cause)}`,
+    );
+    this.name = "ItsaplanPartialCreateError";
+  }
+}
+
+/** itsaplan takes at most this many checklist items per batch request (else 422). */
+export const CHECKLIST_BATCH = 100;
 
 export interface ItsaplanWriterDeps {
   client: Pick<ItsaplanClient, "get" | "post" | "patch">;
@@ -78,6 +101,8 @@ interface FeedPage {
 export class ItsaplanWriter {
   /** Labels already logged as skipped, so each is logged once. */
   private readonly skipLogged = new Set<string>();
+  /** CodeDen types already logged as having no itsaplan type, so each is logged once. */
+  private readonly typeLogged = new Set<TrackerIssueType>();
 
   constructor(private readonly deps: ItsaplanWriterDeps) {}
 
@@ -90,6 +115,9 @@ export class ItsaplanWriter {
       fail(`itsaplan project ${this.deps.projectKey} has no backlog or unstarted column`);
     const labels = await this.labelIds(issue.labels, this.deps.missingLabels);
     const typeId = issue.type ? this.typeIdFor(project, issue.type) : null;
+    // Read before the create, so an unknown key fails with nothing created.
+    const blockers = [];
+    for (const key of issue.blockedBy ?? []) blockers.push(await this.resolve(key));
     const created = await this.deps.client.post<ItsaplanIssue>(
       `/projects/${encodeURIComponent(this.deps.projectKey)}/issues`,
       {
@@ -102,20 +130,21 @@ export class ItsaplanWriter {
         ...(labels.ids.length ? { labelIds: labels.ids } : {}),
       },
     );
-    for (const key of issue.blockedBy ?? []) {
-      await this.addLink(created.id, (await this.resolve(key)).id, "blocked_by");
+    const result = TrackerIssue.parse(
+      toTrackerIssue(created, await this.mapContext(), {
+        creatorUserId: this.deps.identityUserId ?? null,
+      }),
+    );
+    // The issue exists from here on: a failure below must not read as "nothing was created".
+    let step: ItsaplanPartialCreateError["failedStep"] = "links";
+    try {
+      for (const blocker of blockers) await this.addLink(created.id, blocker.id, "blocked_by");
+      step = "checklist";
+      if (issue.checklist?.length) await this.addChecklist(created.id, issue.checklist);
+    } catch (error) {
+      throw new ItsaplanPartialCreateError(result, step, error);
     }
-    if (issue.checklist?.length) {
-      const list = await this.deps.client.post<{ id: number }>(`/issues/${created.id}/checklists`, {
-        title: CHECKLIST_TITLE,
-      });
-      await this.deps.client.post(`/checklists/${list.id}/items/batch`, {
-        items: issue.checklist.map((content) => ({ content })),
-      });
-    }
-    return toTrackerIssue(created, await this.mapContext(), {
-      creatorUserId: this.deps.identityUserId ?? null,
-    });
+    return result;
   }
 
   async comment(ref: TrackerRef, body: string): Promise<{ id: string; url: string }> {
@@ -264,10 +293,29 @@ export class ItsaplanWriter {
     return { ids: found.ids, skipped: [] };
   }
 
+  /** The checklist of acceptance criteria, its items sent in batches itsaplan accepts. */
+  private async addChecklist(issueId: number, items: string[]): Promise<void> {
+    const list = await this.deps.client.post<{ id: number }>(`/issues/${issueId}/checklists`, {
+      title: CHECKLIST_TITLE,
+    });
+    for (let i = 0; i < items.length; i += CHECKLIST_BATCH) {
+      await this.deps.client.post(`/checklists/${list.id}/items/batch`, {
+        items: items.slice(i, i + CHECKLIST_BATCH).map((content) => ({ content })),
+      });
+    }
+  }
+
+  /** The project's issue type for a CodeDen type; null (logged once per type) when it has none. */
   private typeIdFor(project: ItsaplanProjectMap, type: TrackerIssueType): number | null {
     const match = project.raw.issueTypes.find(
       (t) => typeFor(t.name, this.deps.typeOverrides) === type,
     );
+    if (!match && !this.typeLogged.has(type)) {
+      this.typeLogged.add(type);
+      this.deps.log?.(
+        `itsaplan project ${this.deps.projectKey} has no issue type for "${type}"; creating issues without a type`,
+      );
+    }
     return match?.id ?? null;
   }
 

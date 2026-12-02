@@ -58,7 +58,8 @@ function settle(ctx: FactoryContext, project: Project, item: FactoryItem, issue:
   // A duplicate or a "not planned" was resolved by nothing, whatever links to it.
   const resolvedBy =
     issue.stateReason === "completed" || !issue.stateReason
-      ? ctx.codeHost.mergedPrClosing(project.id, issue.number)
+      ? (ctx.codeHost.mergedPrs(project.id).find((pr) => ctx.issues.closes(project.id, issue, pr))
+          ?.ref ?? null)
       : null;
   const reason = resolvedBy
     ? `The issue was closed on GitHub: resolved by #${resolvedBy.number}`

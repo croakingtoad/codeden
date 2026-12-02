@@ -5,6 +5,7 @@ import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
 import type { Commenter, IssueAuthor, IssueTracker } from "../trackers/types";
+import type { MergedPr } from "./github-port";
 
 /**
  * What the factory needs from a project's issue tracker (§9): issues, labels, comments and the
@@ -36,6 +37,11 @@ export interface FactoryIssues {
   openIssues(projectId: string): GithubIssue[];
   /** One issue from the projection (open or closed); null when it was never synced. */
   issue(projectId: string, number: number): GithubIssue | null;
+  /**
+   * Whether a merged PR closes the issue: the code host's own links when the tracker is linked
+   * by it natively (`nativePrLinking`), else the tracker's closing keywords in the PR's text.
+   */
+  closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean;
 }
 
 export interface TrackerFactoryIssuesDeps {
@@ -97,6 +103,14 @@ export class TrackerFactoryIssues implements FactoryIssues {
 
   issue(projectId: string, number: number): GithubIssue | null {
     return this.deps.github.data.issue(projectId, number) ?? null;
+  }
+
+  closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean {
+    const t = this.tracker(projectId);
+    if (!t) return false;
+    if (t.tracker.capabilities.nativePrLinking) return pr.linkedIssues.includes(issue.number);
+    const key = issue.key.toUpperCase();
+    return t.tracker.parseClosingRefs(pr.text).some((k) => k.toUpperCase() === key);
   }
 
   private async setLabels(

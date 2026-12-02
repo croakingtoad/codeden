@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { TrackerIssue } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { MemorySecretStore } from "../src/services/secrets";
 import { ItsaplanClient } from "../src/services/trackers/itsaplan/client";
@@ -8,9 +9,11 @@ import {
   ItsaplanProjectCache,
 } from "../src/services/trackers/itsaplan/map";
 import {
+  CHECKLIST_BATCH,
   CHECKLIST_TITLE,
   closingKeywordFor,
   ItsaplanChecklistOpenError,
+  ItsaplanPartialCreateError,
   ItsaplanWriter,
   parseClosingRefs,
   parseIssueRefs,
@@ -132,6 +135,103 @@ describe("itsaplan createIssue", () => {
     });
     await writer.createIssue({ title: "Bare", body: "", labels: [] });
     expect(sent("POST /projects/CDEN/issues")).toEqual([{ columnId: 46, title: "Bare" }]);
+  });
+
+  it("sends more than 100 checklist items in batches of at most 100", async () => {
+    const { writer, sent } = setup({
+      ...PROJECT,
+      "POST /projects/CDEN/issues": { status: 201, body: { ...detail, id: 500 } },
+      "POST /issues/500/checklists": { status: 201, body: { id: 9 } },
+      "POST /checklists/9/items/batch": (body) =>
+        (body as { items: unknown[] }).items.length > CHECKLIST_BATCH
+          ? { status: 422, body: { error: "too many" } }
+          : { status: 201, body: [] },
+    });
+    const checklist = Array.from({ length: 250 }, (_, i) => `item ${i}`);
+    await writer.createIssue({ title: "Big", body: "", labels: [], checklist });
+    const batches = sent("POST /checklists/9/items/batch") as Array<{
+      items: Array<{ content: string }>;
+    }>;
+    expect(batches.map((b) => b.items.length)).toEqual([100, 100, 50]);
+    expect(batches.flatMap((b) => b.items.map((i) => i.content))).toEqual(checklist);
+  });
+
+  it("reports a failed checklist after the create as a partial create naming the issue", async () => {
+    const { writer, sent } = setup({
+      ...PROJECT,
+      "POST /projects/CDEN/issues": { status: 201, body: { ...detail, id: 500 } },
+      "POST /issues/500/checklists": { status: 500, body: { error: "boom" } },
+    });
+    const error = await writer
+      .createIssue({ title: "Half", body: "", labels: [], checklist: ["one"] })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ItsaplanPartialCreateError);
+    expect(error).toMatchObject({
+      code: "itsaplan_partial_create",
+      failedStep: "checklist",
+      issue: { key: "CDEN-24", externalId: "500" },
+    });
+    expect(sent("POST /projects/CDEN/issues")).toHaveLength(1);
+  });
+
+  it("reports a failed link the same way, and reads blockers before creating anything", async () => {
+    const linkFails = setup({
+      ...PROJECT,
+      "GET /projects/CDEN/issues/7": issueN(7),
+      "POST /projects/CDEN/issues": { status: 201, body: { ...detail, id: 500 } },
+      "POST /issues/500/links": { status: 500, body: { error: "boom" } },
+    });
+    await expect(
+      linkFails.writer.createIssue({ title: "T", body: "", labels: [], blockedBy: ["CDEN-7"] }),
+    ).rejects.toMatchObject({ failedStep: "links", issue: { key: "CDEN-24" } });
+
+    const unknownBlocker = setup({
+      ...PROJECT,
+      "GET /projects/CDEN/issues/8": { status: 404, body: { error: "Issue not found" } },
+      "POST /projects/CDEN/issues": { status: 201, body: detail },
+    });
+    const error = await unknownBlocker.writer
+      .createIssue({ title: "T", body: "", labels: [], blockedBy: ["CDEN-8"] })
+      .catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(ItsaplanPartialCreateError);
+    expect(unknownBlocker.sent("POST /projects/CDEN/issues")).toEqual([]);
+  });
+
+  it("logs once per CodeDen type the project has no issue type for, and drops the type", async () => {
+    const noBugType = {
+      ...projectRaw,
+      issueTypes: projectRaw.issueTypes.filter((t) => t.name.toLowerCase() !== "bug"),
+    };
+    const { writer, sent, logs } = setup({
+      "GET /projects/CDEN": ok(noBugType),
+      "POST /projects/CDEN/issues": { status: 201, body: detail },
+    });
+    await writer.createIssue({ title: "A", body: "", labels: [], type: "bug" });
+    await writer.createIssue({ title: "B", body: "", labels: [], type: "bug" });
+    expect(sent("POST /projects/CDEN/issues")).toEqual([
+      { columnId: 46, title: "A" },
+      { columnId: 46, title: "B" },
+    ]);
+    expect(logs.filter((l) => l.includes('no issue type for "bug"'))).toHaveLength(1);
+  });
+
+  it("returns an issue that passes the TrackerIssue schema", async () => {
+    const { writer } = setup({
+      ...PROJECT,
+      "POST /projects/CDEN/issues": { status: 201, body: detail },
+    });
+    const issue = await writer.createIssue({ title: "Bare", body: "", labels: [] });
+    expect(TrackerIssue.parse(issue)).toEqual(issue);
+  });
+
+  it("refuses an itsaplan answer that doesn't map to a valid TrackerIssue", async () => {
+    const { writer } = setup({
+      ...PROJECT,
+      "POST /projects/CDEN/issues": { status: 201, body: { ...detail, sequenceNumber: -1 } },
+    });
+    await expect(writer.createIssue({ title: "Bad", body: "", labels: [] })).rejects.toMatchObject({
+      name: "ZodError",
+    });
   });
 });
 
