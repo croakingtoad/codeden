@@ -7,7 +7,10 @@ below comes from this run.
 ## 1. Commit under test
 
 `5c068dd63dac6f50192f7e112d8ff1e6e52ea2ce` (`origin/epic/cden-2-pr-a`: PR A with CDEN-86,
-CDEN-83 and CDEN-91 on top).
+CDEN-83 and CDEN-91 on top). The evidence below was gathered on it.
+
+The live GitHub test (§3) was run again on `40d1eb96`. Its only change over `5c068dd6` is the
+CDEN-92 fix, in the test file only.
 
 ## How it was run
 
@@ -65,6 +68,8 @@ PR A. It is the only test that is not green.
   `pr.checks.state` was still `none` (`expected 'none' to be 'pending'`,
   `github.live.test.ts:289`). Everything before it passed (PR opened, evidence posted).
 - Run 2, same sandbox repository (`CODEDEN_LIVE_GITHUB_REPO`): **pass**.
+- Run 3, on `40d1eb96` (CDEN-92 fix), 2026-12-02 13:54Z, same sandbox repository: **pass**
+  (1 file, 1 test passed, 0 failed, 26 s).
 
 The failure is a read right after a write to GitHub, not a seam change (checks are code-host
 code). Filed as CDEN-92 (blocks CDEN-22). Both runs could not delete their sandbox repository:
@@ -166,6 +171,10 @@ about 55.4 polls per hour, the same as the baseline. A 65 s cycle fits 55 or 56 
 2.6 s after its start (00:18:02.6Z) and the last at 01:17:39.8Z. On a strict reading the AC (≤ 55)
 fails. Filed as CDEN-93 (blocks CDEN-22), for a decision. Nothing was changed.
 
+**Decision (CDEN-93).** Marty chose to read the AC as a rate. It passes when every idle request
+is a `304` poll and the mean gap between polls is at least the baseline's (65.03–65.06 s). This
+run meets it: 56 of 56 requests are `304` polls, with a mean gap of 65.04 s. So it passes.
+
 ## 7. Test diff audit
 
 `git diff caebbedd..5c068dd6 -- '*.test.ts' '*.test.mjs'`: 17 pre-existing test files changed
@@ -199,9 +208,9 @@ Mechanical or additive only (listed for completeness):
 | AC | Verdict |
 |---|---|
 | `pnpm test`, `test:slow`, `typecheck`, `lint`, `build`, `desktop:build` green | pass with one known exception: `test:slow` fails only on CDEN-89, which fails the same way at the baseline |
-| Live GitHub test passes | pass on the rerun: run 1 failed at step 5 (commit status read right after the write), run 2 passed; CDEN-92 filed |
+| Live GitHub test passes | pass on `40d1eb96` (CDEN-92 fixed): run 1 on `5c068dd6` failed at step 5 (commit status read right after the write), run 2 passed, run 3 on `40d1eb96` passed |
 | Manual parity checklist matches the baseline | pass: 14 of 14 match or improve (item 12 now includes review; D1 and D2 are fixed) |
-| Idle request count ≤ baseline | **fail (by one)**: 56 requests (56 × 304, 0 other) against the baseline's 55. The poll rate is unchanged (mean gap 65.04 s, baseline 65.0 s); CDEN-93 filed |
+| Idle request count ≤ baseline | pass under the rate reading (CDEN-93 decision): 56 requests (56 × 304, 0 other) against the baseline's 55. The poll rate is unchanged (mean gap 65.04 s, baseline 65.0 s) |
 | Test diff audit: no existing test edited beyond mechanical renames, exceptions listed | pass: three exceptions listed in §7, each from a seam rename with the same or stronger assertions |
 | Grep check (A09) and TestTracker e2e (A11) green | pass |
 
