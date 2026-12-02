@@ -33,6 +33,11 @@ export interface ItsaplanClientDeps {
   fetch?: typeof fetch;
   /** Give up on a request after this long (`itsaplan_unreachable`); default: no limit. */
   timeoutMs?: number;
+  /**
+   * Throws when the key must not go to `baseUrl` now. Runs before the key is read and again
+   * right before each request, so a key read for one URL is never sent once that changed.
+   */
+  guard?: () => void;
 }
 
 type Query = Record<string, string | number | boolean | undefined>;
@@ -116,6 +121,7 @@ export class ItsaplanClient {
   }
 
   private async loadKey(): Promise<string | null> {
+    this.deps.guard?.();
     this.key ??= (await this.deps.secrets.get("itsaplan.token"))?.trim() || null;
     return this.key;
   }
@@ -137,6 +143,7 @@ export class ItsaplanClient {
       "x-api-key": key,
     };
     if (opts.body !== undefined) headers["content-type"] = "application/json";
+    this.deps.guard?.();
     try {
       return await (this.deps.fetch ?? fetch)(url, {
         method,

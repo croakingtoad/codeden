@@ -18,6 +18,7 @@ import { ProjectService } from "../../src/services/projects/project-service";
 import type { RunnerPort } from "../../src/services/runner-port";
 import { MemorySecretStore } from "../../src/services/secrets";
 import { SessionRepo } from "../../src/services/sessions/repo";
+import { FAKE_ITSAPLAN_URL } from "../fakes/itsaplan";
 import { sampleSession } from "../helpers";
 import { FakeGithub } from "./fake-github";
 import { removeTree } from "./remove-tree";
@@ -25,6 +26,8 @@ import { removeTree } from "./remove-tree";
 /** A `GithubService` over a real SQLite database and a fake GitHub (no network, no runner). */
 export interface GithubEnv {
   dir: string;
+  /** Settings → Integrations' itsaplan URL the default `ItsaplanTracker` sends the key to. */
+  itsaplanBaseUrl: string | null;
   gh: FakeGithub;
   db: Database;
   store: EventStore;
@@ -71,6 +74,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
     ghTokens: ["tok-1"],
     runnerCalls: [],
     dirtyFiles: [],
+    itsaplanBaseUrl: FAKE_ITSAPLAN_URL,
     pushRejection: null,
   } as unknown as GithubEnv;
   let ghCalls = 0;
@@ -187,6 +191,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
     home: dir,
     fetch: gh.fetch,
     baseUrl: "https://api.github.test",
+    itsaplanBaseUrl: () => env.itsaplanBaseUrl,
   });
   let n = 0;
   Object.assign(env, {

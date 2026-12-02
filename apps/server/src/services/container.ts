@@ -353,6 +353,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     home: opts.paths.home,
     git: gitBroker,
     trackers: opts.trackers,
+    itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
     ...opts.github,
     log: opts.log,
   });
@@ -586,6 +587,10 @@ export function createServices(opts: ServicesOptions): AppServices {
       secrets: opts.secrets,
       settings: opts.settings,
       store: opts.store,
+      onKeyChanging: () => {
+        const tracker = trackers.get("itsaplan");
+        if (tracker instanceof ItsaplanTracker) tracker.keyChanging();
+      },
       onKeyChanged: () => {
         const tracker = trackers.get("itsaplan");
         if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();

@@ -75,6 +75,8 @@ export interface GithubServiceDeps extends RunnerDeps {
   activeIntervalMs?: number;
   /** The issue trackers (default: GitHub Issues and itsaplan). */
   trackers?: TrackerRegistry;
+  /** Settings → Integrations' itsaplan URL, the only one the itsaplan key goes to (none: no requests). */
+  itsaplanBaseUrl?: () => string | null;
   log?: (message: string) => void;
 }
 
@@ -114,7 +116,11 @@ export class GithubService {
           events: deps.store,
           viewerLogin: () => this.viewerLogin(),
         }),
-        new ItsaplanTracker({ secrets: deps.secrets, log: deps.log }),
+        new ItsaplanTracker({
+          secrets: deps.secrets,
+          savedBaseUrl: deps.itsaplanBaseUrl ?? (() => null),
+          log: deps.log,
+        }),
       ]);
     const projects = () => deps.projects.list();
     this.trackerSync = new TrackerSync({

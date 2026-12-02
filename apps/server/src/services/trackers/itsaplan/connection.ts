@@ -23,6 +23,8 @@ export interface ItsaplanConnectionDeps {
   secrets: SecretStore;
   settings: Pick<SettingsStore, "get" | "update">;
   store: Pick<EventStore, "append">;
+  /** The saved key and URL are about to change: project trackers hold their requests. */
+  onKeyChanging?: () => void;
   /** The saved key changed: clients that cached the old one read it again. */
   onKeyChanged?: () => void;
   /** Tests pass a fake itsaplan. */
@@ -128,15 +130,21 @@ export class ItsaplanConnection {
         `This key belongs to ${account.username ? `@${account.username}` : account.name}, not to the agent you picked`,
       );
     }
-    await this.deps.secrets.set("itsaplan.token", req.key);
-    this.deps.onKeyChanged?.();
-    if (this.deps.settings.get().integrations.itsaplan.baseUrl !== req.baseUrl) {
-      const settings = this.deps.settings.update({
-        integrations: { itsaplan: { baseUrl: req.baseUrl } },
-      });
-      this.deps.store.append([
-        { type: "settings.updated", sessionId: null, payload: { settings } },
-      ]);
+    // Project trackers hold their requests until the key and the URL are both the new ones, so
+    // neither key ever reaches the other URL (CDEN-108).
+    this.deps.onKeyChanging?.();
+    try {
+      await this.deps.secrets.set("itsaplan.token", req.key);
+      if (this.deps.settings.get().integrations.itsaplan.baseUrl !== req.baseUrl) {
+        const settings = this.deps.settings.update({
+          integrations: { itsaplan: { baseUrl: req.baseUrl } },
+        });
+        this.deps.store.append([
+          { type: "settings.updated", sessionId: null, payload: { settings } },
+        ]);
+      }
+    } finally {
+      this.deps.onKeyChanged?.();
     }
     return { ...(await this.status()), account };
   }
