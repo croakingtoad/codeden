@@ -48,7 +48,13 @@ const RATE_LIMIT_WAIT_MS = 60_000;
 export class ItsaplanClient {
   private key: string | null = null;
 
-  constructor(private readonly deps: ItsaplanClientDeps) {}
+  constructor(private readonly deps: ItsaplanClientDeps) {
+    try {
+      new URL(deps.baseUrl);
+    } catch {
+      throw new ServiceError(400, "itsaplan_error", "itsaplan base URL is not valid");
+    }
+  }
 
   get<T>(path: string, query?: Query): Promise<T> {
     return this.request<T>("GET", path, { query });
@@ -93,7 +99,16 @@ export class ItsaplanClient {
     }
     if (!res.ok) throw await toItsaplanError(res);
     const text = await res.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    if (!text) return undefined as T;
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new ServiceError(
+        502,
+        "itsaplan_error",
+        "itsaplan returned a response that is not JSON",
+      );
+    }
   }
 
   private async loadKey(): Promise<string | null> {
@@ -107,7 +122,12 @@ export class ItsaplanClient {
     opts: { query?: Query; body?: unknown },
     key: string,
   ): Promise<Response> {
-    const url = new URL(this.deps.baseUrl.replace(/\/+$/, "") + path);
+    let url: URL;
+    try {
+      url = new URL(this.deps.baseUrl.replace(/\/+$/, "") + path);
+    } catch {
+      throw new ServiceError(400, "itsaplan_error", "itsaplan base URL is not valid");
+    }
     for (const [name, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined) url.searchParams.set(name, String(value));
     }

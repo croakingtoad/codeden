@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceError } from "../src/services/errors";
 import { MemorySecretStore } from "../src/services/secrets";
 import {
   ItsaplanClient,
@@ -147,5 +148,42 @@ describe("ItsaplanClient", () => {
     });
     await expect(client.get("/issues/1")).rejects.toMatchObject({ code: "itsaplan_not_found" });
     await expect(client.get("/issues/2")).rejects.toMatchObject({ status: 502 });
+  });
+
+  it("turns a 2xx body that is not JSON into an itsaplan ServiceError", async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.set("itsaplan.token", "key-1");
+    const client = new ItsaplanClient({
+      secrets,
+      baseUrl: "http://itsaplan.test/api",
+      fetch: (async () =>
+        new Response("<html>Bad gateway</html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        })) as typeof fetch,
+    });
+
+    const error = await client.get("/me").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ServiceError);
+    expect(error).toMatchObject({
+      status: 502,
+      code: "itsaplan_error",
+      message: "itsaplan returned a response that is not JSON",
+    });
+  });
+
+  it("rejects a malformed base URL with an itsaplan ServiceError", () => {
+    let error: unknown;
+    try {
+      new ItsaplanClient({ secrets: new MemorySecretStore(), baseUrl: "not a url" });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ServiceError);
+    expect(error).toMatchObject({
+      status: 400,
+      code: "itsaplan_error",
+      message: "itsaplan base URL is not valid",
+    });
   });
 });
