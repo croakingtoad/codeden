@@ -23,6 +23,8 @@ export interface ItsaplanIssue {
   createdAt: string;
   updatedAt: string;
   statusSince: string;
+  /** Set while the issue is archived: off the board, so CodeDen treats it as closed. */
+  archivedAt?: string | null;
 }
 
 /** The parts of `GET /projects/:key` the mapping reads. */
@@ -150,7 +152,9 @@ export function toTrackerIssue(
 ): TrackerIssue {
   const { project } = ctx;
   const column = project.columns.get(raw.columnId);
-  const closed = isClosedStateType(column?.stateType);
+  const doneColumn = isClosedStateType(column?.stateType);
+  const archivedAt = raw.archivedAt ?? null;
+  const closed = doneColumn || archivedAt !== null;
   const typeName = raw.typeId === null ? null : (project.typeNames.get(raw.typeId) ?? null);
   return {
     projectId: ctx.projectId,
@@ -167,8 +171,8 @@ export function toTrackerIssue(
     comments: extras.comments ?? 0,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
-    closedAt: closed ? raw.statusSince : null,
-    stateReason: stateReasonFor(column?.stateType),
+    closedAt: doneColumn ? raw.statusSince : archivedAt,
+    stateReason: stateReasonFor(column?.stateType) ?? (archivedAt ? "not_planned" : null),
     sessionIds: [],
     type: typeFor(typeName, ctx.typeOverrides),
     typeName,

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
+import { ServiceError } from "../src/services/errors";
 import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
 import { ItsaplanSync, PAGE_SIZE } from "../src/services/trackers/itsaplan/sync";
 
@@ -65,15 +66,23 @@ class FakeItsaplan {
   private answer(path: string, query: Query = {}): unknown {
     if (path === "/projects/CDEN") return structuredClone(this.project);
     if (path === "/sync/rev") return { revs: { [String(query.scopes)]: this.rev } };
+    if (path === "/projects/CDEN/issues/archived") return this.issues.filter((i) => i.archivedAt);
     if (path === "/projects/CDEN/issues") {
       const from = query.updatedFrom as string | undefined;
       return this.issues
+        .filter((i) => query.includeArchived === true || !i.archivedAt)
         .filter((i) => !from || i.updatedAt >= from)
         .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id - b.id)
         .slice(0, Number(query.limit ?? 50));
     }
     const byNumber = /^\/projects\/CDEN\/issues\/(\d+)$/.exec(path);
     if (byNumber) return this.issues.find((i) => i.sequenceNumber === Number(byNumber[1]));
+    const byId = /^\/issues\/(\d+)$/.exec(path);
+    if (byId) {
+      const found = this.issues.find((i) => i.id === Number(byId[1]));
+      if (!found) throw new ServiceError(404, "itsaplan_not_found", "not found");
+      return found;
+    }
     const counts = /^\/issues\/(\d+)\/feed\/counts$/.exec(path);
     if (counts) return { comments: this.comments.get(Number(counts[1]))?.length ?? 0 };
     const feed = /^\/issues\/(\d+)\/feed$/.exec(path);
@@ -125,9 +134,20 @@ describe("ItsaplanSync.sync", () => {
       { key: "CDEN-1", comments: 1, author: "qwenny", labels: ["found-by-agent"] },
     ]);
     expect(fake.listCalls()).toEqual([
-      { sort: "updated", dir: "asc", limit: PAGE_SIZE, updatedFrom: undefined },
+      {
+        sort: "updated",
+        dir: "asc",
+        limit: PAGE_SIZE,
+        updatedFrom: undefined,
+        includeArchived: true,
+      },
     ]);
-    expect(JSON.parse(result.cursor ?? "")).toEqual({ rev: "1", updatedAt: T1, ids: [1] });
+    expect(JSON.parse(result.cursor ?? "")).toEqual({
+      rev: "1",
+      updatedAt: T1,
+      ids: [1],
+      archived: [],
+    });
   });
 
   it("costs one sync/rev call while the board marker is unchanged", async () => {
@@ -152,13 +172,13 @@ describe("ItsaplanSync.sync", () => {
     const next = await sync.sync(project, first.cursor);
     expect(fake.listCalls().at(-1)).toMatchObject({ updatedFrom: T1 });
     expect(next.issues.map((i) => i.key)).toEqual(["CDEN-2", "CDEN-3"]);
-    expect(JSON.parse(next.cursor ?? "")).toEqual({ rev: "2", updatedAt: T2, ids: [3] });
+    expect(JSON.parse(next.cursor ?? "")).toMatchObject({ rev: "2", updatedAt: T2, ids: [3] });
 
     // The marker moves again with nothing new listed: no issues, the cursor keeps its place.
     fake.rev = "3";
     const quiet = await sync.sync(project, next.cursor);
     expect(quiet.issues).toEqual([]);
-    expect(JSON.parse(quiet.cursor ?? "")).toEqual({ rev: "3", updatedAt: T2, ids: [3] });
+    expect(JSON.parse(quiet.cursor ?? "")).toMatchObject({ rev: "3", updatedAt: T2, ids: [3] });
   });
 
   it("pages to exhaustion by moving updatedFrom to the last update seen", async () => {
@@ -175,6 +195,53 @@ describe("ItsaplanSync.sync", () => {
     const { fake, sync } = setup();
     for (let i = 1; i <= PAGE_SIZE + 1; i++) fake.issue(i, { updatedAt: T1 });
     await expect(sync.sync(project, null)).rejects.toThrow(/share the update time/);
+  });
+
+  it("closes an issue archived without an update and reopens it when restored (CDEN-99)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    const first = await sync.sync(project, null);
+    expect(first.issues.map((i) => i.state)).toEqual(["open", "open"]);
+
+    // itsaplan archives without touching updatedAt; only the board marker moves.
+    fake.issue(1, { updatedAt: T1, archivedAt: T2 });
+    fake.rev = "2";
+    const archived = await sync.sync(project, first.cursor);
+    expect(archived.issues).toMatchObject([
+      { key: "CDEN-1", state: "closed", closedAt: T2, stateReason: "not_planned" },
+    ]);
+    expect(JSON.parse(archived.cursor ?? "")).toMatchObject({ archived: [1] });
+
+    // Nothing changed in the archive: nothing to report.
+    fake.rev = "3";
+    const quiet = await sync.sync(project, archived.cursor);
+    expect(quiet.issues).toEqual([]);
+
+    // Restored (again without an update): reported open. Issue 2, archived and then deleted,
+    // is gone and reported as nothing.
+    fake.issue(1, { updatedAt: T1, archivedAt: null });
+    fake.issue(2, { updatedAt: T1, archivedAt: T2 });
+    fake.rev = "4";
+    const both = await sync.sync(project, quiet.cursor);
+    expect(both.issues.map((i) => [i.key, i.state])).toEqual([
+      ["CDEN-2", "closed"],
+      ["CDEN-1", "open"],
+    ]);
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.rev = "5";
+    const gone = await sync.sync(project, both.cursor);
+    expect(gone.issues).toEqual([]);
+    expect(JSON.parse(gone.cursor ?? "")).toMatchObject({ archived: [] });
+  });
+
+  it("imports archived issues as closed on the first sync, once", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1, archivedAt: T2 });
+    const first = await sync.sync(project, null);
+    expect(first.issues).toMatchObject([{ key: "CDEN-1", state: "closed" }]);
+    fake.rev = "2";
+    expect((await sync.sync(project, first.cursor)).issues).toEqual([]);
   });
 
   it("reads the project again when an issue points at a label it doesn't know", async () => {

@@ -34,6 +34,8 @@ interface ItsaplanCursor {
   rev: string;
   updatedAt: string | null;
   ids: number[];
+  /** The ids archived when the listing was made; absent in cursors written before CDEN-99. */
+  archived?: number[];
 }
 
 /** One entry of `GET /issues/:id/feed`. */
@@ -89,7 +91,10 @@ export class ItsaplanSync {
     const prev = cursor ? (JSON.parse(cursor) as ItsaplanCursor) : null;
     if (prev && prev.rev === rev) return { issues: [], cursor, changed: false };
 
-    const { listed, updatedAt, ids } = await this.listSince(key, prev);
+    const since = await this.listSince(key, prev);
+    const { updatedAt, ids } = since;
+    const archive = await this.archiveChanges(key, prev?.archived, since.listed);
+    const listed = [...since.listed, ...archive.changed];
     for (const raw of listed) this.ids.set(`${key}#${raw.sequenceNumber}`, raw.id);
     const extras = await Promise.all(listed.map((raw) => this.extrasOf(raw)));
     if (listed.some((raw, i) => !knows(map, raw, extras[i]?.creatorUserId))) {
@@ -104,7 +109,7 @@ export class ItsaplanSync {
       typeOverrides: this.deps.typeOverridesOf?.(project),
     };
     const issues = listed.map((raw, i) => TrackerIssue.parse(toTrackerIssue(raw, ctx, extras[i])));
-    const next: ItsaplanCursor = { rev, updatedAt, ids };
+    const next: ItsaplanCursor = { rev, updatedAt, ids, archived: archive.ids };
     return { issues, cursor: JSON.stringify(next), changed: true };
   }
 
@@ -155,7 +160,13 @@ export class ItsaplanSync {
       const from = at;
       const page = await this.deps.client.get<ItsaplanIssue[]>(
         `/projects/${encodeURIComponent(key)}/issues`,
-        { sort: "updated", dir: "asc", limit: PAGE_SIZE, updatedFrom: from ?? undefined },
+        {
+          sort: "updated",
+          dir: "asc",
+          limit: PAGE_SIZE,
+          updatedFrom: from ?? undefined,
+          includeArchived: true,
+        },
       );
       for (const raw of page) {
         if (at !== null && raw.updatedAt < at) continue;
@@ -179,6 +190,40 @@ export class ItsaplanSync {
       }
     }
     return { listed: [...byId.values()], updatedAt: at, ids: [...seenAt] };
+  }
+
+  /**
+   * The issues archived or restored since the cursor that the listing didn't return. itsaplan
+   * moves the board marker on archive and restore but leaves `updatedAt` alone, so `updatedFrom`
+   * never sees them: the archive is compared with the ids the cursor remembers instead.
+   */
+  private async archiveChanges(
+    key: string,
+    known: number[] | undefined,
+    listed: ItsaplanIssue[],
+  ): Promise<{ changed: ItsaplanIssue[]; ids: number[] }> {
+    const archived = await this.deps.client.get<ItsaplanIssue[]>(
+      `/projects/${encodeURIComponent(key)}/issues/archived`,
+    );
+    const was = new Set(known ?? []);
+    const now = new Set(archived.map((raw) => raw.id));
+    const seen = new Set(listed.map((raw) => raw.id));
+    const changed = archived.filter((raw) => !was.has(raw.id) && !seen.has(raw.id));
+    const restored = [...was].filter((id) => !now.has(id) && !seen.has(id));
+    for (const raw of await Promise.all(restored.map((id) => this.restoredIssue(id)))) {
+      if (raw) changed.push(raw);
+    }
+    return { changed, ids: [...now].sort((a, b) => a - b) };
+  }
+
+  /** An issue that left the archive: restored, or deleted (gone, so nothing to report). */
+  private async restoredIssue(id: number): Promise<ItsaplanIssue | null> {
+    try {
+      return await this.deps.client.get<ItsaplanIssue>(`/issues/${id}`);
+    } catch (err) {
+      if (err instanceof ServiceError && err.status === 404) return null;
+      throw err;
+    }
   }
 
   /** What the list rows lack: the real comment count and the creator (FR-I2). */
