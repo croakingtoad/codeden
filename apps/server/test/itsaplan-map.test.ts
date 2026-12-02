@@ -89,6 +89,7 @@ describe("itsaplan → TrackerIssue", () => {
     [38, {}, null, "Research"],
     [38, { Research: "docs" }, "docs", "Research"],
     [35, { Bug: "task" }, "task", "Bug"],
+    [38, { research: "docs" }, "docs", "Research"],
     [null, {}, null, null],
     [999, {}, null, null],
   ] as const)("type %s with overrides %j → %s", (typeId, overrides, type, typeName) => {

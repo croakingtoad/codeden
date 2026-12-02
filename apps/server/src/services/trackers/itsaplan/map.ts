@@ -134,7 +134,9 @@ export function typeFor(
   overrides: Record<string, TrackerIssueType> = {},
 ): TrackerIssueType | null {
   if (typeName === null) return null;
-  return overrides[typeName] ?? TYPE_BY_NAME[typeName.toLowerCase()] ?? null;
+  const name = typeName.toLowerCase();
+  const override = Object.entries(overrides).find(([from]) => from.toLowerCase() === name);
+  return override?.[1] ?? TYPE_BY_NAME[name] ?? null;
 }
 
 export function issueUrl(webBaseUrl: string, teamRef: string, identifier: string): string {

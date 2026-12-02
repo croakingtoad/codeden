@@ -1,0 +1,220 @@
+import { readFileSync } from "node:fs";
+import { Project } from "@codeden/contracts";
+import { describe, expect, it } from "vitest";
+import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
+import { ItsaplanSync, PAGE_SIZE } from "../src/services/trackers/itsaplan/sync";
+
+const fixture = (name: string) =>
+  JSON.parse(readFileSync(new URL(`./fixtures/itsaplan/${name}`, import.meta.url), "utf8"));
+
+// The live project (id 8, team `team`, label `found-by-agent` id 13, user qwenny) and a list row.
+const projectRaw: ItsaplanProject = fixture("project.json").response.body;
+const row: ItsaplanIssue = fixture("issues-list.json").response.body[0];
+const QWENNY = "19055cdf-2eef-48b5-ba75-be215b08cf73";
+const T1 = "2026-12-01T10:00:00.000Z";
+const T2 = "2026-12-01T11:00:00.000Z";
+
+const project = Project.parse({
+  id: "p1",
+  kind: "local",
+  name: "codeden",
+  slug: "codeden",
+  path: "/tmp/codeden",
+  defaultBranch: "main",
+  defaultProvider: null,
+  autonomy: null,
+  timezone: null,
+  createdAt: T1,
+  updatedAt: T1,
+  archivedAt: null,
+  tracker: {
+    kind: "itsaplan",
+    baseUrl: "https://plan.example.com",
+    projectKey: "CDEN",
+    identity: { itsaplanUserId: QWENNY, username: "qwenny", actsAs: "pm" },
+    missingLabels: "skip",
+  },
+});
+
+type Query = Record<string, string | number | boolean | undefined>;
+interface Comment {
+  id: number;
+  replyToId: number | null;
+  createdAt: string;
+  actorUserId: string | null;
+}
+
+/** An in-memory itsaplan answering the read routes the sync uses, as the fixtures show them. */
+class FakeItsaplan {
+  rev = "1";
+  issues: ItsaplanIssue[] = [];
+  project: ItsaplanProject = structuredClone(projectRaw);
+  comments = new Map<number, Comment[]>();
+  readonly calls: Array<{ path: string; query?: Query }> = [];
+
+  issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
+    this.issues = this.issues.filter((i) => i.id !== id);
+    this.issues.push({ ...row, id, sequenceNumber: id, identifier: `CDEN-${id}`, ...patch });
+  }
+
+  readonly get = async <T>(path: string, query?: Query): Promise<T> => {
+    this.calls.push({ path, query });
+    return this.answer(path, query) as T;
+  };
+
+  private answer(path: string, query: Query = {}): unknown {
+    if (path === "/projects/CDEN") return structuredClone(this.project);
+    if (path === "/sync/rev") return { revs: { [String(query.scopes)]: this.rev } };
+    if (path === "/projects/CDEN/issues") {
+      const from = query.updatedFrom as string | undefined;
+      return this.issues
+        .filter((i) => !from || i.updatedAt >= from)
+        .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id - b.id)
+        .slice(0, Number(query.limit ?? 50));
+    }
+    const byNumber = /^\/projects\/CDEN\/issues\/(\d+)$/.exec(path);
+    if (byNumber) return this.issues.find((i) => i.sequenceNumber === Number(byNumber[1]));
+    const counts = /^\/issues\/(\d+)\/feed\/counts$/.exec(path);
+    if (counts) return { comments: this.comments.get(Number(counts[1]))?.length ?? 0 };
+    const feed = /^\/issues\/(\d+)\/feed$/.exec(path);
+    if (feed && query.filter === "history") {
+      return {
+        items: [{ id: 1, kind: "activity", action: "created", actorUserId: QWENNY }],
+        nextCursor: null,
+      };
+    }
+    if (feed && query.filter === "comments") {
+      // One page per call: two top-level comments with their replies after them.
+      const all = this.comments.get(Number(feed[1])) ?? [];
+      const top = all.filter((c) => c.replyToId === null);
+      const start = query.cursor ? JSON.parse(String(query.cursor)).index : 0;
+      const pageTop = top.slice(start, start + 2);
+      const replies = all.filter((c) => pageTop.some((t) => t.id === c.replyToId));
+      const items = [...pageTop, ...replies].map((c) => ({
+        ...c,
+        kind: "comment",
+        action: null,
+        actorName: "Someone",
+        body: `comment ${c.id}`,
+      }));
+      const more = start + 2 < top.length;
+      return { items, nextCursor: more ? { index: start + 2 } : null };
+    }
+    throw new Error(`unexpected GET ${path}`);
+  }
+
+  listCalls() {
+    return this.calls.filter((c) => c.path === "/projects/CDEN/issues").map((c) => c.query);
+  }
+}
+
+function setup() {
+  const fake = new FakeItsaplan();
+  const sync = new ItsaplanSync({ client: fake, webBaseUrl: "https://plan.example.com" });
+  return { fake, sync };
+}
+
+describe("ItsaplanSync.sync", () => {
+  it("imports every issue first with its real comment count and creator, validated", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1, labelIds: [13] });
+    fake.comments.set(1, [{ id: 7, replyToId: null, createdAt: T1, actorUserId: null }]);
+    const result = await sync.sync(project, null);
+    expect(result.changed).toBe(true);
+    expect(result.issues).toMatchObject([
+      { key: "CDEN-1", comments: 1, author: "qwenny", labels: ["found-by-agent"] },
+    ]);
+    expect(fake.listCalls()).toEqual([
+      { sort: "updated", dir: "asc", limit: PAGE_SIZE, updatedFrom: undefined },
+    ]);
+    expect(JSON.parse(result.cursor ?? "")).toEqual({ rev: "1", updatedAt: T1, ids: [1] });
+  });
+
+  it("costs one sync/rev call while the board marker is unchanged", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const first = await sync.sync(project, null);
+    fake.calls.length = 0;
+    const again = await sync.sync(project, first.cursor);
+    expect(again).toEqual({ issues: [], cursor: first.cursor, changed: false });
+    expect(fake.calls.map((c) => c.path)).toEqual(["/sync/rev"]);
+    expect(fake.calls[0]?.query).toEqual({ scopes: "board:8" });
+  });
+
+  it("lists from the cursor and skips the boundary issues it already took", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const first = await sync.sync(project, null);
+    // Issue 2 lands at the cursor's instant (updatedFrom is inclusive), issue 3 after it.
+    fake.issue(2, { updatedAt: T1 });
+    fake.issue(3, { updatedAt: T2 });
+    fake.rev = "2";
+    const next = await sync.sync(project, first.cursor);
+    expect(fake.listCalls().at(-1)).toMatchObject({ updatedFrom: T1 });
+    expect(next.issues.map((i) => i.key)).toEqual(["CDEN-2", "CDEN-3"]);
+    expect(JSON.parse(next.cursor ?? "")).toEqual({ rev: "2", updatedAt: T2, ids: [3] });
+
+    // The marker moves again with nothing new listed: no issues, the cursor keeps its place.
+    fake.rev = "3";
+    const quiet = await sync.sync(project, next.cursor);
+    expect(quiet.issues).toEqual([]);
+    expect(JSON.parse(quiet.cursor ?? "")).toEqual({ rev: "3", updatedAt: T2, ids: [3] });
+  });
+
+  it("pages to exhaustion by moving updatedFrom to the last update seen", async () => {
+    const { fake, sync } = setup();
+    const at = (i: number) => new Date(Date.parse(T1) + i * 1000).toISOString();
+    for (let i = 1; i <= PAGE_SIZE + 2; i++) fake.issue(i, { updatedAt: at(i) });
+    const result = await sync.sync(project, null);
+    expect(result.issues).toHaveLength(PAGE_SIZE + 2);
+    expect(new Set(result.issues.map((i) => i.number)).size).toBe(PAGE_SIZE + 2);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined, at(PAGE_SIZE)]);
+  });
+
+  it("fails rather than loop when a full page shares one update time", async () => {
+    const { fake, sync } = setup();
+    for (let i = 1; i <= PAGE_SIZE + 1; i++) fake.issue(i, { updatedAt: T1 });
+    await expect(sync.sync(project, null)).rejects.toThrow(/share the update time/);
+  });
+
+  it("reads the project again when an issue points at a label it doesn't know", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    await sync.sync(project, null);
+    fake.project.labels.push({ id: 99, name: "fresh" } as ItsaplanProject["labels"][number]);
+    fake.issue(1, { updatedAt: T2, labelIds: [99] });
+    fake.rev = "2";
+    const first = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1] });
+    const next = await sync.sync(project, first);
+    expect(next.issues[0]?.labels).toEqual(["fresh"]);
+    expect(fake.calls.filter((c) => c.path === "/projects/CDEN")).toHaveLength(2);
+  });
+});
+
+describe("ItsaplanSync.newComments", () => {
+  it("returns the comments after the known count, replies included, oldest first", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const c = (id: number, minute: number, replyToId: number | null = null) => ({
+      id,
+      replyToId,
+      createdAt: `2026-12-01T10:0${minute}:00.000Z`,
+      actorUserId: QWENNY,
+    });
+    // Pages: [10, 11, reply 13] then [12].
+    fake.comments.set(1, [c(10, 1), c(11, 2), c(12, 4), c(13, 3, 10)]);
+    const listed = await sync.newComments(project, { number: 1, key: "CDEN-1" }, 2);
+    expect(listed).toEqual([
+      {
+        id: 13,
+        author: "qwenny",
+        body: "comment 13",
+        createdAt: "2026-12-01T10:03:00.000Z",
+        url: "https://plan.example.com/team/issue/CDEN-1#comment-13",
+      },
+      expect.objectContaining({ id: 12 }),
+    ]);
+    // The issue id came from its number, as no sync had listed it.
+    expect(fake.calls.some((call) => call.path === "/projects/CDEN/issues/1")).toBe(true);
+  });
+});
