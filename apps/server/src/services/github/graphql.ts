@@ -234,12 +234,50 @@ export function closingIssueNumbers(body: string): number[] {
  * them when it reads them, and a change to that parsing needs no re-sync.
  */
 export function closingLines(body: string): string[] {
-  const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?[ \t]+\S/i;
-  return body
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => re.test(line));
+  // Non-breaking spaces (pasted from rich text) read as spaces.
+  const lines = body.split(/\r?\n/).map((line) => line.replace(/ /g, " ").trim());
+  const out: string[] = [];
+  for (const [index, line] of lines.entries()) {
+    let match = CLOSING_ON_LINE.exec(line);
+    let text = line;
+    if (!match) {
+      // `Fixes` ending a line, wrapped before its reference: keep the two lines as one.
+      match = CLOSING_AT_END.exec(line);
+      const next = lines[index + 1];
+      if (!match || !next) continue;
+      text = `${line} ${next}`;
+    }
+    out.push(
+      text.length <= MAX_CLOSING_LINE
+        ? text
+        : text.slice(match.index, match.index + MAX_CLOSING_LINE),
+    );
+    if (out.length === MAX_CLOSING_LINES) break;
+  }
+  return out;
 }
+
+/**
+ * What a tracker reads a PR's closing references from (`parseClosingRefs`): its title, commit
+ * headlines and the body's closing-keyword lines. A PR synced before those lines were kept has
+ * title and commits only.
+ */
+export function prClosingText(pr: Pick<GithubPr, "title" | "commits" | "closingLines">): string {
+  return [pr.title, ...pr.commits.map((c) => c.message), ...(pr.closingLines ?? [])].join("\n");
+}
+
+const CLOSING_KEYWORD = String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?`;
+/** A closing keyword and, after a space, its reference on the same line. */
+const CLOSING_ON_LINE = new RegExp(`${CLOSING_KEYWORD}[^\\S\\r\\n]+\\S`, "i");
+/** A closing keyword that ends its line. */
+const CLOSING_AT_END = new RegExp(`${CLOSING_KEYWORD}$`, "i");
+/**
+ * Caps on what a PR keeps (CDEN-35): a body closes a handful of issues, so 20 lines of at most
+ * 200 characters (from the keyword on, for a longer line) hold every real one while a pasted
+ * changelog full of "fixed" can't grow the projection.
+ */
+const MAX_CLOSING_LINES = 20;
+const MAX_CLOSING_LINE = 200;
 
 /** Logins and team slugs a PR's review is requested from, sorted and de-duplicated. */
 function requestedReviewers(node: GqlPullRequest): string[] {

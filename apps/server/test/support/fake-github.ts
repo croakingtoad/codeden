@@ -259,10 +259,21 @@ export class FakeGithub {
     }
     if (method === "GET" && rest === "/pulls") {
       const head = (query.get("head") ?? "").split(":").pop();
+      const state = query.get("state") ?? "open";
       const list = [...this.issues.values()].filter(
-        (i) => i.pr && i.state === "open" && (!head || i.pr.head === head),
+        (i) => i.pr && (state === "all" || i.state === state) && (!head || i.pr.head === head),
       );
-      return ok(list.map((i) => ({ number: i.number })));
+      if (query.get("sort") === "updated") {
+        const dir = query.get("direction") === "asc" ? 1 : -1;
+        list.sort((a, b2) => dir * a.updatedAt.localeCompare(b2.updatedAt));
+      }
+      const perPage = Number(query.get("per_page") ?? 30);
+      const start = (Number(query.get("page") ?? 1) - 1) * perPage;
+      return ok(
+        list
+          .slice(start, start + perPage)
+          .map((i) => ({ number: i.number, updated_at: i.updatedAt })),
+      );
     }
     if (method === "POST" && rest === "/pulls") {
       const pr = this.addPr(

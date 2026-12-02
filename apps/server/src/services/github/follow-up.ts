@@ -4,6 +4,8 @@ import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import { type IssueKeys, issueRef } from "../trackers/refs";
+import type { TrackerRef } from "../trackers/types";
+import { prClosingText } from "./graphql";
 import type { PrIssueTracker } from "./pull-requests";
 
 export interface FollowUpDeps extends RunnerDeps {
@@ -80,14 +82,23 @@ export class PrFollowUp {
     }
   }
 
-  /** Comment on each linked issue, in the project's tracker, that the merged PR resolved it. */
+  /**
+   * Link the merged PR back to the issues it resolved. A tracker the code host links natively
+   * (GitHub Issues) already closed them: each linked issue, and the session's, gets a comment.
+   * Any other tracker reads the PR's closing references itself (`parseClosingRefs`: Fixes,
+   * Closes, Resolves; never Refs or Part of), and each issue it names is completed and commented.
+   */
   private async linkBack(session: Session, pr: GithubPr): Promise<void> {
     const issues = this.deps.issuesOf(pr.projectId);
     if (!issues) return;
     const { project, tracker } = issues;
+    const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
+    if (!tracker.capabilities.nativePrLinking) {
+      await this.resolveThroughTracker(issues, pr, label);
+      return;
+    }
     const numbers = new Set(pr.linkedIssues);
     if (session.issue) numbers.add(session.issue.number);
-    const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
     for (const number of numbers) {
       await tracker.comment(
         project,
@@ -95,5 +106,47 @@ export class PrFollowUp {
         `Resolved by #${pr.number}, merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
       );
     }
+  }
+
+  /**
+   * Complete and comment on each issue of this project the PR's closing references name (its
+   * title, commit headlines and the body's closing lines). The code host's own `Fixes #N` links
+   * are not this tracker's and are never acted on. An issue already completed (the tracker's own
+   * git integration may have linked the PR too) is not completed again, and the comment is
+   * posted once per PR: a recent comment carrying the PR's URL is left alone.
+   */
+  private async resolveThroughTracker(
+    { project, tracker }: PrIssueTracker,
+    pr: GithubPr,
+    label: string,
+  ): Promise<void> {
+    const keys = new Set(tracker.parseClosingRefs(prClosingText(pr)).map((k) => k.toUpperCase()));
+    for (const key of keys) {
+      const ref = this.projectRef(project.id, key);
+      if (!ref) {
+        this.deps.log?.(`github follow-up for PR #${pr.number}: ${key} is not an issue here`);
+        continue;
+      }
+      try {
+        const current = await tracker.getIssue(project, ref);
+        if (current.state !== "closed") await tracker.setStatus(project, ref, "completed");
+        if (current.recentComments.some((c) => c.body.includes(pr.url))) continue;
+        await tracker.comment(
+          project,
+          ref,
+          `Resolved by [#${pr.number}](${pr.url}), merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
+        );
+      } catch (error) {
+        this.deps.log?.(`github follow-up for PR #${pr.number}: ${key}: ${errorMessage(error)}`);
+      }
+    }
+  }
+
+  /** The ref of this project's issue with the key (`CDEN-12`); null when the projection lacks it. */
+  private projectRef(projectId: string, key: string): TrackerRef | null {
+    const number = Number(/-(\d+)$/.exec(key)?.[1]);
+    if (!Number.isSafeInteger(number) || number <= 0) return null;
+    const found = this.deps.store.issue(projectId, number);
+    return found?.key.toUpperCase() === key ? { number, key: found.key } : null;
   }
 }
