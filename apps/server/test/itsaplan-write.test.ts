@@ -13,6 +13,7 @@ import {
   ItsaplanChecklistOpenError,
   ItsaplanWriter,
   parseClosingRefs,
+  parseIssueRefs,
 } from "../src/services/trackers/itsaplan/write";
 
 const fixture = (name: string) =>
@@ -349,16 +350,42 @@ describe("itsaplan closing keywords", () => {
     expect(closingKeywordFor({ number: 12, key: "CDEN-12" })).toBe("Fixes CDEN-12");
   });
 
-  it("reads Fixes, Refs and Part of (and the other closing verbs)", () => {
-    const text = [
-      "Fixes CDEN-12",
-      "refs cden-13",
-      "Part of CDEN-3",
-      "Closes: CDEN-14",
-      "resolved CDEN-12",
-      "prefix CDEN-99 is not a keyword",
-      "Fixes #5",
-    ].join("\n");
-    expect(parseClosingRefs(text)).toEqual(["CDEN-12", "CDEN-13", "CDEN-3", "CDEN-14"]);
+  const mixed = [
+    "Fixes CDEN-12",
+    "refs cden-13",
+    "Part of CDEN-3",
+    "Closes: CDEN-14",
+    "resolved CDEN-12",
+    "Refs CDEN-12",
+    "prefix CDEN-99 is not a keyword",
+    "Fixes #5",
+    "Fixes OTHER-4",
+  ].join("\n");
+
+  it("closes only with Fixes, Closes and Resolves (any form, any case)", () => {
+    expect(parseClosingRefs("Fixes CDEN-12")).toEqual(["CDEN-12"]);
+    expect(parseClosingRefs("closed cden-12, RESOLVES: CDEN-13")).toEqual(["CDEN-12", "CDEN-13"]);
+    expect(parseClosingRefs(mixed)).toEqual(["CDEN-12", "CDEN-14", "OTHER-4"]);
+  });
+
+  it("never closes what Refs or Part of name", () => {
+    expect(parseClosingRefs("Part of CDEN-3")).toEqual([]);
+    expect(parseClosingRefs("Refs CDEN-12")).toEqual([]);
+    expect(parseClosingRefs("ref: CDEN-12\npart  of CDEN-3")).toEqual([]);
+  });
+
+  it("leaves out other projects' keys when given the project key", () => {
+    expect(parseClosingRefs(mixed, "CDEN")).toEqual(["CDEN-12", "CDEN-14"]);
+    expect(parseClosingRefs("Fixes cden-1", "cden")).toEqual(["CDEN-1"]);
+  });
+
+  it("parseIssueRefs returns every reference with its kind", () => {
+    expect(parseIssueRefs(mixed, "CDEN")).toEqual([
+      { key: "CDEN-12", kind: "closes" },
+      { key: "CDEN-13", kind: "refs" },
+      { key: "CDEN-3", kind: "partOf" },
+      { key: "CDEN-14", kind: "closes" },
+      { key: "CDEN-12", kind: "refs" },
+    ]);
   });
 });

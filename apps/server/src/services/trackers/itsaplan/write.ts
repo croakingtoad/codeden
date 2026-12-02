@@ -297,12 +297,46 @@ export function closingKeywordFor(ref: TrackerRef): string {
   return `Fixes ${ref.key}`;
 }
 
-const CLOSING_REF =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part\s+of):?\s+([a-z][a-z0-9]*-\d+)\b/gi;
+/** How a PR body or commit message names an issue: closes it, or only refers to it. */
+export type IssueRefKind = "closes" | "refs" | "partOf";
 
-/** Issue keys a PR body or commit message names with Fixes/Closes/Resolves, Refs or Part of. */
-export function parseClosingRefs(text: string): string[] {
-  return [...new Set([...text.matchAll(CLOSING_REF)].map((m) => (m[1] ?? "").toUpperCase()))];
+export interface IssueRefMention {
+  key: string;
+  kind: IssueRefKind;
+}
+
+// The closing verbs and their case rules are GitHub's (`closingIssueNumbers`).
+const ISSUE_REF =
+  /\b(?:(close[sd]?|fix(?:e[sd])?|resolve[sd]?)|(refs?)|(part\s+of))\s*:?\s+([a-z][a-z0-9]*-\d+)\b/gi;
+
+/**
+ * Every issue key a PR body or commit message names with Fixes/Closes/Resolves (`closes`), Refs
+ * (`refs`) or Part of (`partOf`), in order of first mention, one entry per key and kind. With
+ * `projectKey`, keys of other projects are left out.
+ */
+export function parseIssueRefs(text: string, projectKey?: string): IssueRefMention[] {
+  const prefix = projectKey ? `${projectKey.toUpperCase()}-` : null;
+  const seen = new Set<string>();
+  const out: IssueRefMention[] = [];
+  for (const m of text.matchAll(ISSUE_REF)) {
+    const key = (m[4] ?? "").toUpperCase();
+    if (prefix && !key.startsWith(prefix)) continue;
+    const kind: IssueRefKind = m[1] ? "closes" : m[2] ? "refs" : "partOf";
+    if (seen.has(`${kind} ${key}`)) continue;
+    seen.add(`${kind} ${key}`);
+    out.push({ key, kind });
+  }
+  return out;
+}
+
+/**
+ * Keys of the issues a PR body or commit message closes: Fixes/Closes/Resolves only. Refs and
+ * Part of name an issue without closing it (`parseIssueRefs` returns those).
+ */
+export function parseClosingRefs(text: string, projectKey?: string): string[] {
+  return parseIssueRefs(text, projectKey)
+    .filter((r) => r.kind === "closes")
+    .map((r) => r.key);
 }
 
 /** The first column (in board order) of a stateType. */
