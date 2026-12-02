@@ -169,7 +169,8 @@ describe("itsaplan createIssue", () => {
     expect(error).toMatchObject({
       code: "itsaplan_partial_create",
       failedStep: "checklist",
-      issue: { key: "CDEN-24", externalId: "500" },
+      key: "CDEN-24",
+      externalId: "500",
     });
     expect(sent("POST /projects/CDEN/issues")).toHaveLength(1);
   });
@@ -183,7 +184,7 @@ describe("itsaplan createIssue", () => {
     });
     await expect(
       linkFails.writer.createIssue({ title: "T", body: "", labels: [], blockedBy: ["CDEN-7"] }),
-    ).rejects.toMatchObject({ failedStep: "links", issue: { key: "CDEN-24" } });
+    ).rejects.toMatchObject({ failedStep: "links", key: "CDEN-24" });
 
     const unknownBlocker = setup({
       ...PROJECT,
@@ -224,13 +225,23 @@ describe("itsaplan createIssue", () => {
     expect(TrackerIssue.parse(issue)).toEqual(issue);
   });
 
-  it("refuses an itsaplan answer that doesn't map to a valid TrackerIssue", async () => {
+  it("reports an answer that doesn't map to a valid TrackerIssue as a partial create", async () => {
     const { writer } = setup({
       ...PROJECT,
-      "POST /projects/CDEN/issues": { status: 201, body: { ...detail, sequenceNumber: -1 } },
+      "POST /projects/CDEN/issues": {
+        status: 201,
+        body: { ...detail, id: 500, sequenceNumber: -1 },
+      },
     });
-    await expect(writer.createIssue({ title: "Bad", body: "", labels: [] })).rejects.toMatchObject({
-      name: "ZodError",
+    const error = await writer
+      .createIssue({ title: "Bad", body: "", labels: [] })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ItsaplanPartialCreateError);
+    expect(error).toMatchObject({
+      failedStep: "map",
+      key: "CDEN-24",
+      externalId: "500",
+      cause: { name: "ZodError" },
     });
   });
 });

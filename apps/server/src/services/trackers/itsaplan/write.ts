@@ -37,20 +37,22 @@ export class ItsaplanChecklistOpenError extends ServiceError {
 }
 
 /**
- * `createIssue` created the issue, then failed to add its blocked_by links or its checklist.
- * Retrying the create would file a duplicate: the caller keeps `issue` and finishes or reports
- * the step that failed (`cause` holds that step's error).
+ * `createIssue` created the issue, then failed to add its blocked_by links or its checklist, or
+ * to map itsaplan's answer. Retrying the create would file a duplicate: the caller keeps `key`
+ * and `externalId` and finishes or reports the step that failed (`cause` holds its error).
  */
 export class ItsaplanPartialCreateError extends ServiceError {
   constructor(
-    readonly issue: TrackerIssue,
-    readonly failedStep: "links" | "checklist",
+    /** The created issue's key (`CDEN-60`) and itsaplan id. */
+    readonly key: string,
+    readonly externalId: string,
+    readonly failedStep: "links" | "checklist" | "map",
     override readonly cause: unknown,
   ) {
     super(
       502,
       "itsaplan_partial_create",
-      `Created ${issue.key}, but adding its ${failedStep === "links" ? "blocked_by links" : "checklist"} failed: ${errorMessage(cause)}`,
+      `Created ${key}, but its ${failedStep} step failed: ${errorMessage(cause)}`,
     );
     this.name = "ItsaplanPartialCreateError";
   }
@@ -130,21 +132,21 @@ export class ItsaplanWriter {
         ...(labels.ids.length ? { labelIds: labels.ids } : {}),
       },
     );
-    const result = TrackerIssue.parse(
-      toTrackerIssue(created, await this.mapContext(), {
-        creatorUserId: this.deps.identityUserId ?? null,
-      }),
-    );
     // The issue exists from here on: a failure below must not read as "nothing was created".
     let step: ItsaplanPartialCreateError["failedStep"] = "links";
     try {
       for (const blocker of blockers) await this.addLink(created.id, blocker.id, "blocked_by");
       step = "checklist";
       if (issue.checklist?.length) await this.addChecklist(created.id, issue.checklist);
+      step = "map";
+      return TrackerIssue.parse(
+        toTrackerIssue(created, await this.mapContext(), {
+          creatorUserId: this.deps.identityUserId ?? null,
+        }),
+      );
     } catch (error) {
-      throw new ItsaplanPartialCreateError(result, step, error);
+      throw new ItsaplanPartialCreateError(created.identifier, String(created.id), step, error);
     }
-    return result;
   }
 
   async comment(ref: TrackerRef, body: string): Promise<{ id: string; url: string }> {

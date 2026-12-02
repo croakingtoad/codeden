@@ -77,6 +77,18 @@ describe("which merged PR closed a tracker issue (CDEN-29)", () => {
     expect(issues.closes(project.id, gh, merged("Fixes #1 in the title only"))).toBe(false);
   });
 
+  it("keeps the code host's own links for a GitHub project without a tracker", () => {
+    const noTracker = Project.parse({ ...project, tracker: null });
+    const issues = new TrackerFactoryIssues({
+      trackers: new TrackerRegistry([new TestTracker()]),
+      projects: { get: () => noTracker },
+      github: {} as GithubService,
+    });
+    const gh = { number: 1, key: "#1" };
+    expect(issues.closes(noTracker.id, gh, merged("Some title", [1]))).toBe(true);
+    expect(issues.closes(noTracker.id, gh, merged("Some title", [2]))).toBe(false);
+  });
+
   it("gives the tracker the merged PRs' titles and commit headlines", () => {
     const pr = (number: number, state: string) => ({
       number,

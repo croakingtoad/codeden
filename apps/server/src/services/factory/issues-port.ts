@@ -38,8 +38,9 @@ export interface FactoryIssues {
   /** One issue from the projection (open or closed); null when it was never synced. */
   issue(projectId: string, number: number): GithubIssue | null;
   /**
-   * Whether a merged PR closes the issue: the code host's own links when the tracker is linked
-   * by it natively (`nativePrLinking`), else the tracker's closing keywords in the PR's text.
+   * Whether a merged PR closes the issue: the code host's own links when the project has no
+   * tracker or one linked by it natively (`nativePrLinking`), else the tracker's closing keywords
+   * in the PR's text.
    */
   closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean;
 }
@@ -107,8 +108,8 @@ export class TrackerFactoryIssues implements FactoryIssues {
 
   closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean {
     const t = this.tracker(projectId);
-    if (!t) return false;
-    if (t.tracker.capabilities.nativePrLinking) return pr.linkedIssues.includes(issue.number);
+    // No tracker: the code host's own links, as before trackers (a GitHub project without one).
+    if (!t || t.tracker.capabilities.nativePrLinking) return pr.linkedIssues.includes(issue.number);
     const key = issue.key.toUpperCase();
     return t.tracker.parseClosingRefs(pr.text).some((k) => k.toUpperCase() === key);
   }
