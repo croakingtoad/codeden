@@ -76,6 +76,7 @@ import type {
   SecretsApi,
   VoiceApi,
 } from "./feature-apis";
+import type { ItsaplanIntegrationApi } from "./itsaplan-api";
 import type { AuthApi, NetworkApi } from "./network-api";
 import type { QueueApi } from "./queue-api";
 import type { MentionCandidate, OpenTerminalOptions, TerminalChannel } from "./types";
@@ -266,6 +267,8 @@ export interface CodeDenClient {
   readonly secrets: SecretsApi;
   /** Network access (§15.1): on/off, the password, signed-in devices. */
   readonly network: NetworkApi;
+  /** Settings → Integrations → itsaplan (FR-ID1): test, list agents, save, disconnect. */
+  readonly itsaplan: ItsaplanIntegrationApi;
   /** Sign-in for remote devices (§15.1). */
   readonly auth: AuthApi;
 

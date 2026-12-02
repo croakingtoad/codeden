@@ -58,6 +58,7 @@ import {
   httpVoiceApi,
 } from "./http-features";
 import { httpGithubApi, httpOrchestrationApi, httpSessionConflictApi } from "./http-orchestration";
+import { httpItsaplanApi } from "./itsaplan-api";
 import { httpAuthApi, httpNetworkApi } from "./network-api";
 import { httpQueueApi } from "./queue-api";
 import { RealtimeSocket } from "./realtime-socket";
@@ -202,6 +203,7 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     updateSettings: (patch) => call("PATCH", "/settings", patch, (v) => Settings.parse(v)),
     secrets: httpSecretsApi(http),
     network: httpNetworkApi(http),
+    itsaplan: httpItsaplanApi(http),
     auth: httpAuthApi(origin),
 
     getSetupStatus: (o) =>
