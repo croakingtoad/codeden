@@ -71,8 +71,8 @@ export interface MergedPr {
   /** Issue numbers the code host itself links as closed by it (GitHub's "Fixes #n"). */
   linkedIssues: number[];
   /**
-   * Its title and commit headlines, for a tracker's closing keywords (`Fixes CDEN-12`). The
-   * projection keeps no PR body, so a keyword only in the body is not seen here.
+   * Its title, commit headlines and the body's closing-keyword lines, for a tracker's closing
+   * keywords (`Fixes CDEN-12`). A PR synced before those lines were kept has title and commits only.
    */
   text: string;
 }
@@ -242,7 +242,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
       .map((p) => ({
         ref: { number: p.number, url: p.url, state: p.state, title: p.title },
         linkedIssues: p.linkedIssues,
-        text: [p.title, ...p.commits.map((c) => c.message)].join("\n"),
+        text: [p.title, ...p.commits.map((c) => c.message), ...(p.closingLines ?? [])].join("\n"),
       }));
   }
 

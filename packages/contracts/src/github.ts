@@ -142,6 +142,12 @@ export const GithubPr = z.object({
   requestedReviewers: z.array(z.string()).optional(),
   /** Latest commits on the PR (up to 50), oldest first. */
   commits: z.array(z.object({ sha: z.string(), message: z.string() })),
+  /**
+   * The lines of the PR body that use a closing keyword (Fixes/Closes/Resolves and their forms),
+   * kept whole so any tracker can parse its own keys from them later (`Fixes CDEN-12`). Absent on
+   * rows synced before they were kept: the body is then unknown, not empty.
+   */
+  closingLines: z.array(z.string()).optional(),
   /** The CodeDen session that owns the PR (created it, or works on its head branch). */
   sessionId: Id.nullable(),
   createdAt: Timestamp.nullable(),

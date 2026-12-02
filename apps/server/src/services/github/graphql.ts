@@ -228,6 +228,19 @@ export function closingIssueNumbers(body: string): number[] {
   return [...out];
 }
 
+/**
+ * The lines of a PR body that use a closing keyword followed by a reference, whatever names the
+ * issue (`Fixes #12`, `Fixes CDEN-12`): tracker-agnostic, so a tracker parses its own keys from
+ * them when it reads them, and a change to that parsing needs no re-sync.
+ */
+export function closingLines(body: string): string[] {
+  const re = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?[ \t]+\S/i;
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => re.test(line));
+}
+
 /** Logins and team slugs a PR's review is requested from, sorted and de-duplicated. */
 function requestedReviewers(node: GqlPullRequest): string[] {
   const out = new Set<string>();
@@ -298,6 +311,7 @@ export function toGithubPr(
     commits: node.commits.nodes
       .filter((c): c is NonNullable<typeof c> => c !== null)
       .map((c) => ({ sha: c.commit.oid, message: c.commit.messageHeadline })),
+    closingLines: closingLines(node.body ?? ""),
     sessionId,
     createdAt: node.createdAt,
     updatedAt: node.updatedAt,

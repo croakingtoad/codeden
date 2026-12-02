@@ -72,6 +72,12 @@ describe("github contracts", () => {
     expect(GithubPr.parse(JSON.parse(JSON.stringify(pr)))).toEqual(pr);
   });
 
+  it("round-trips a PR body's closing lines, and reads PRs stored without them (CDEN-106)", () => {
+    const withLines: GithubPr = { ...pr, closingLines: ["Fixes CDEN-12"] };
+    expect(GithubPr.parse(JSON.parse(JSON.stringify(withLines)))).toEqual(withLines);
+    expect(GithubPr.parse(pr).closingLines).toBeUndefined();
+  });
+
   it("round-trips why an issue was closed, and reads issues stored without it (#265)", () => {
     const closed: GithubIssue = {
       ...issue,
