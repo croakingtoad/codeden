@@ -28,6 +28,6 @@
   "notes": [
     "Scope kinds (itsaplan apps/api/src/modules/sync/service.ts:22-30): board:<projectId>, documents:<projectId>, issue:<issueId>, initiative:<id>, agentRuns:<projectId>, inbox:<projectId>, plus the literals runnerQueue:1 and inbox:all.",
     "For a project use board:<projectId> (issues/columns/labels) and documents:<projectId>; projectId is GET /projects/:key body.project.id, not the key.",
-    "Values are opaque strings: compare with the previous value and refetch on change. Unknown or unreadable scope reads \"0\". Max 20 scopes per call (400 above)."
+    "Values are opaque strings: compare with the previous value and refetch on change. An unknown scope kind or a bad id answers 400 {\"error\":\"Unknown scope\"} (sync/index.ts:42); \"0\" is only a valid scope that has no rev row yet (sync/service.ts:54). Max 20 scopes per call (400 above)."
   ]
 }

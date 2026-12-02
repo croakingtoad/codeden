@@ -24,6 +24,6 @@
     }
   },
   "notes": [
-    "color is optional (default #6b7280), groupId optional. A duplicate name answers 409 {\"error\":\"A record with this name already exists.\"}."
+    "color is optional (default #6b7280), groupId optional. A duplicate name answers 409 {\"error\":\"A label with this name already exists.\"}."
   ]
 }
