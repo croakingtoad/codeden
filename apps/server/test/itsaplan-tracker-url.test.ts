@@ -2,7 +2,7 @@ import { defaultSettings, Project, type Settings } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { MemorySecretStore, type SecretStore } from "../src/services/secrets";
 import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
-import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
+import { ItsaplanTracker, sameUrl } from "../src/services/trackers/itsaplan/tracker";
 import {
   FAKE_ITSAPLAN_URL,
   FakeItsaplan,
@@ -218,6 +218,174 @@ describe("tracker sync of an itsaplan project (CDEN-108, default setup)", () => 
     } finally {
       globalThis.fetch = realFetch;
       await env.close();
+    }
+  });
+});
+
+/**
+ * CDEN-109: Settings → Integrations at the saved URL with the old key, a tracker, and a keychain
+ * that syncs both projects on every key write, as if they ran in the middle of the save.
+ */
+async function rig(opts: { failAppend?: boolean } = {}) {
+  const oldFake = new FakeItsaplan();
+  const newFake = new FakeItsaplan({ key: NEW_KEY });
+  const net = network({ [FAKE_ITSAPLAN_URL]: oldFake, [OTHER_URL]: newFake });
+  let settings: Settings = {
+    ...defaultSettings(),
+    integrations: { itsaplan: { baseUrl: FAKE_ITSAPLAN_URL } },
+  };
+  const keychain = new MemorySecretStore();
+  await keychain.set("itsaplan.token", oldFake.key);
+  const midSave: PromiseSettledResult<unknown>[] = [];
+  const secrets: SecretStore = {
+    backend: "memory",
+    get: (name) => keychain.get(name),
+    delete: (name) => keychain.delete(name),
+    set: async (name, value) => {
+      await keychain.set(name, value);
+      // A real keychain write takes a turn of the event loop: another save can run meanwhile.
+      await new Promise((resolve) => setImmediate(resolve));
+      midSave.push(
+        ...(await Promise.allSettled([
+          tracker.sync(oldProject, CURSOR),
+          tracker.sync(newProject, CURSOR),
+        ])),
+      );
+    },
+  };
+  const tracker = new ItsaplanTracker({
+    secrets,
+    savedBaseUrl: () => settings.integrations.itsaplan.baseUrl,
+    fetch: net.fetch,
+  });
+  const connection = new ItsaplanConnection({
+    secrets,
+    settings: {
+      get: () => settings,
+      update: (patch) => {
+        settings = {
+          ...settings,
+          integrations: {
+            itsaplan: { ...settings.integrations.itsaplan, ...patch.integrations?.itsaplan },
+          },
+        } as Settings;
+        return settings;
+      },
+    },
+    store: {
+      append: () => {
+        if (opts.failAppend) throw new Error("disk full");
+        return [];
+      },
+    },
+    onKeyChanging: () => tracker.keyChanging(),
+    onKeyChanged: () => tracker.invalidateKey(),
+    fetch: net.fetch,
+  });
+  const oldProject = projectAt(oldFake, FAKE_ITSAPLAN_URL);
+  const newProject = projectAt(newFake, OTHER_URL);
+  /** Every tracker request carried the key of the itsaplan it went to. */
+  const keysMatchUrls = () =>
+    net.sent
+      .filter((s) => s.path !== "/me" && s.path !== "/teams")
+      .every((s) => s.key === (s.origin === OTHER_URL ? NEW_KEY : oldFake.key));
+  return {
+    tracker,
+    connection,
+    net,
+    midSave,
+    keychain,
+    oldFake,
+    oldProject,
+    newProject,
+    keysMatchUrls,
+    savedUrl: () => settings.integrations.itsaplan.baseUrl,
+  };
+}
+
+const heldUntilDone = (results: PromiseSettledResult<unknown>[]) =>
+  results.length > 0 &&
+  results.every(
+    (r) =>
+      r.status === "rejected" && (r.reason as { code?: string }).code === "itsaplan_reconnecting",
+  );
+
+describe("the itsaplan key hold across saves (CDEN-109)", () => {
+  it("overlapping saves hold requests until the last one is done and keep key and URL paired", async () => {
+    const r = await rig();
+    await Promise.all([
+      r.connection.save({ baseUrl: OTHER_URL, key: NEW_KEY }),
+      r.connection.save({ baseUrl: FAKE_ITSAPLAN_URL, key: r.oldFake.key }),
+    ]);
+    // Two key writes, each with both projects held, and the later save wins whole.
+    expect(r.midSave).toHaveLength(4);
+    expect(heldUntilDone(r.midSave)).toBe(true);
+    expect([await r.keychain.get("itsaplan.token"), r.savedUrl()]).toEqual([
+      r.oldFake.key,
+      FAKE_ITSAPLAN_URL,
+    ]);
+    await r.tracker.sync(r.oldProject, CURSOR);
+    expect(r.keysMatchUrls()).toBe(true);
+  });
+
+  it("a disconnect during a save waits for it, and the requests stay held until the save is done", async () => {
+    const r = await rig();
+    const save = r.connection.save({ baseUrl: OTHER_URL, key: NEW_KEY });
+    const disconnect = r.connection.disconnect();
+    await expect(save).resolves.toMatchObject({ baseUrl: OTHER_URL, keySet: true });
+    await expect(disconnect).resolves.toMatchObject({ baseUrl: OTHER_URL, keySet: false });
+    expect(heldUntilDone(r.midSave)).toBe(true);
+    expect(await r.keychain.get("itsaplan.token")).toBeNull();
+    await expect(r.tracker.sync(r.newProject, CURSOR)).rejects.toMatchObject({
+      code: "itsaplan_not_connected",
+    });
+    expect(r.keysMatchUrls()).toBe(true);
+  });
+
+  it("a save whose URL step fails puts the previous key and URL back before releasing the hold", async () => {
+    const r = await rig({ failAppend: true });
+    await expect(r.connection.save({ baseUrl: OTHER_URL, key: NEW_KEY })).rejects.toThrow(
+      "disk full",
+    );
+    expect(heldUntilDone(r.midSave.slice(0, 2))).toBe(true);
+    expect([await r.keychain.get("itsaplan.token"), r.savedUrl()]).toEqual([
+      r.oldFake.key,
+      FAKE_ITSAPLAN_URL,
+    ]);
+    // The hold is over and the old pair works; the new key never reached the old URL.
+    r.net.sent.length = 0;
+    await r.tracker.sync(r.oldProject, CURSOR);
+    expect(r.net.sent.length).toBeGreaterThan(0);
+    expect(r.keysMatchUrls()).toBe(true);
+    expect(r.net.sent.some((s) => s.key === NEW_KEY && s.origin !== OTHER_URL)).toBe(false);
+  });
+});
+
+describe("sameUrl (CDEN-109)", () => {
+  it("treats host case, a default port and trailing slashes as the same URL, both ways", () => {
+    const same: [string, string][] = [
+      ["https://Plan.Example.com/api", "https://plan.example.com/api/"],
+      ["https://plan.example.com:443/api", "https://plan.example.com/api"],
+      ["http://plan.example.com:80", "http://plan.example.com/"],
+    ];
+    for (const [a, b] of same) {
+      expect(sameUrl(a, b)).toBe(true);
+      expect(sameUrl(b, a)).toBe(true);
+    }
+  });
+
+  it("fails closed for a different host, port, scheme, path or an unparsable URL", () => {
+    const different: [string, string][] = [
+      ["https://plan.example.com/api", "https://evil.example.com/api"],
+      ["https://plan.example.com/api", "https://plan.example.com.evil.test/api"],
+      ["https://plan.example.com/api", "https://plan.example.com:8443/api"],
+      ["https://plan.example.com/api", "http://plan.example.com/api"],
+      ["https://plan.example.com/api", "https://plan.example.com/other"],
+      ["not a url", "not a url"],
+    ];
+    for (const [a, b] of different) {
+      expect(sameUrl(a, b)).toBe(false);
+      expect(sameUrl(b, a)).toBe(false);
     }
   });
 });

@@ -246,6 +246,19 @@ describe("api routes", () => {
     expect(parsed.backend).toBe("memory");
     expect(parsed.keys.find((k) => k.key === "elevenlabs.apiKey")?.set).toBe(true);
     expect((await call("PUT", "/secrets/aws.secretKey", { value: "x" })).status).toBe(400);
+    // The itsaplan key changes only through Settings → Integrations (CDEN-107).
+    await server.services.secrets.set("itsaplan.token", "kept-key");
+    for (const res of [
+      await call("PUT", "/secrets/itsaplan.token", { value: "other-key" }),
+      await call("DELETE", "/secrets/itsaplan.token"),
+    ]) {
+      expect([res.status, (res.json() as { error: { code: string } }).error.code]).toEqual([
+        400,
+        "itsaplan_use_integration",
+      ]);
+    }
+    expect(await server.services.secrets.get("itsaplan.token")).toBe("kept-key");
+    await server.services.secrets.delete("itsaplan.token");
     await call("DELETE", "/secrets/elevenlabs.apiKey");
     expect(
       SecretsStatus.parse((await call("GET", "/secrets")).json()).keys.every((k) => !k.set),

@@ -259,8 +259,18 @@ export class ItsaplanTracker implements IssueTracker {
   }
 }
 
-function sameUrl(a: string, b: string): boolean {
-  return a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+/**
+ * Same origin (host case and a default port don't matter) and path (trailing slashes don't).
+ * A URL that doesn't parse matches nothing, so the check fails closed.
+ */
+export function sameUrl(a: string, b: string): boolean {
+  const norm = (raw: string) => {
+    if (!URL.canParse(raw)) return null;
+    const url = new URL(raw);
+    return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  };
+  const left = norm(a);
+  return left !== null && left === norm(b);
 }
 
 function configOf(project: Project): ItsaplanConfig {

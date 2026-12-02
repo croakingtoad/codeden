@@ -121,39 +121,75 @@ export class ItsaplanConnection {
   }
 
   /** Test the key; when it works (and belongs to the picked agent), save it and the URL. */
-  async save(req: SaveItsaplanRequest): Promise<SaveItsaplanResponse> {
-    const account = await this.test(req);
-    if (req.agentUserId !== undefined && account.userId !== req.agentUserId) {
-      throw new ServiceError(
-        422,
-        "itsaplan_wrong_agent",
-        `This key belongs to ${account.username ? `@${account.username}` : account.name}, not to the agent you picked`,
-      );
-    }
-    // Project trackers hold their requests until the key and the URL are both the new ones, so
-    // neither key ever reaches the other URL (CDEN-108).
-    this.deps.onKeyChanging?.();
+  save(req: SaveItsaplanRequest): Promise<SaveItsaplanResponse> {
+    // In the queue from the start, so saves and disconnects apply in the order they arrived.
+    return this.exclusive(async () => {
+      const account = await this.test(req);
+      if (req.agentUserId !== undefined && account.userId !== req.agentUserId) {
+        throw new ServiceError(
+          422,
+          "itsaplan_wrong_agent",
+          `This key belongs to ${account.username ? `@${account.username}` : account.name}, not to the agent you picked`,
+        );
+      }
+      // Project trackers hold their requests until the key and the URL are both the new ones, so
+      // neither key ever reaches the other URL (CDEN-108).
+      this.deps.onKeyChanging?.();
+      await this.replace(req.key, req.baseUrl);
+      this.deps.onKeyChanged?.();
+      return { ...(await this.status()), account };
+    });
+  }
+
+  /** Remove the key from the keychain (the base URL stays). */
+  disconnect(): Promise<ItsaplanIntegrationStatus> {
+    return this.exclusive(async () => {
+      try {
+        await this.deps.secrets.delete("itsaplan.token");
+      } finally {
+        this.deps.onKeyChanged?.();
+      }
+      return this.status();
+    });
+  }
+
+  /**
+   * Saves and disconnects run one at a time, so the hold of one never ends inside another and the
+   * keychain never pairs one save's key with another's URL (CDEN-109).
+   */
+  private writing: Promise<unknown> = Promise.resolve();
+  private exclusive<T>(write: () => Promise<T>): Promise<T> {
+    const run = this.writing.then(write, write);
+    this.writing = run.catch(() => {});
+    return run;
+  }
+
+  /**
+   * Write the key, then the URL. If the URL step fails, the previous key (and URL) go back before
+   * the hold ends, so the new key never goes to the old URL. If putting them back fails too, the
+   * hold stays: trackers send nothing until the next save or disconnect.
+   */
+  private async replace(key: string, baseUrl: string): Promise<void> {
+    const previousKey = await this.deps.secrets.get("itsaplan.token");
+    const previousUrl = this.deps.settings.get().integrations.itsaplan.baseUrl;
     try {
-      await this.deps.secrets.set("itsaplan.token", req.key);
-      if (this.deps.settings.get().integrations.itsaplan.baseUrl !== req.baseUrl) {
-        const settings = this.deps.settings.update({
-          integrations: { itsaplan: { baseUrl: req.baseUrl } },
-        });
+      await this.deps.secrets.set("itsaplan.token", key);
+      if (previousUrl !== baseUrl) {
+        const settings = this.deps.settings.update({ integrations: { itsaplan: { baseUrl } } });
         this.deps.store.append([
           { type: "settings.updated", sessionId: null, payload: { settings } },
         ]);
       }
-    } finally {
+    } catch (error) {
+      if (previousKey === null) await this.deps.secrets.delete("itsaplan.token");
+      else await this.deps.secrets.set("itsaplan.token", previousKey);
+      // No event was appended (that is the last step), so the log already names the old URL.
+      if (this.deps.settings.get().integrations.itsaplan.baseUrl !== previousUrl) {
+        this.deps.settings.update({ integrations: { itsaplan: { baseUrl: previousUrl } } });
+      }
       this.deps.onKeyChanged?.();
+      throw error;
     }
-    return { ...(await this.status()), account };
-  }
-
-  /** Remove the key from the keychain (the base URL stays). */
-  async disconnect(): Promise<ItsaplanIntegrationStatus> {
-    await this.deps.secrets.delete("itsaplan.token");
-    this.deps.onKeyChanged?.();
-    return this.status();
   }
 
   /** A client for the given key and URL, falling back to the saved ones. */
