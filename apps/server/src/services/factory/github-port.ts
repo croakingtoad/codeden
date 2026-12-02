@@ -121,7 +121,10 @@ export interface FactoryCodeHost {
   /** The PR a session opened (or whose head is its branch), if known. */
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
-  /** Screenshots and test output attached to the PR (or its issue) with `attach_evidence`. */
+  /**
+   * Screenshots and test output attached with `attach_evidence` to the PR, and to its issue when
+   * `issueNumber` is given: pass it only for an issue on GitHub (`FactoryIssues.issueOnCodeHost`).
+   */
   evidence(projectId: string, prNumber: number, issueNumber: number | null): Promise<PrEvidence>;
   merge(
     projectId: string,
@@ -186,6 +189,26 @@ export const VISION_BRANCH = "codeden/vision";
 
 const IMAGE_LINK = /\.(png|jpe?g|gif|webp)\?raw=true/i;
 const TEST_OUTPUT = /<summary>Test output<\/summary>/i;
+
+/**
+ * Marks in `found` what CodeDen's own `attach_evidence` comments among `comments` hold. Only
+ * comments by `viewer` (CodeDen's login where they were written) count, since anyone can comment;
+ * with `viewer` unknown, any author does.
+ */
+export function addEvidence(
+  found: PrEvidence,
+  comments: { author?: string | null; body?: string | null }[],
+  viewer: string | null,
+): void {
+  const me = viewer?.toLowerCase() ?? null;
+  for (const c of comments) {
+    const body = c.body ?? "";
+    if (!body.startsWith(EVIDENCE_HEADING)) continue;
+    if (me && c.author?.toLowerCase() !== me) continue;
+    if (IMAGE_LINK.test(body)) found.screenshots = true;
+    if (TEST_OUTPUT.test(body)) found.testOutput = true;
+  }
+}
 
 /** `FactoryCodeHost` over the real `GithubService` (Octokit, the PR projection). */
 export class GithubFactoryCodeHost implements FactoryCodeHost {
@@ -270,7 +293,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
     const repo = this.github.githubRepo(projectId);
     const found: PrEvidence = { screenshots: false, testOutput: false };
     // Evidence comments are on GitHub, written as the account CodeDen signs in with there.
-    const viewer = (await this.viewerLogin())?.toLowerCase() ?? null;
+    const viewer = await this.viewerLogin();
     for (const number of [prNumber, ...(issueNumber ? [issueNumber] : [])]) {
       const comments = await this.github.client.run(async (o) =>
         o.paginate(o.rest.issues.listComments, {
@@ -280,14 +303,11 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
           per_page: 100,
         }),
       );
-      // Only CodeDen's own evidence comments count (anyone can comment on a public repo).
-      for (const c of comments) {
-        const body = c.body ?? "";
-        if (!body.startsWith(EVIDENCE_HEADING)) continue;
-        if (viewer && c.user?.login?.toLowerCase() !== viewer) continue;
-        if (IMAGE_LINK.test(body)) found.screenshots = true;
-        if (TEST_OUTPUT.test(body)) found.testOutput = true;
-      }
+      addEvidence(
+        found,
+        comments.map((c) => ({ author: c.user?.login, body: c.body })),
+        viewer,
+      );
       if (found.screenshots && found.testOutput) break;
     }
     return found;

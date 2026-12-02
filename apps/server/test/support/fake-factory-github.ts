@@ -186,6 +186,15 @@ export class FakeFactoryGithub implements FactoryGithub {
     return pr.linkedIssues.includes(issue.number);
   }
 
+  /** Issues are on GitHub here, so `evidence` covers them. */
+  issueOnCodeHost(_projectId: string): boolean {
+    return true;
+  }
+
+  async issueEvidence(_projectId: string, _number: number): Promise<PrEvidence> {
+    return { screenshots: false, testOutput: false };
+  }
+
   /** Close an issue on GitHub, as the sync would project it. */
   closeIssue(number: number, stateReason: GithubIssue["stateReason"] = "completed"): void {
     const issue = this.issues.find((i) => i.number === number);
