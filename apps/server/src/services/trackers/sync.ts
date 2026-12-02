@@ -4,6 +4,7 @@ import type {
   NewEvent,
   Project,
   TrackerIssue,
+  TrackerKind,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
@@ -24,6 +25,11 @@ export interface TrackerSyncDeps {
    * GitHub Issues: `GithubSync` polls them with their PRs, through `poll`). This loop skips them.
    */
   polledElsewhere?: (project: Project) => boolean;
+  /**
+   * Whether this loop polls a tracker kind. Default: unless `CODEDEN_<KIND>_SYNC=0`
+   * (`CODEDEN_ITSAPLAN_SYNC=0`), the same switch as `CODEDEN_GITHUB_SYNC=0`.
+   */
+  syncs?: (kind: TrackerKind) => boolean;
   /** Poll interval (default 60 s). */
   intervalMs?: number;
   /** How often the scheduler checks for due projects (default 5 s). */
@@ -146,16 +152,19 @@ export class TrackerSync {
     }
   }
 
-  /** Projects this loop polls: a readable tracker, not archived, not polled elsewhere. */
+  /** Projects this loop polls: a readable tracker it syncs, not archived, not polled elsewhere. */
   private own(): Project[] {
-    return this.deps
-      .projects()
-      .filter(
-        (p) =>
-          p.archivedAt === null &&
-          this.deps.trackers.forProject(p) !== null &&
-          !this.deps.polledElsewhere?.(p),
+    const syncs =
+      this.deps.syncs ?? ((kind) => process.env[`CODEDEN_${kind.toUpperCase()}_SYNC`] !== "0");
+    return this.deps.projects().filter((p) => {
+      const tracker = this.deps.trackers.forProject(p);
+      return (
+        p.archivedAt === null &&
+        tracker !== null &&
+        syncs(tracker.kind) &&
+        !this.deps.polledElsewhere?.(p)
       );
+    });
   }
 
   private schedule(projectId: string) {

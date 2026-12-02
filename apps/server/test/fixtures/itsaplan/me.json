@@ -1,0 +1,36 @@
+{
+  "endpoint": "GET /me",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/me",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "authenticated": true,
+      "user": {
+        "id": "19055cdf-2eef-48b5-ba75-be215b08cf73",
+        "name": "Qwenny",
+        "email": "<agent-user-id>@agents.local",
+        "emailVerified": false,
+        "image": null,
+        "createdAt": "2026-11-03T22:35:14.517Z",
+        "updatedAt": "2026-11-03T22:35:14.517Z",
+        "username": "qwenny",
+        "displayUsername": null,
+        "role": "user",
+        "active": true,
+        "timezone": "UTC",
+        "isAgent": true
+      }
+    }
+  },
+  "notes": [
+    "Auth is the x-api-key header. \"Authorization: Bearer <key>\" is NOT accepted on REST: it returns 200 {\"authenticated\":false}.",
+    "An agent key reports user.isAgent=true; username is the @-mention handle."
+  ]
+}

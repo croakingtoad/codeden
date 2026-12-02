@@ -1,0 +1,33 @@
+{
+  "endpoint": "GET /projects/:projectKey/cycles",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised) (empty: no cycles exist on the instance) + item shape derived from code itsaplan apps/api/src/modules/cycles/model.ts:22",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/cycles",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": []
+  },
+  "itemShape": {
+    "id": 1,
+    "projectId": 8,
+    "name": "Cycle 1",
+    "goal": "",
+    "startDate": "2026-12-01",
+    "endDate": "2026-12-14",
+    "completedAt": null,
+    "status": "<string>",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "progress": {
+      "completed": 0,
+      "canceled": 0,
+      "total": 0
+    }
+  },
+  "notes": ["GET /cycles lists cycles in every project (cross-project variant)."]
+}

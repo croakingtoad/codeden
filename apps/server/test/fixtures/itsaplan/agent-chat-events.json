@@ -1,0 +1,40 @@
+{
+  "endpoint": "POST /agent-chats/:messageId/events",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/chat/index.ts:191, modules/agents/chat/model.ts:76 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-chats/5678/events",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "sessionId": "<local coding agent session id, max 200 chars>",
+      "events": [
+        {
+          "type": "TEXT_MESSAGE_START",
+          "messageId": "m1",
+          "role": "assistant"
+        },
+        {
+          "type": "TEXT_MESSAGE_CONTENT",
+          "messageId": "m1",
+          "delta": "Hello."
+        },
+        {
+          "type": "TEXT_MESSAGE_END",
+          "messageId": "m1"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "canceled": false
+    }
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "No attempt/offset here (unlike runs). sessionId is reported once so later messages resume it."
+  ]
+}

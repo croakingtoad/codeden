@@ -1,0 +1,123 @@
+{
+  "endpoint": "GET /projects/:projectKey/issues",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/issues",
+    "query": {
+      "updatedFrom": "2026-12-01T00:00:00.000Z",
+      "sort": "updated",
+      "dir": "asc",
+      "limit": "3"
+    },
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "id": 399,
+        "sequenceNumber": 23,
+        "identifier": "CDEN-23",
+        "title": "Upstream approval request to human (agents never submit upstream)",
+        "columnId": 46,
+        "position": 21000,
+        "typeId": 36,
+        "initiativeId": 2,
+        "cycleId": null,
+        "parentId": 378,
+        "parent": {
+          "id": 378,
+          "identifier": "CDEN-2",
+          "title": "E001: PR A — Tracker seam + GitHub adapter (upstream candidate)"
+        },
+        "assigneeUserId": null,
+        "delegateUserId": null,
+        "priority": "high",
+        "dueDate": null,
+        "estimatePoints": null,
+        "estimateMinutes": null,
+        "loggedMinutes": 0,
+        "labelIds": [],
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:02.792Z",
+        "updatedAt": "2026-12-01T16:32:17.949Z",
+        "statusSince": "2026-11-30T20:34:02.792Z",
+        "completedAt": null,
+        "source": null
+      },
+      {
+        "id": 385,
+        "sequenceNumber": 9,
+        "identifier": "CDEN-9",
+        "title": "Sync the fork and record pre-change parity baselines",
+        "columnId": 48,
+        "position": 1000,
+        "typeId": 36,
+        "initiativeId": 2,
+        "cycleId": null,
+        "parentId": 378,
+        "parent": {
+          "id": 378,
+          "identifier": "CDEN-2",
+          "title": "E001: PR A — Tracker seam + GitHub adapter (upstream candidate)"
+        },
+        "assigneeUserId": "19055cdf-2eef-48b5-ba75-be215b08cf73",
+        "delegateUserId": null,
+        "priority": "high",
+        "dueDate": null,
+        "estimatePoints": null,
+        "estimateMinutes": null,
+        "loggedMinutes": 0,
+        "labelIds": [],
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:02.516Z",
+        "updatedAt": "2026-12-01T16:33:54.154Z",
+        "statusSince": "2026-12-01T16:33:54.158Z",
+        "completedAt": null,
+        "source": null
+      },
+      {
+        "id": 400,
+        "sequenceNumber": 24,
+        "identifier": "CDEN-24",
+        "title": "Spike: confirm the itsaplan API surface the adapter needs",
+        "columnId": 48,
+        "position": 2000,
+        "typeId": 38,
+        "initiativeId": 2,
+        "cycleId": null,
+        "parentId": 379,
+        "parent": {
+          "id": 379,
+          "identifier": "CDEN-3",
+          "title": "E002: PR B — itsaplan adapter core"
+        },
+        "assigneeUserId": "19055cdf-2eef-48b5-ba75-be215b08cf73",
+        "delegateUserId": null,
+        "priority": "high",
+        "dueDate": null,
+        "estimatePoints": null,
+        "estimateMinutes": null,
+        "loggedMinutes": 0,
+        "labelIds": [],
+        "archived": false,
+        "createdAt": "2026-11-30T20:34:02.810Z",
+        "updatedAt": "2026-12-01T16:33:55.034Z",
+        "statusSince": "2026-12-01T16:33:55.037Z",
+        "completedAt": null,
+        "source": null
+      }
+    ]
+  },
+  "notes": [
+    "updatedFrom is INCLUSIVE (gte, itsaplan apps/api/src/modules/issues/service.ts:518); updatedTo is exclusive (lt). A watermark poll will see the boundary issue again: dedupe by id+updatedAt.",
+    "limit defaults to 50 and accepts 1-500 (itsaplan apps/api/src/modules/issues/model.ts:643). The live call without limit returned exactly 50 items.",
+    "There is NO cursor/offset. Page by moving updatedFrom to the last updatedAt seen with sort=updated&dir=asc.",
+    "sort: position | updated | created | dueDate | priority. dir defaults to asc. Omitting sort gives most recently updated first.",
+    "Archived issues are excluded unless includeArchived=true. Other filters: columnId, typeId, cycleId, parentId, assigneeUserId, labelIds (comma list, all must match), createdFrom/To, dueFrom/To, blocked.",
+    "Response is a bare array of list rows (no description, links or checklists: fetch GET /issues/:id for those)."
+  ]
+}

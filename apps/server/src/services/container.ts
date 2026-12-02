@@ -120,7 +120,7 @@ export interface ServicesOptions {
     AutomationServiceDeps,
     "now" | "scheduler" | "templatesDir" | "rescanMs" | "fetch"
   >;
-  /** The issue trackers projects resolve (plan §4.1); by default the GitHub tracker alone. */
+  /** The issue trackers projects resolve (plan §4.1); by default GitHub Issues and itsaplan. */
   trackers?: TrackerRegistry;
   /** Factory loop timings and its GitHub port (§10.1; tests pass a scripted GitHub). */
   factory?: FactoryOptions & { github?: FactoryGithub };

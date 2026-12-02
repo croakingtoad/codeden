@@ -65,6 +65,18 @@ export interface MainSince {
   complete: boolean;
 }
 
+/** A merged pull request, as `FactoryIssues.closes` reads it. */
+export interface MergedPr {
+  ref: GitHubPrRef;
+  /** Issue numbers the code host itself links as closed by it (GitHub's "Fixes #n"). */
+  linkedIssues: number[];
+  /**
+   * Its title and commit headlines, for a tracker's closing keywords (`Fixes CDEN-12`). The
+   * projection keeps no PR body, so a keyword only in the body is not seen here.
+   */
+  text: string;
+}
+
 /** Commit-level CI state, for watching main after a merge. */
 export type CommitChecks = ChecksState;
 
@@ -102,10 +114,10 @@ export interface FactoryCodeHost {
   /** A PR as last synced (projection, no API call); null when unknown. */
   prRef(projectId: string, number: number): GitHubPrRef | null;
   /**
-   * A merged PR that closes the issue (it links it with "Fixes #n"), from the projection; null
-   * when none is known.
+   * Recently merged PRs from the projection (no API call), with what can name the issues they
+   * close; `FactoryIssues.closes` decides which issue each one closes.
    */
-  mergedPrClosing(projectId: string, issueNumber: number): GitHubPrRef | null;
+  mergedPrs(projectId: string): MergedPr[];
   /** The PR a session opened (or whose head is its branch), if known. */
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
@@ -200,11 +212,15 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
     return pr ? { number: pr.number, url: pr.url, state: pr.state, title: pr.title } : null;
   }
 
-  mergedPrClosing(projectId: string, issueNumber: number): GitHubPrRef | null {
-    const pr = this.github.data
+  mergedPrs(projectId: string): MergedPr[] {
+    return this.github.data
       .prs(projectId, "closed", 200)
-      .find((p) => p.state === "merged" && p.linkedIssues.includes(issueNumber));
-    return pr ? { number: pr.number, url: pr.url, state: pr.state, title: pr.title } : null;
+      .filter((p) => p.state === "merged")
+      .map((p) => ({
+        ref: { number: p.number, url: p.url, state: p.state, title: p.title },
+        linkedIssues: p.linkedIssues,
+        text: [p.title, ...p.commits.map((c) => c.message)].join("\n"),
+      }));
   }
 
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null {

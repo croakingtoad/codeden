@@ -1,0 +1,24 @@
+{
+  "endpoint": "POST /agent-runs/:runId/heartbeat",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:38, modules/agents/runner/model.ts:24,49 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-runs/1234/heartbeat",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "attempt": 1
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "canceled": false
+    }
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "Body optional. 404 \"Run not found\" for an unknown run. canceled=true: kill the command and stop reporting."
+  ]
+}

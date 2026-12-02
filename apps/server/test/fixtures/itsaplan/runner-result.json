@@ -1,0 +1,29 @@
+{
+  "endpoint": "POST /agent-runs/:runId/result",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:78, modules/agents/runner/model.ts:28, modules/agents/model.ts:54 (not called live)",
+  "request": {
+    "method": "POST",
+    "path": "/agent-runs/1234/result",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    },
+    "body": {
+      "attempt": 1,
+      "status": "success",
+      "output": "<summary of what the run produced>",
+      "error": null,
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 300
+      }
+    }
+  },
+  "response": {
+    "status": 204,
+    "body": null
+  },
+  "notes": [
+    "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
+    "status: success | failed. A failure is not retried. usage optional/nullable."
+  ]
+}

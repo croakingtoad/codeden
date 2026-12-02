@@ -796,6 +796,8 @@ export const SecretKey = z.enum([
   "anthropic.apiKey",
   /** Fallback GitHub token when `gh auth token` is unavailable (§9). */
   "github.token",
+  /** itsaplan API key, sent as `x-api-key` by the server only; never put in an agent's env. */
+  "itsaplan.token",
 ]);
 export type SecretKey = z.infer<typeof SecretKey>;
 

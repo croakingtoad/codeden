@@ -163,6 +163,19 @@ describe("TrackerSync", () => {
     expect(tracker.cursors.at(-1)).toBe("2026-12-01T10:07:00.000Z");
   });
 
+  it("doesn't poll a tracker kind whose sync is switched off", async () => {
+    const off = new TrackerSync({
+      trackers: new TrackerRegistry([tracker as unknown as IssueTracker]),
+      store: new GithubStore(database.db),
+      events: store,
+      projects: () => database.db.select().from(projects).all().map(rowToProject),
+      syncs: (kind) => kind !== "itsaplan",
+    });
+    await off.syncProject("p1");
+    expect(tracker.cursors).toEqual([]);
+    expect(types()).toEqual(["project.created"]);
+  });
+
   it("keeps the synced issues when the project is left with no tracker", async () => {
     await sync.syncProject("p1");
     saveProject(null);

@@ -1,0 +1,563 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Project, ProjectTracker } from "@codeden/contracts";
+
+/**
+ * An in-process itsaplan for tests (CDEN-29, FR-I6), plugged into `ItsaplanClient` as `fetch`.
+ * It answers the routes the adapter calls (`client.ts`, `sync.ts`, `write.ts`) with the shapes
+ * and error messages of the CDEN-24 fixtures in `test/fixtures/itsaplan`, and keeps a board
+ * marker (`board:<projectId>`) that moves on every issue or label change, as itsaplan's does.
+ */
+
+const FIXTURES = join(import.meta.dirname, "../fixtures/itsaplan");
+
+function fixture<T>(name: string): T {
+  return (JSON.parse(readFileSync(join(FIXTURES, name), "utf8")) as { response: { body: T } })
+    .response.body;
+}
+
+interface FakeUser {
+  userId: string;
+  username: string;
+  name: string;
+  kind: "member" | "agent";
+}
+
+interface FakeIssue {
+  id: number;
+  sequenceNumber: number;
+  title: string;
+  description: string | null;
+  columnId: number;
+  typeId: number | null;
+  labelIds: number[];
+  parentId: number | null;
+  cycleId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  statusSince: string;
+  archivedAt: string | null;
+}
+
+interface FakeEntry {
+  id: number;
+  issueId: number;
+  kind: "comment" | "activity";
+  action: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  body: string | null;
+  createdAt: string;
+}
+
+interface FakeChecklist {
+  id: number;
+  issueId: number;
+  title: string;
+  items: Array<{ id: number; content: string; done: boolean }>;
+}
+
+type ProjectBody = {
+  project: { id: number; key: string; teamRef: string; requireClosedChecklists: boolean };
+  columns: Array<{ id: number; stateType: string }>;
+  labels: Array<{ id: number; projectId: number; groupId: null; name: string; color: string }>;
+  assignees: Array<Record<string, unknown> & { userId: string; username: string }>;
+} & Record<string, unknown>;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface FakeItsaplanOptions {
+  /** The API key requests must carry as `x-api-key`. */
+  key?: string;
+  /** The account the key belongs to (the author of what CodeDen writes). */
+  viewer?: string;
+}
+
+export class FakeItsaplan {
+  readonly key: string;
+  readonly project: ProjectBody;
+  readonly viewer: FakeUser;
+  readonly issues = new Map<number, FakeIssue>();
+  readonly entries: FakeEntry[] = [];
+  readonly checklists: FakeChecklist[] = [];
+  readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
+  /** Every request, `METHOD /path?query`, for tests that count calls. */
+  readonly requests: string[] = [];
+  private readonly users = new Map<string, FakeUser>();
+  private rev = 0;
+  private clock = Date.parse("2026-12-01T09:00:00.000Z");
+  private nextId = 1000;
+
+  constructor(opts: FakeItsaplanOptions = {}) {
+    this.key = opts.key ?? "itsaplan-test-key";
+    this.project = fixture<ProjectBody>("project.json");
+    for (const a of this.project.assignees) {
+      this.users.set(a.username, {
+        userId: a.userId,
+        username: a.username,
+        name: String(a.name ?? a.username),
+        kind: a.kind === "agent" ? "agent" : "member",
+      });
+    }
+    this.viewer = this.user(opts.viewer ?? "codeden", "agent");
+  }
+
+  get projectKey(): string {
+    return this.project.project.key;
+  }
+
+  /** A project member (created on first use). */
+  user(username: string, kind: FakeUser["kind"] = "member"): FakeUser {
+    let user = this.users.get(username);
+    if (!user) {
+      user = { userId: `user-${username}`, username, name: username, kind };
+      this.users.set(username, user);
+      this.project.assignees.push({ ...user, image: null, canAssign: true });
+      this.bump();
+    }
+    return user;
+  }
+
+  /** A label the project has (created on first use); its id. */
+  label(name: string): number {
+    const found = this.project.labels.find((l) => l.name === name);
+    if (found) return found.id;
+    const label = {
+      id: this.id(),
+      projectId: this.project.project.id,
+      groupId: null,
+      name,
+      color: "#6b7280",
+    };
+    this.project.labels.push(label);
+    this.bump();
+    return label.id;
+  }
+
+  /** The first column of a stateType, in board order. */
+  column(stateType: string): number {
+    const column = this.project.columns.find((c) => c.stateType === stateType);
+    if (!column) throw new Error(`no ${stateType} column`);
+    return column.id;
+  }
+
+  /** An issue someone filed, in the first backlog column. */
+  addIssue(input: {
+    title: string;
+    description?: string | null;
+    labels?: string[];
+    author?: string;
+    columnId?: number;
+  }): FakeIssue {
+    const now = this.tick();
+    const issue: FakeIssue = {
+      id: this.id(),
+      sequenceNumber: this.nextNumber(),
+      title: input.title,
+      description: input.description ?? null,
+      columnId: input.columnId ?? this.column("backlog"),
+      typeId: null,
+      labelIds: (input.labels ?? []).map((name) => this.label(name)),
+      parentId: null,
+      cycleId: null,
+      createdAt: now,
+      updatedAt: now,
+      statusSince: now,
+      archivedAt: null,
+    };
+    this.issues.set(issue.id, issue);
+    this.log(issue.id, "activity", this.user(input.author ?? "ann"), null, "created");
+    this.bump();
+    return issue;
+  }
+
+  /** Someone edits the issue: it moves to the top of `updatedFrom` and the board marker moves. */
+  touch(issueId: number, change: (issue: FakeIssue) => void = () => {}): void {
+    const issue = this.mustIssue(issueId);
+    change(issue);
+    issue.updatedAt = this.tick();
+    this.bump();
+  }
+
+  /** Someone comments. itsaplan doesn't move the issue's `updatedAt` for a comment. */
+  addComment(issueId: number, author: string, body: string): FakeEntry {
+    return this.log(this.mustIssue(issueId).id, "comment", this.user(author), body);
+  }
+
+  /** The issue by its project number. */
+  byNumber(number: number): FakeIssue | undefined {
+    return [...this.issues.values()].find((i) => i.sequenceNumber === number);
+  }
+
+  readonly fetch: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? "GET";
+    const path = url.pathname.replace(/^\/api/, "");
+    this.requests.push(`${method} ${path}${url.search}`);
+    const headers = new Headers(init?.headers);
+    if (headers.get("x-api-key") !== this.key) return json(401, { authenticated: false });
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+    try {
+      const result = this.route(method, path, url.searchParams, body as Record<string, unknown>);
+      return json(result.status ?? 200, result.body);
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return json(error.status, { error: error.message, ...(error.code && { code: error.code }) });
+    }
+  };
+
+  private route(
+    method: string,
+    path: string,
+    q: URLSearchParams,
+    body: Record<string, unknown> = {},
+  ): { status?: number; body: unknown } {
+    const seg = path.split("/").filter(Boolean).map(decodeURIComponent);
+    const r = `${method} /${seg.map((s, i) => (i > 0 && /^\d+$/.test(s) ? ":n" : s)).join("/")}`;
+    const n = Number(seg.find((s, i) => i > 0 && /^\d+$/.test(s)));
+    if (seg[0] === "projects" && seg[1] !== this.projectKey) {
+      throw new HttpError(404, "Project not found");
+    }
+    switch (r) {
+      case "GET /me": {
+        const me = fixture<{ user: object }>("me.json");
+        return { body: { ...me, user: { ...me.user, ...this.meUser() } } };
+      }
+      case "GET /sync/rev":
+        return { body: { revs: this.revs(q.get("scopes") ?? "") } };
+      case `GET /projects/${this.projectKey}`:
+        return { body: this.project };
+      case `GET /projects/${this.projectKey}/issues`:
+        return { body: this.list(q) };
+      case `GET /projects/${this.projectKey}/issues/archived`:
+        return {
+          body: this.sorted((i) => i.archivedAt !== null)
+            .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""))
+            .map((i) => this.detail(i)),
+        };
+      case `GET /projects/${this.projectKey}/issues/:n`:
+        return { body: this.detail(this.byNumber(n) ?? notFound("Issue")) };
+      case `POST /projects/${this.projectKey}/issues`:
+        return { status: 201, body: this.detail(this.create(body)) };
+      case `POST /projects/${this.projectKey}/labels`:
+        return { status: 201, body: this.createLabel(String(body.name ?? "")) };
+      case "GET /issues/:n":
+        return { body: this.detail(this.mustIssue(n)) };
+      case "PATCH /issues/:n":
+        return { body: this.detail(this.update(this.mustIssue(n), body)) };
+      case "GET /issues/:n/feed":
+        return { body: this.feed(this.mustIssue(n).id, q) };
+      case "GET /issues/:n/feed/counts":
+        return { body: this.counts(this.mustIssue(n).id) };
+      case "POST /issues/:n/comments": {
+        const entry = this.log(this.mustIssue(n).id, "comment", this.viewer, String(body.body));
+        return { status: 201, body: entryJson(entry) };
+      }
+      case "POST /issues/:n/links":
+        return { status: 201, body: this.link(this.mustIssue(n).id, body) };
+      case "POST /issues/:n/checklists": {
+        const list = { id: this.id(), issueId: this.mustIssue(n).id, title: String(body.title) };
+        this.checklists.push({ ...list, items: [] });
+        return { status: 201, body: list };
+      }
+      case "POST /checklists/:n/items/batch":
+        return { status: 201, body: this.addItems(n, body) };
+      default:
+        throw new HttpError(404, "Not found");
+    }
+  }
+
+  private revs(scopes: string): Record<string, string> {
+    const revs: Record<string, string> = {};
+    for (const scope of scopes.split(",").filter(Boolean)) {
+      const [kind, id] = scope.split(":");
+      if (kind !== "board" || !/^\d+$/.test(id ?? "")) throw new HttpError(400, "Unknown scope");
+      // A valid scope with no rev row yet (another project here) reads "0".
+      revs[scope] = Number(id) === this.project.project.id && this.rev > 0 ? `${this.rev}` : "0";
+    }
+    return revs;
+  }
+
+  private list(q: URLSearchParams): unknown[] {
+    const limit = Number(q.get("limit") ?? 50);
+    if (!(limit >= 1 && limit <= 500)) throw new HttpError(400, "limit must be 1-500");
+    const from = q.get("updatedFrom");
+    const archived = q.get("includeArchived") === "true";
+    if (q.get("sort") !== "updated" || (q.get("dir") ?? "asc") !== "asc") {
+      throw new Error("the fake lists only sort=updated&dir=asc");
+    }
+    return this.sorted((i) => (archived || i.archivedAt === null) && (!from || i.updatedAt >= from))
+      .slice(0, limit)
+      .map((i) => this.row(i));
+  }
+
+  private sorted(keep: (issue: FakeIssue) => boolean): FakeIssue[] {
+    return [...this.issues.values()]
+      .filter(keep)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id - b.id);
+  }
+
+  private create(body: Record<string, unknown>): FakeIssue {
+    const columnId = Number(body.columnId);
+    if (!this.project.columns.some((c) => c.id === columnId)) {
+      throw new HttpError(400, "Column not found");
+    }
+    const labelIds = (body.labelIds as number[] | undefined) ?? [];
+    if (labelIds.some((id) => !this.project.labels.some((l) => l.id === id))) {
+      throw new HttpError(400, "Label not found");
+    }
+    const now = this.tick();
+    const issue: FakeIssue = {
+      id: this.id(),
+      sequenceNumber: this.nextNumber(),
+      title: String(body.title ?? ""),
+      description: typeof body.description === "string" ? body.description : null,
+      columnId,
+      typeId: typeof body.typeId === "number" ? body.typeId : null,
+      labelIds,
+      parentId: typeof body.parentId === "number" ? body.parentId : null,
+      cycleId: typeof body.cycleId === "number" ? body.cycleId : null,
+      createdAt: now,
+      updatedAt: now,
+      statusSince: now,
+      archivedAt: null,
+    };
+    if (!issue.title) throw new HttpError(400, "title is required");
+    this.issues.set(issue.id, issue);
+    this.log(issue.id, "activity", this.viewer, null, "created");
+    this.bump();
+    return issue;
+  }
+
+  private update(issue: FakeIssue, body: Record<string, unknown>): FakeIssue {
+    if (typeof body.columnId === "number" && body.columnId !== issue.columnId) {
+      const target = this.project.columns.find((c) => c.id === body.columnId);
+      if (!target) throw new HttpError(400, "Column not found");
+      const open = this.checklists
+        .filter((c) => c.issueId === issue.id)
+        .flatMap((c) => c.items.filter((i) => !i.done));
+      if (target.stateType === "completed" && open.length > 0) {
+        if (this.project.project.requireClosedChecklists) {
+          throw new HttpError(
+            409,
+            `Close the checklist items first: ${open.map((i) => i.content).join("; ")}`,
+            "checklist_open",
+          );
+        }
+      }
+      issue.columnId = target.id;
+      issue.statusSince = this.tick();
+    }
+    if (Array.isArray(body.labelIds)) issue.labelIds = body.labelIds as number[];
+    if (typeof body.title === "string") issue.title = body.title;
+    this.touch(issue.id);
+    return issue;
+  }
+
+  private createLabel(name: string) {
+    if (!name) throw new HttpError(400, "name is required");
+    if (this.project.labels.some((l) => l.name.toLowerCase() === name.toLowerCase())) {
+      throw new HttpError(409, "A label with this name already exists.");
+    }
+    const id = this.label(name);
+    return this.project.labels.find((l) => l.id === id);
+  }
+
+  private link(from: number, body: Record<string, unknown>) {
+    const to = this.mustIssue(Number(body.targetIssueId)).id;
+    const kind = String(body.kind);
+    if (
+      this.links.some((l) => (l.from === from && l.to === to) || (l.from === to && l.to === from))
+    ) {
+      throw new HttpError(409, "These issues are already linked");
+    }
+    const link = { id: this.id(), from, to, kind };
+    this.links.push(link);
+    this.bump();
+    return link;
+  }
+
+  private addItems(checklistId: number, body: Record<string, unknown>) {
+    const list = this.checklists.find((c) => c.id === checklistId) ?? notFound("Checklist");
+    const items = (body.items as Array<{ content: string }> | undefined) ?? [];
+    if (items.length < 1 || items.length > 100) throw new HttpError(422, "1-100 items");
+    const added = items.map((i) => ({ id: this.id(), content: i.content, done: false }));
+    list.items.push(...added);
+    return added;
+  }
+
+  /** Keyset paging like itsaplan's: `nextCursor` is `{ts, id}` of the last item, null at the end. */
+  private feed(issueId: number, q: URLSearchParams) {
+    const filter = q.get("filter");
+    const asc = q.get("order") === "asc";
+    const limit = Number(q.get("limit") ?? 25);
+    if (!(limit >= 1 && limit <= 100)) throw new HttpError(400, "limit must be 1-100");
+    const cursor = q.get("cursor");
+    const after = cursor ? (JSON.parse(cursor) as { ts: string; id: number }) : null;
+    const key = (e: FakeEntry) => `${e.createdAt}|${String(e.id).padStart(12, "0")}`;
+    const at = after ? `${after.ts}|${String(after.id).padStart(12, "0")}` : null;
+    const entries = this.entries
+      .filter((e) => e.issueId === issueId)
+      .filter((e) => (filter === "comments" ? e.kind === "comment" : true))
+      .filter((e) => (filter === "history" ? e.kind === "activity" : true))
+      .sort((a, b) => (asc ? 1 : -1) * key(a).localeCompare(key(b)))
+      .filter((e) => !at || (asc ? key(e) > at : key(e) < at));
+    const items = entries.slice(0, limit);
+    const last = items.at(-1);
+    const more = entries.length > limit && last;
+    return {
+      items: items.map(entryJson),
+      nextCursor: more ? { ts: last.createdAt, id: last.id } : null,
+    };
+  }
+
+  private counts(issueId: number) {
+    const mine = this.entries.filter((e) => e.issueId === issueId);
+    return {
+      comments: mine.filter((e) => e.kind === "comment").length,
+      worklog: 0,
+      history: mine.filter((e) => e.kind === "activity").length,
+    };
+  }
+
+  private row(issue: FakeIssue) {
+    const { description: _, archivedAt, ...rest } = issue;
+    return {
+      ...rest,
+      identifier: this.identifier(issue),
+      archived: archivedAt !== null,
+      assigneeUserId: null,
+      delegateUserId: null,
+      priority: null,
+      position: issue.sequenceNumber * 1000,
+    };
+  }
+
+  private detail(issue: FakeIssue) {
+    const linked = (id: number) => {
+      const other = this.mustIssue(id);
+      return { id, sequenceNumber: other.sequenceNumber, identifier: this.identifier(other) };
+    };
+    return {
+      ...issue,
+      projectId: this.project.project.id,
+      identifier: this.identifier(issue),
+      assigneeUserId: null,
+      delegateUserId: null,
+      priority: null,
+      links: this.links
+        .filter((l) => l.from === issue.id || l.to === issue.id)
+        .map((l) => ({
+          id: l.id,
+          kind: l.kind,
+          direction: l.from === issue.id ? "outward" : "inward",
+          issue: linked(l.from === issue.id ? l.to : l.from),
+        })),
+      parent: issue.parentId === null ? null : linked(issue.parentId),
+      subtasks: [...this.issues.values()]
+        .filter((i) => i.parentId === issue.id)
+        .map((i) => linked(i.id)),
+      checklists: this.checklists.filter((c) => c.issueId === issue.id),
+    };
+  }
+
+  private meUser() {
+    return { id: this.viewer.userId, name: this.viewer.name, username: this.viewer.username };
+  }
+
+  private identifier(issue: FakeIssue): string {
+    return `${this.projectKey}-${issue.sequenceNumber}`;
+  }
+
+  private log(
+    issueId: number,
+    kind: FakeEntry["kind"],
+    actor: FakeUser,
+    body: string | null,
+    action: string | null = null,
+  ): FakeEntry {
+    const entry: FakeEntry = {
+      id: this.id(),
+      issueId,
+      kind,
+      action,
+      actorUserId: actor.userId,
+      actorName: actor.name,
+      body,
+      createdAt: this.tick(),
+    };
+    this.entries.push(entry);
+    return entry;
+  }
+
+  private mustIssue(id: number): FakeIssue {
+    return this.issues.get(id) ?? notFound("Issue");
+  }
+
+  private nextNumber(): number {
+    return Math.max(0, ...[...this.issues.values()].map((i) => i.sequenceNumber)) + 1;
+  }
+
+  private bump(): void {
+    this.rev += 1;
+  }
+
+  private id(): number {
+    return this.nextId++;
+  }
+
+  /** A strictly later time on every call, so ordering by time is deterministic. */
+  private tick(): string {
+    this.clock += 1000;
+    return new Date(this.clock).toISOString();
+  }
+}
+
+/** The base URL tests give the fake (any origin works: requests never leave the process). */
+export const FAKE_ITSAPLAN_URL = "https://plan.test";
+
+/** A project's tracker config for the fake: CodeDen writes as the fake's viewer. */
+export function itsaplanTracker(
+  fake: FakeItsaplan,
+  missingLabels: "create" | "skip" = "create",
+): NonNullable<ProjectTracker> {
+  return {
+    kind: "itsaplan",
+    baseUrl: FAKE_ITSAPLAN_URL,
+    projectKey: fake.projectKey,
+    identity: {
+      itsaplanUserId: fake.viewer.userId,
+      username: fake.viewer.username,
+      actsAs: "pm",
+    },
+    missingLabels,
+  };
+}
+
+/** A CodeDen project tracking the fake's project (the fields the adapter reads). */
+export function itsaplanProject(fake: FakeItsaplan): Project {
+  return { id: "p-itsaplan", name: "Plan", tracker: itsaplanTracker(fake) } as Project;
+}
+
+function entryJson(entry: FakeEntry) {
+  return { ...entry, replyToId: null, payload: {}, editedAt: null, reactions: [] };
+}
+
+function notFound(what: string): never {
+  throw new HttpError(404, `${what} not found`);
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}

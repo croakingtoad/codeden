@@ -1,10 +1,13 @@
 import type { Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
+import { MemorySecretStore } from "../src/services/secrets";
 import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
+import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import {
   TestTracker,
   type TestTrackerOptions,
 } from "../src/services/trackers/testing/test-tracker";
+import { FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
 import { createGithubEnv } from "./support/github-env";
 import { type ContractHarness, describeTrackerContract } from "./support/tracker-contract";
 
@@ -32,6 +35,37 @@ describeTrackerContract("GithubIssuesTracker (fake GitHub)", () => {
       ),
     defineLabel: (name) => env.gh.repoLabels.add(name),
     close: () => env.close(),
+  };
+});
+
+// CDEN-29: the itsaplan adapter over the in-process fake itsaplan.
+describeTrackerContract("ItsaplanTracker (fake itsaplan)", () => {
+  const fake = new FakeItsaplan();
+  const secrets = new MemorySecretStore();
+  void secrets.set("itsaplan.token", fake.key);
+  const idOf = (ref: { number: number }) => {
+    const issue = fake.byNumber(ref.number);
+    if (!issue) throw new Error(`no issue ${ref.number}`);
+    return issue.id;
+  };
+  return {
+    tracker: new ItsaplanTracker({ secrets, fetch: fake.fetch }),
+    project: itsaplanProject(fake),
+    seed: ({ title, body = "", labels = [], author = "octo" }) => {
+      const issue = fake.addIssue({ title, description: body || null, labels, author });
+      return { number: issue.sequenceNumber, key: `${fake.projectKey}-${issue.sequenceNumber}` };
+    },
+    touch: (ref) =>
+      fake.touch(idOf(ref), (i) => {
+        i.title = `${i.title}!`;
+      }),
+    addComment: (ref, author, body) => {
+      fake.addComment(idOf(ref), author, body);
+    },
+    defineLabel: (name) => {
+      fake.label(name);
+    },
+    close: () => {},
   };
 });
 

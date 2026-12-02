@@ -1,0 +1,27 @@
+{
+  "endpoint": "any request made with an API key",
+  "source": "derived from code itsaplan apps/api/src/shared/key-rate-limit.ts:12-31, shared/auth-context.ts:62, mcp/mount.ts:76, modules/settings/service.ts:131, shared/lib.ts:109 (not called live)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/issues",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "retry-after": "42"
+    },
+    "body": {
+      "error": "Too many requests with this API key. Try again in 42 s.",
+      "code": "RATE_LIMITED"
+    }
+  },
+  "notes": [
+    "One fixed 60 s window per API key, started by its first request; default 1200 requests/minute (instance setting apiKeys.requestsPerMinute, 0 = unlimited).",
+    "REST and MCP share the same per-key counter; an MCP JSON-RPC batch counts each call.",
+    "Only the retry-after header (seconds) is sent. No X-RateLimit-* headers on any response, including 200s (checked live).",
+    "Windows are per api process: with several replicas the limit applies on each."
+  ]
+}

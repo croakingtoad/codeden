@@ -1,0 +1,33 @@
+{
+  "endpoint": "GET /sync/rev",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/sync/rev",
+    "query": {
+      "scopes": "board:8,documents:8,issue:400,agentRuns:8,inbox:8,runnerQueue:1,inbox:all"
+    },
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "revs": {
+        "board:8": "324",
+        "documents:8": "23",
+        "issue:400": "13",
+        "agentRuns:8": "43",
+        "inbox:8": "2",
+        "runnerQueue:1": "1,3,4,5,6,7,8:runner-queue:1=89,runner-queue:3=1659,runner-queue:4=5341,runner-queue:5=641,runner-queue:6=364,runner-queue:7=12,runner-queue:8=43:0::",
+        "inbox:all": "1=3,3=1,4=54,8=2"
+      }
+    }
+  },
+  "notes": [
+    "Scope kinds (itsaplan apps/api/src/modules/sync/service.ts:22-30): board:<projectId>, documents:<projectId>, issue:<issueId>, initiative:<id>, agentRuns:<projectId>, inbox:<projectId>, plus the literals runnerQueue:1 and inbox:all.",
+    "For a project use board:<projectId> (issues/columns/labels) and documents:<projectId>; projectId is GET /projects/:key body.project.id, not the key.",
+    "Values are opaque strings: compare with the previous value and refetch on change. An unknown scope kind or a bad id answers 400 {\"error\":\"Unknown scope\"} (sync/index.ts:42); \"0\" is only a valid scope that has no rev row yet (sync/service.ts:54). Max 20 scopes per call (400 above)."
+  ]
+}

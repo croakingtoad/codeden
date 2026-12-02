@@ -1,0 +1,130 @@
+{
+  "endpoint": "GET /projects/:projectKey/issues/:sequenceNumber",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised)",
+  "request": {
+    "method": "GET",
+    "path": "/projects/CDEN/issues/24",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": 400,
+      "projectId": 8,
+      "sequenceNumber": 24,
+      "identifier": "CDEN-24",
+      "typeId": 38,
+      "initiative": {
+        "id": 2,
+        "title": "Pluggable issue trackers in CodeDen (itsaplan first)",
+        "status": "planned"
+      },
+      "cycle": null,
+      "assigneeUserId": "19055cdf-2eef-48b5-ba75-be215b08cf73",
+      "delegateUserId": null,
+      "columnId": 48,
+      "parentId": 379,
+      "title": "Spike: confirm the itsaplan API surface the adapter needs",
+      "description": "Timeboxed (≤ 4 h). Verify every endpoint and payload the plan assumes before building on it.\n\n## Parent\nCDEN-3 — E002: PR B — itsaplan adapter core\n\n## Acceptance Criteria\n- [ ] Confirmed with request/response samples: `GET /sync/rev` scopes for a project, `GET /projects/:key/issues?updatedFrom&sort&dir`, issue detail incl. links/checklists/parent, activity endpoint with comments filter, label list + create, column list with stateType, cycles list, `GET /me`, agent list, documents linked to an issue\n- [ ] Runner claim/heartbeat/events/result shapes and `POST /agent-chats/claim` (exists: modules/agents/chat/index.ts:177) captured as fixtures\n- [ ] Rate-limit behaviour (429 headers) noted\n- [ ] Findings posted as a comment and saved as test fixtures for B06\n- [ ] Noted: `updatedFrom` is inclusive (issues/service.ts:518) and the list default limit is 50 (max 500)\n\n## Steps\n- Read ~/repos/itsaplan apps/api/src/modules/{issues,sync,agents/runner,cycles,documents} and docs/runner.md; exercise against the local instance\n\n## Dependencies\n- Blocked by: none\n- Blocks: CDEN-25 (B02), CDEN-57 (F01)\n\n## Technical Notes\nKey files: ~/repos/itsaplan (read only)\n\n## Estimate\n0.5 day\n\n## Source\nPRD: Pluggable issue trackers in CodeDen (CDEN doc 4): FR-I1…FR-I5, A4. Plan rev 3: §3, §5.4, §6.\n",
+      "priority": "high",
+      "estimatePoints": null,
+      "estimateMinutes": null,
+      "loggedMinutes": 0,
+      "startDate": null,
+      "dueDate": null,
+      "position": 2000,
+      "createdAt": "2026-11-30T20:34:02.810Z",
+      "updatedAt": "2026-12-01T16:33:55.034Z",
+      "archivedAt": null,
+      "statusSince": "2026-12-01T16:33:55.037Z",
+      "shareToken": null,
+      "shareExtended": false,
+      "shareExpiresAt": null,
+      "labelIds": [],
+      "fieldValues": [],
+      "source": null,
+      "fields": [
+        {
+          "fieldId": 11,
+          "name": "Ship",
+          "fieldType": "member",
+          "value": null,
+          "valueEnd": null,
+          "optionIds": []
+        },
+        {
+          "fieldId": 12,
+          "name": "Repo",
+          "fieldType": "text",
+          "value": null,
+          "valueEnd": null,
+          "optionIds": []
+        }
+      ],
+      "links": [
+        {
+          "id": 260,
+          "kind": "blocks",
+          "direction": "outward",
+          "issue": {
+            "id": 401,
+            "sequenceNumber": 25,
+            "identifier": "CDEN-25",
+            "title": "ItsaplanClient and keychain secret",
+            "columnId": 46,
+            "typeId": 36,
+            "archived": false,
+            "source": null
+          }
+        },
+        {
+          "id": 308,
+          "kind": "blocks",
+          "direction": "outward",
+          "issue": {
+            "id": 433,
+            "sequenceNumber": 57,
+            "identifier": "CDEN-57",
+            "title": "Runner claim loop and endpoint-URL detection",
+            "columnId": 46,
+            "typeId": 36,
+            "archived": false,
+            "source": null
+          }
+        }
+      ],
+      "watchers": [],
+      "parent": {
+        "id": 379,
+        "sequenceNumber": 3,
+        "identifier": "CDEN-3",
+        "title": "E002: PR B — itsaplan adapter core",
+        "columnId": 46,
+        "typeId": 34,
+        "archived": false,
+        "source": null
+      },
+      "subtasks": [],
+      "ancestors": [
+        {
+          "id": 379,
+          "sequenceNumber": 3,
+          "identifier": "CDEN-3",
+          "title": "E002: PR B — itsaplan adapter core",
+          "columnId": 46,
+          "typeId": 34,
+          "archived": false,
+          "source": null
+        }
+      ],
+      "checklists": [],
+      "development": [],
+      "repositoryIssue": null
+    }
+  },
+  "notes": [
+    "Resolves \"CDEN-24\" to the same body as GET /issues/:issueId; body.id is the internal id other calls take."
+  ]
+}

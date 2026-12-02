@@ -1,0 +1,224 @@
+import {
+  type Project,
+  type ProjectTracker,
+  type TrackerComment,
+  type TrackerIssue,
+  TrackerIssueDetails,
+  type TrackerStatus,
+} from "@codeden/contracts";
+import { ServiceError } from "../../errors";
+import type { SecretStore } from "../../secrets";
+import type {
+  CreateTrackerIssue,
+  IssueTracker,
+  LabelChange,
+  LabelResult,
+  TrackerCapabilities,
+  TrackerCursor,
+  TrackerIssueFull,
+  TrackerRef,
+  TrackerSyncResult,
+} from "../types";
+import { ItsaplanClient } from "./client";
+import { type ItsaplanIssue, issueUrl, toTrackerIssue } from "./map";
+import { ItsaplanSync } from "./sync";
+import { closingKeywordFor, ItsaplanWriter, parseClosingRefs } from "./write";
+
+type ItsaplanConfig = Extract<NonNullable<ProjectTracker>, { kind: "itsaplan" }>;
+
+/**
+ * What the PR B adapter does. Hierarchy, phases, dependencies and checklists are read back with
+ * PR D (CDEN-39); until then they are off, and `createIssue` leaves those fields out.
+ */
+export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
+  labels: true,
+  createLabels: true,
+  stateReasons: true,
+  issueTypes: true,
+  hierarchy: 0,
+  phases: false,
+  dependencies: false,
+  checklists: false,
+  priority: false,
+  conditionalPolling: true,
+  nativePrLinking: false,
+  runnerClaim: false,
+};
+
+/** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
+const RECENT_COMMENTS = 20;
+
+export interface ItsaplanTrackerDeps {
+  /** The keychain; the API key is `itsaplan.token`. */
+  secrets: SecretStore;
+  /** Tests pass a fake itsaplan. */
+  fetch?: typeof fetch;
+  log?: (message: string) => void;
+}
+
+/**
+ * itsaplan behind the tracker seam (FR-I1…FR-I6): `ItsaplanSync` for the reads `TrackerSync`
+ * needs, `ItsaplanWriter` for writes and people, both over one `ItsaplanClient` per base URL.
+ * The project's `tracker.baseUrl` is the API base and the web origin of its issue links.
+ */
+export class ItsaplanTracker implements IssueTracker {
+  readonly kind = "itsaplan" as const;
+  readonly capabilities = ITSAPLAN_CAPABILITIES;
+
+  private readonly clients = new Map<string, { client: ItsaplanClient; sync: ItsaplanSync }>();
+  /** One writer per project and config, so its "logged once" state lasts. */
+  private readonly writers = new Map<string, { config: string; writer: ItsaplanWriter }>();
+  /** Project key → team ref, once the project was read (for links without a request). */
+  private readonly teamRefs = new Map<string, string>();
+
+  constructor(private readonly deps: ItsaplanTrackerDeps) {}
+
+  async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
+    const result = await this.syncOf(project).sync(project, cursor);
+    await this.rememberTeam(project);
+    return result;
+  }
+
+  newComments(project: Project, ref: TrackerRef, sinceCount: number): Promise<TrackerComment[]> {
+    return this.syncOf(project).newComments(project, ref, sinceCount);
+  }
+
+  async viewerLogin(project: Project): Promise<string | null> {
+    return configOf(project).identity.username;
+  }
+
+  async getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {
+    const { projectKey } = configOf(project);
+    const raw = await this.clientOf(project).get<ItsaplanIssue>(
+      `/projects/${encodeURIComponent(projectKey)}/issues/${ref.number}`,
+    );
+    const [comments, author, map] = await Promise.all([
+      this.newComments(project, ref, 0),
+      this.writerOf(project).issueAuthor(ref),
+      this.syncOf(project).projectCache(project).get(),
+    ]);
+    this.teamRefs.set(projectKey, map.raw.project.teamRef);
+    const issue = toTrackerIssue(
+      raw,
+      { projectId: project.id, project: map, webBaseUrl: configOf(project).baseUrl },
+      { comments: comments.length },
+    );
+    return TrackerIssueDetails.parse({
+      ...issue,
+      author: author.login,
+      recentComments: comments.slice(-RECENT_COMMENTS),
+    });
+  }
+
+  issueAuthor(project: Project, ref: TrackerRef) {
+    return this.writerOf(project).issueAuthor(ref);
+  }
+
+  commenters(project: Project, ref: TrackerRef) {
+    return this.writerOf(project).commenters(ref);
+  }
+
+  createIssue(project: Project, issue: CreateTrackerIssue): Promise<TrackerIssue> {
+    const caps = this.capabilities;
+    return this.writerOf(project).createIssue({
+      title: issue.title,
+      body: issue.body,
+      labels: issue.labels,
+      type: caps.issueTypes ? issue.type : undefined,
+      parent: caps.hierarchy > 0 ? issue.parent : undefined,
+      phase: caps.phases ? issue.phase : undefined,
+      blockedBy: caps.dependencies ? issue.blockedBy : undefined,
+      checklist: caps.checklists ? issue.checklist : undefined,
+    });
+  }
+
+  comment(project: Project, ref: TrackerRef, body: string) {
+    return this.writerOf(project).comment(ref, body);
+  }
+
+  setLabels(
+    project: Project,
+    ref: TrackerRef,
+    change: LabelChange,
+    opts: { missing: "create" | "skip" },
+  ): Promise<LabelResult> {
+    return this.writerOf(project).setLabels(ref, change, opts);
+  }
+
+  setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void> {
+    return this.writerOf(project).setStatus(ref, status);
+  }
+
+  /**
+   * The issue page `/<team>/issue/<KEY-N>` once the project was read; before that the
+   * `/project/<KEY>/issue/<N>` path, which itsaplan redirects to it.
+   */
+  issueUrl(project: Project, ref: TrackerRef): string {
+    const { baseUrl, projectKey } = configOf(project);
+    const team = this.teamRefs.get(projectKey);
+    if (team) return issueUrl(baseUrl, team, ref.key);
+    return `${baseUrl.replace(/\/+$/, "")}/project/${encodeURIComponent(projectKey)}/issue/${ref.number}`;
+  }
+
+  closingKeywordFor(ref: TrackerRef): string {
+    return closingKeywordFor(ref);
+  }
+
+  parseClosingRefs(text: string): string[] {
+    return parseClosingRefs(text);
+  }
+
+  private async rememberTeam(project: Project): Promise<void> {
+    const map = await this.syncOf(project).projectCache(project).get();
+    this.teamRefs.set(configOf(project).projectKey, map.raw.project.teamRef);
+  }
+
+  private entry(project: Project) {
+    const { baseUrl } = configOf(project);
+    let entry = this.clients.get(baseUrl);
+    if (!entry) {
+      const client = new ItsaplanClient({
+        secrets: this.deps.secrets,
+        baseUrl,
+        fetch: this.deps.fetch,
+      });
+      entry = { client, sync: new ItsaplanSync({ client, webBaseUrl: baseUrl }) };
+      this.clients.set(baseUrl, entry);
+    }
+    return entry;
+  }
+
+  private clientOf(project: Project): ItsaplanClient {
+    return this.entry(project).client;
+  }
+
+  private syncOf(project: Project): ItsaplanSync {
+    return this.entry(project).sync;
+  }
+
+  private writerOf(project: Project): ItsaplanWriter {
+    const tracker = configOf(project);
+    const config = JSON.stringify(tracker);
+    const kept = this.writers.get(project.id);
+    if (kept?.config === config) return kept.writer;
+    const writer = new ItsaplanWriter({
+      client: this.clientOf(project),
+      project: this.syncOf(project).projectCache(project),
+      projectKey: tracker.projectKey,
+      projectId: project.id,
+      webBaseUrl: tracker.baseUrl,
+      missingLabels: tracker.missingLabels,
+      identityUserId: tracker.identity.itsaplanUserId,
+      log: this.deps.log,
+    });
+    this.writers.set(project.id, { config, writer });
+    return writer;
+  }
+}
+
+function configOf(project: Project): ItsaplanConfig {
+  if (project.tracker?.kind !== "itsaplan") {
+    throw new ServiceError(409, "itsaplan_not_configured", `${project.name} doesn't use itsaplan`);
+  }
+  return project.tracker;
+}

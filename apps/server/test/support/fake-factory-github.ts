@@ -13,6 +13,7 @@ import type {
   FactoryPr,
   IssueAuthor,
   MainSince,
+  MergedPr,
   PrEvidence,
 } from "../../src/services/factory/github-port";
 
@@ -174,11 +175,15 @@ export class FakeFactoryGithub implements FactoryGithub {
     return this.prs.get(number)?.ref ?? null;
   }
 
-  mergedPrClosing(_projectId: string, issueNumber: number): GitHubPrRef | null {
-    const pr = [...this.prs.values()].find(
-      (p) => p.ref.state === "merged" && (p.linkedIssues ?? []).includes(issueNumber),
-    );
-    return pr?.ref ?? null;
+  mergedPrs(_projectId: string): MergedPr[] {
+    return [...this.prs.values()]
+      .filter((p) => p.ref.state === "merged")
+      .map((p) => ({ ref: p.ref, linkedIssues: p.linkedIssues ?? [], text: p.ref.title ?? "" }));
+  }
+
+  /** As on GitHub, which links a PR to the issues it closes itself (`nativePrLinking`). */
+  closes(_projectId: string, issue: { number: number }, pr: MergedPr): boolean {
+    return pr.linkedIssues.includes(issue.number);
   }
 
   /** Close an issue on GitHub, as the sync would project it. */

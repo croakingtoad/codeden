@@ -34,6 +34,7 @@ import type { SecretStore } from "../secrets";
 import type { SessionRepo } from "../sessions/repo";
 import * as issues from "../trackers/github/issues";
 import { GithubIssuesTracker } from "../trackers/github/tracker";
+import { ItsaplanTracker } from "../trackers/itsaplan/tracker";
 import { TrackerRegistry } from "../trackers/registry";
 import { TrackerSync } from "../trackers/sync";
 import { remoteWorkspaceFs } from "../workspace-fs/workspace-fs";
@@ -72,7 +73,7 @@ export interface GithubServiceDeps extends RunnerDeps {
   /** Poll intervals (ms): idle (default 60 s) and while a session PR is open (default 15 s). */
   idleIntervalMs?: number;
   activeIntervalMs?: number;
-  /** The issue trackers (default: GitHub Issues only). */
+  /** The issue trackers (default: GitHub Issues and itsaplan). */
   trackers?: TrackerRegistry;
   log?: (message: string) => void;
 }
@@ -113,6 +114,7 @@ export class GithubService {
           events: deps.store,
           viewerLogin: () => this.viewerLogin(),
         }),
+        new ItsaplanTracker({ secrets: deps.secrets, log: deps.log }),
       ]);
     const projects = () => deps.projects.list();
     this.trackerSync = new TrackerSync({

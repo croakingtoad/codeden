@@ -1,0 +1,105 @@
+{
+  "endpoint": "GET /teams/:teamId/ai-agents",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised) (trimmed to 2 of 8 agents)",
+  "request": {
+    "method": "GET",
+    "path": "/teams/1/ai-agents",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "id": 12,
+        "teamId": 1,
+        "projects": [
+          {
+            "id": 8,
+            "key": "CDEN",
+            "ref": "team.CDEN",
+            "name": "CodeDen"
+          }
+        ],
+        "userId": "fedc70aa-490c-4cd4-b7ae-f327e64306b1",
+        "name": "Claude Monet",
+        "username": "monet",
+        "kind": "external",
+        "modelCredentialId": null,
+        "model": null,
+        "instructions": "<agent instructions>",
+        "tools": [],
+        "temperature": null,
+        "reasoningEffort": null,
+        "maxSteps": null,
+        "runTimeoutSec": null,
+        "memoryEnabled": false,
+        "memoryLastMessages": null,
+        "triggerOnMention": true,
+        "triggerOnAssign": true,
+        "chatEnabled": false,
+        "fieldTriggers": [],
+        "delegationDelaySec": 0,
+        "ownerUserId": "00000000-0000-4000-8000-000000000001",
+        "ownerName": "human",
+        "runnerScope": "team",
+        "lastSeenAt": "2026-12-01T16:35:46.037Z",
+        "invocationUrl": null,
+        "createdAt": "2026-11-03T22:35:16.539Z",
+        "apiKeyStart": "<redacted>",
+        "modelProvider": null,
+        "actionCount": 17,
+        "skillCount": 0,
+        "toolCount": 0,
+        "canManage": false
+      },
+      {
+        "id": 15,
+        "teamId": 1,
+        "projects": [
+          {
+            "id": 8,
+            "key": "CDEN",
+            "ref": "team.CDEN",
+            "name": "CodeDen"
+          }
+        ],
+        "userId": "942ff0f7-efa0-4723-80cf-9ec81b93d070",
+        "name": "Freddy Frontend",
+        "username": "freddy",
+        "kind": "external",
+        "modelCredentialId": null,
+        "model": null,
+        "instructions": "<agent instructions>",
+        "tools": [],
+        "temperature": null,
+        "reasoningEffort": null,
+        "maxSteps": null,
+        "runTimeoutSec": null,
+        "memoryEnabled": false,
+        "memoryLastMessages": null,
+        "triggerOnMention": true,
+        "triggerOnAssign": true,
+        "chatEnabled": false,
+        "fieldTriggers": [],
+        "delegationDelaySec": 0,
+        "ownerUserId": "00000000-0000-4000-8000-000000000001",
+        "ownerName": "human",
+        "runnerScope": "team",
+        "lastSeenAt": "2026-12-01T16:35:46.034Z",
+        "invocationUrl": null,
+        "createdAt": "2026-11-10T20:44:29.120Z",
+        "apiKeyStart": "<redacted>",
+        "modelProvider": null,
+        "actionCount": 17,
+        "skillCount": 0,
+        "toolCount": 0,
+        "canManage": true
+      }
+    ]
+  },
+  "notes": [
+    "teamId comes from GET /projects/:key body.project.teamId. kind \"external\" agents are drained by a runner."
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "endpoint": "GET /issues/:issueId/checklists",
+  "source": "live GET 2026-12-01 against a local itsaplan instance (sanitised); sample from another project, CDEN has no checklists yet",
+  "request": {
+    "method": "GET",
+    "path": "/issues/100/checklists",
+    "headers": {
+      "x-api-key": "<ITSAPLAN_API_KEY>"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "id": 14,
+        "title": "Steps",
+        "position": 1000,
+        "items": [
+          {
+            "id": 54,
+            "content": "Add exponential backoff with a cap",
+            "done": false,
+            "position": 1000
+          },
+          {
+            "id": 55,
+            "content": "Honor Retry-After",
+            "done": false,
+            "position": 2000
+          },
+          {
+            "id": 56,
+            "content": "Set ok / offline / error status",
+            "done": false,
+            "position": 3000
+          },
+          {
+            "id": 57,
+            "content": "Test with simulated 429 and 500 responses",
+            "done": false,
+            "position": 4000
+          }
+        ]
+      }
+    ]
+  },
+  "notes": ["Same objects as issue detail checklists[]. Empty issue gives []."]
+}
