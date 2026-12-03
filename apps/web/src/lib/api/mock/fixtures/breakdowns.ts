@@ -13,6 +13,7 @@ const proposal = {
   projectId: "p-notes",
   issueKey: "NOTES-12",
   issueNumber: 12,
+  extendsRevision: null,
 };
 
 const children = [

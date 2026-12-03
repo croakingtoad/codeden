@@ -16,6 +16,7 @@ export const breakdownProposals = sqliteTable(
     issueNumber: integer("issue_number").notNull(),
     children: text("children", { mode: "json" }).$type<BreakdownChild[]>().notNull(),
     proposedAt: text("proposed_at").notNull(),
+    extendsRevision: integer("extends_revision"),
     decision: text("decision", { mode: "json" }).$type<BreakdownDecision>(),
   },
   (t) => [primaryKey({ columns: [t.projectId, t.issueKey, t.revision] })],

@@ -96,8 +96,8 @@ export function decideRevision(
 /**
  * The revision whose children were created, or are being created (CDEN-247). An approval is
  * recorded before the first child is created, so this also covers an apply still in progress and
- * one a restart cut short. An issue's breakdown is applied at most once: once this exists, no new
- * revision is taken and no other revision is decided on.
+ * one a restart cut short. An issue's breakdown is applied at most once: once this exists, the only
+ * revisions taken and decided on are extensions of it, which add new children (CDEN-250).
  */
 export function appliedRevision(revisions: BreakdownRevision[]): BreakdownRevision | undefined {
   return revisions.find((r) => r.decision?.state === "approved");
@@ -111,26 +111,41 @@ export function appliedMessage(applied: BreakdownRevision): string {
   const stopped = applied.decision?.applyError
     ? `, then stopped (${applied.decision.applyError}) before creating the other ${applied.children.length - keys.length}`
     : "";
-  return `Revision ${applied.revision} of ${applied.issueKey}'s breakdown was approved and ${created}${stopped}: an issue's breakdown is applied once. Change its children in the tracker instead of proposing it again.`;
+  return `Revision ${applied.revision} of ${applied.issueKey}'s breakdown was approved and ${created}${stopped}: an issue's breakdown is applied once. To add children, propose only the new ones with extend; change existing children in the tracker.`;
 }
 
 /**
  * Store a new revision of an issue's breakdown and return it. The revision is read and the event
  * appended in the same synchronous step, so two proposals never share a number, and a proposal
- * after an approval is refused (409 `breakdown_applied`) in that same step.
+ * after an approval is refused (409 `breakdown_applied`) in that same step. With `extend`, it is
+ * taken only after an approval, as new children added to the applied breakdown (CDEN-250).
  */
 export function proposeBreakdown(
   deps: { db: Db; store: EventStore },
-  input: { projectId: string; issueKey: string; issueNumber: number; children: BreakdownChild[] },
+  input: {
+    projectId: string;
+    issueKey: string;
+    issueNumber: number;
+    children: BreakdownChild[];
+    extend?: boolean;
+  },
 ): BreakdownProposal {
+  const { extend, ...rest } = input;
   const revisions = breakdownRevisions(deps.db, input.projectId, input.issueKey);
   const applied = appliedRevision(revisions);
-  if (applied) throw conflict(appliedMessage(applied), "breakdown_applied");
+  if (applied && !extend) throw conflict(appliedMessage(applied), "breakdown_applied");
+  if (!applied && extend) {
+    throw conflict(
+      `${input.issueKey}'s breakdown isn't approved yet, so there is nothing to extend: propose it without extend`,
+      "breakdown_not_applied",
+    );
+  }
   const revision = revisions.length + 1;
   const proposal = BreakdownProposal.parse({
-    ...input,
+    ...rest,
     revision,
     proposedAt: new Date().toISOString(),
+    extendsRevision: applied?.revision ?? null,
   });
   deps.store.append([{ type: "breakdown.proposed", sessionId: null, payload: { proposal } }]);
   return proposal;

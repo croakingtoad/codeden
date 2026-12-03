@@ -10,6 +10,7 @@ import {
   trackerOptions,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
+import { ServiceError } from "../errors";
 import type { GithubStore } from "../github/store";
 import type { InboxService } from "../inbox-service";
 import type { NoticeDraft } from "../orchestration/notices";
@@ -241,11 +242,13 @@ export class LifecycleScheduler {
     };
   }
 
+  /** The project, or null when it was deleted; any other failure throws, for the caller to log. */
   private project(id: string): Project | null {
     try {
       return this.deps.projects.get(id);
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof ServiceError && error.code === "project_not_found") return null;
+      throw error;
     }
   }
 

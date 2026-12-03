@@ -154,6 +154,51 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     expect(posted.url).toMatch(new RegExp(`/docs/${created?.id}$`));
   });
 
+  it("keeps the spec Doc's other metadata keys when it updates it (CDEN-239)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const title = `Spec: ${ref.key} Leaf`;
+    const spec = fake.addDocument(title, "v1", [leaf.id]);
+    spec.metadata = { codedenSpec: ref.key, other: 1 };
+
+    await tracker.attachDocument(project, ref, { title, content: "v2", spec: true });
+
+    expect(fake.documents).toEqual([spec]);
+    expect(spec).toMatchObject({
+      content: "v2",
+      version: 2,
+      metadata: { codedenSpec: ref.key, other: 1 },
+    });
+  });
+
+  it("leaves an archived spec Doc alone and attaches a new one (CDEN-239)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const title = `Spec: ${ref.key} Leaf`;
+    const archived = fake.addDocument(title, "v1", [leaf.id], true);
+    archived.metadata = { codedenSpec: ref.key };
+
+    const posted = await tracker.attachDocument(project, ref, { title, content: "v2", spec: true });
+
+    expect(archived).toMatchObject({ content: "v1", version: 1, archived: true });
+    expect(fake.documents).toHaveLength(2);
+    const created = fake.documents.at(-1);
+    expect(created).toMatchObject({
+      title,
+      content: "v2",
+      issueIds: [leaf.id],
+      metadata: { codedenSpec: ref.key },
+    });
+    expect(created?.id).not.toBe(archived.id);
+    expect(posted.url).toMatch(new RegExp(`/docs/${created?.id}$`));
+  });
+
   it("never reads documents while syncing (NFR-2)", async () => {
     const fake = new FakeItsaplan();
     const tracker = adapter(fake);
