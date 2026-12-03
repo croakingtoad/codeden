@@ -26,6 +26,10 @@ let projects: Project[];
 let sent: Array<{ role: string; projectId: string | null; text: string }>;
 let failFinish: number;
 let relay: ItsaplanChatRelay;
+/** The relay's clock; tests move it to cross the claim interval (60 s by default). */
+let clock: number;
+/** While set, itsaplan holds every claim (after taking the message) until it resolves. */
+let claimHeld: Promise<void> | null;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "codeden-itsaplan-chat-"));
@@ -41,6 +45,8 @@ beforeEach(async () => {
   projects = [{ ...itsaplanProject(fake), archivedAt: null } as Project];
   sent = [];
   failFinish = 0;
+  clock = 1_000_000;
+  claimHeld = null;
   relay = new ItsaplanChatRelay({
     db: database.db,
     projects: () => projects,
@@ -48,7 +54,11 @@ beforeEach(async () => {
     // The registry the server builds: claims follow `capabilities.runnerClaim` (FR-S2).
     trackers: new TrackerRegistry([tracker, new GithubIssuesTracker({} as never)]),
     tracker: () => ({
-      claimChat: (project) => tracker.claimChat(project),
+      claimChat: async (project) => {
+        const body = await tracker.claimChat(project);
+        if (claimHeld) await claimHeld;
+        return body;
+      },
       chatEvents: (project, id, events) => tracker.chatEvents(project, id, events),
       chatHeartbeat: (project, id) => tracker.chatHeartbeat(project, id),
       finishChat: async (project, id, result) => {
@@ -60,6 +70,7 @@ beforeEach(async () => {
       sent.push({ role, projectId, text: input.text });
     },
     enabled: () => true,
+    now: () => clock,
   });
 });
 
@@ -110,6 +121,18 @@ function endTurn(answer: string, type = "agent.turn.completed"): void {
   relay.onEvents([
     { type, sessionId: "pm-1", payload: { turnId: "turn-1" } },
   ] as unknown as RawEventEnvelope[]);
+}
+
+/** Make itsaplan hold claims until the returned function is called. */
+function holdClaims(): () => void {
+  let release = () => {};
+  claimHeld = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    claimHeld = null;
+    release();
+  };
 }
 
 async function settle(): Promise<void> {
@@ -203,5 +226,40 @@ describe("ItsaplanChatRelay (FR-R4)", () => {
     expect(sent).toEqual([]);
     // The message waits in itsaplan, unclaimed.
     expect(fake.chatQueue).toHaveLength(1);
+  });
+});
+
+describe("ItsaplanChatRelay claims (NFR-2, CDEN-236)", () => {
+  it("opens no second claim for an agent while itsaplan still holds one", async () => {
+    const release = holdClaims();
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(1);
+
+    // Even past the interval: the held claim is the agent's only one.
+    clock += 120_000;
+    await relay.tick();
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(1);
+
+    release();
+    await settle();
+  });
+
+  it("claims at most once per interval", async () => {
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(1);
+
+    clock += 59_000;
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(1);
+
+    clock += 1_000;
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(2);
   });
 });
