@@ -1,12 +1,23 @@
 import { BreakdownChildren } from "@codeden/contracts";
 import { z } from "zod";
 import type { AppServices } from "../../../services/container";
+import { ServiceError } from "../../../services/errors";
 import { hierarchyTracker, routeProposal } from "../../../services/trackers/breakdown-approval";
 import { breakdownRevisions, proposeBreakdown } from "../../../services/trackers/breakdowns";
 import { isEpic } from "../../../services/trackers/epics";
 import { issueRef } from "../../../services/trackers/refs";
 import { defineTool, type ToolAvailabilityContext, ToolError } from "../../define";
 import { projectFor } from "../shared/helpers";
+
+/** Run `fn`, turning an expected service failure into an error the PM reads and acts on. */
+function toolError<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof ServiceError) throw new ToolError(error.message);
+    throw error;
+  }
+}
 
 /**
  * Listed only for callers in a project whose tracker nests issues: itsaplan, not GitHub Issues
@@ -55,12 +66,15 @@ export const planEpic = defineTool({
     );
     const key = issue.key;
     if (children) {
-      const proposal = proposeBreakdown(services, {
-        projectId: project.id,
-        issueKey: key,
-        issueNumber: number,
-        children,
-      });
+      // Refused once a revision is approved (CDEN-247): the children are created at most once.
+      const proposal = toolError(() =>
+        proposeBreakdown(services, {
+          projectId: project.id,
+          issueKey: key,
+          issueNumber: number,
+          children,
+        }),
+      );
       const routed = await routeProposal(services, project, proposal, issue.title);
       return {
         issue: key,

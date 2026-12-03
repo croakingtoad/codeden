@@ -10,6 +10,7 @@ import type { Db } from "../../db/client";
 import { breakdownProposals } from "../../db/schema";
 import type { Tx } from "../../events/projection-db";
 import type { EventStore } from "../../events/store";
+import { conflict } from "../errors";
 
 /**
  * Breakdown proposals (FR-L7, assumption A2): each proposal for an issue is a
@@ -93,14 +94,36 @@ export function decideRevision(
 }
 
 /**
+ * The revision whose children were created, or are being created (CDEN-247). An approval is
+ * recorded before the first child is created, so this also covers an apply still in progress and
+ * one a restart cut short. An issue's breakdown is applied at most once: once this exists, no new
+ * revision is taken and no other revision is decided on.
+ */
+export function appliedRevision(revisions: BreakdownRevision[]): BreakdownRevision | undefined {
+  return revisions.find((r) => r.decision?.state === "approved");
+}
+
+/** Why an issue's breakdown takes no new revision or decision, in words the PM or a person can act on. */
+export function appliedMessage(applied: BreakdownRevision): string {
+  const keys = applied.decision?.createdKeys ?? [];
+  const created =
+    keys.length > 0 ? `created ${keys.join(", ")}` : "created none of its children yet";
+  return `Revision ${applied.revision} of ${applied.issueKey}'s breakdown was approved and ${created}: an issue's breakdown is applied once. Change its children in the tracker instead of proposing it again.`;
+}
+
+/**
  * Store a new revision of an issue's breakdown and return it. The revision is read and the event
- * appended in the same synchronous step, so two proposals never share a number.
+ * appended in the same synchronous step, so two proposals never share a number, and a proposal
+ * after an approval is refused (409 `breakdown_applied`) in that same step.
  */
 export function proposeBreakdown(
   deps: { db: Db; store: EventStore },
   input: { projectId: string; issueKey: string; issueNumber: number; children: BreakdownChild[] },
 ): BreakdownProposal {
-  const revision = breakdownRevisions(deps.db, input.projectId, input.issueKey).length + 1;
+  const revisions = breakdownRevisions(deps.db, input.projectId, input.issueKey);
+  const applied = appliedRevision(revisions);
+  if (applied) throw conflict(appliedMessage(applied), "breakdown_applied");
+  const revision = revisions.length + 1;
   const proposal = BreakdownProposal.parse({
     ...input,
     revision,

@@ -8,7 +8,7 @@ import type {
 } from "@codeden/contracts";
 import type { AppServices } from "../container";
 import { badRequest, conflict, notFound } from "../errors";
-import { breakdownRevisions, decideRevision } from "./breakdowns";
+import { appliedMessage, appliedRevision, breakdownRevisions, decideRevision } from "./breakdowns";
 import type { IssueTracker } from "./types";
 
 /**
@@ -173,8 +173,14 @@ export async function decideBreakdown(
   const project = s.projects.get(projectId);
   const tracker = hierarchyTracker(s, project);
   if (!tracker) throw badRequest(`${project.name}'s issue tracker has no subtasks`);
-  const latest = breakdownRevisions(s.db, project.id, issueKey).at(-1);
+  const revisions = breakdownRevisions(s.db, project.id, issueKey);
+  const latest = revisions.at(-1);
   if (!latest) throw notFound(`No breakdown proposed for ${issueKey}`, "breakdown_not_found");
+  // Applied once (CDEN-247): from the stored decisions, so it holds after a restart too.
+  const applied = appliedRevision(revisions);
+  if (applied && applied.revision !== latest.revision) {
+    throw conflict(appliedMessage(applied), "breakdown_applied");
+  }
   if (req.revision !== latest.revision) {
     throw conflict(
       `The breakdown of ${issueKey} changed since it was shown: read revision ${latest.revision}, then decide again`,
@@ -187,8 +193,32 @@ export async function decideBreakdown(
       "breakdown_not_pending",
     );
   }
-  await decide(s, project, tracker, latest, req);
+  // One decision per issue at a time: a second one, on any revision, waits for the first to end.
+  const deciding = inFlight(s);
+  const lock = `${project.id}#${issueKey}`;
+  if (deciding.has(lock)) {
+    throw conflict(
+      `A decision on ${issueKey}'s breakdown is still being carried out: wait for it, then decide again`,
+      "breakdown_busy",
+    );
+  }
+  deciding.add(lock);
+  try {
+    await decide(s, project, tracker, latest, req);
+  } finally {
+    deciding.delete(lock);
+  }
   return { issueKey, revisions: breakdownRevisions(s.db, project.id, issueKey) };
+}
+
+/** The issues with a decision being carried out, per server (keyed by its event store). */
+const decidingByStore = new WeakMap<BreakdownServices["store"], Set<string>>();
+function inFlight(s: BreakdownServices): Set<string> {
+  const known = decidingByStore.get(s.store);
+  if (known) return known;
+  const set = new Set<string>();
+  decidingByStore.set(s.store, set);
+  return set;
 }
 
 async function decide(
