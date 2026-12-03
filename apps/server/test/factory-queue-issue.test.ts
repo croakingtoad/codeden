@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
+import { runClockFrom } from "./support/test-clock";
 
 /**
  * CDEN-235: an itsaplan run delegated an issue the factory already took in by itself (intake,
@@ -22,6 +23,8 @@ it("adds the run's issue key to a known item that has none", async () => {
     issue: { number: 7, url: "https://x.test/7", title: "Fix the login" },
   });
 
+  // An hour later: recording the key isn't progress, so the item keeps its `updatedAt`.
+  const restoreClock = runClockFrom(Date.now() + 3_600_000);
   const item = await env.factory.queueIssue(env.project.id, {
     number: 7,
     url: "https://x.test/7",
@@ -30,8 +33,12 @@ it("adds the run's issue key to a known item that has none", async () => {
     summary: "Logging in fails",
   });
 
+  restoreClock();
+
   expect(item.id).toBe(known.id);
   expect(item.stage).toBe("building");
+  expect(item.updatedAt).toBe(known.updatedAt);
+  expect(env.factory.item(env.project.id, known.id).updatedAt).toBe(known.updatedAt);
   expect(env.factory.item(env.project.id, known.id).issue).toEqual({
     number: 7,
     url: "https://x.test/7",
