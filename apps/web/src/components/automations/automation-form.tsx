@@ -1,4 +1,4 @@
-import type { AutonomyLevel } from "@codeden/contracts";
+import type { AutonomyLevel, ProjectTracker } from "@codeden/contracts";
 import { ChevronRight, FolderGit2, Globe } from "lucide-react";
 import { useId } from "react";
 import { supportsReadOnly } from "@/components/thread/autonomy";
@@ -12,6 +12,7 @@ import {
   useSessionProvider,
   withActionText,
 } from "./action-editor";
+import { authorsBareFor } from "./authors-filter";
 import type { AutomationDraft } from "./draft";
 import { EditorSection, Field, Segmented } from "./form-bits";
 import { GuardsEditor } from "./guards-editor";
@@ -70,6 +71,7 @@ export function AutomationForm({
   defaultAutonomy,
   docKey,
   defaultWorkKey,
+  projectTracker = null,
 }: {
   draft: AutomationDraft;
   onChange: (d: AutomationDraft) => void;
@@ -79,6 +81,8 @@ export function AutomationForm({
   /** Recreates the prompt editor when a different automation is loaded. */
   docKey: string;
   defaultWorkKey: string;
+  /** The project's issue tracker: a bare author in the trigger's filter is a login there. */
+  projectTracker?: ProjectTracker;
 }) {
   const id = useId();
   const set = (patch: Partial<AutomationDraft>) => onChange({ ...draft, ...patch });
@@ -128,6 +132,7 @@ export function AutomationForm({
           disabled={disabled}
           projectTimezone={projectTimezone}
           allowCron={action.type !== "triage"}
+          authorsBare={authorsBareFor(draft.target, projectTracker)}
         />
       </EditorSection>
 

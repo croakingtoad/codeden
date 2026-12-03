@@ -10,6 +10,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import {
+  type AuthorsBare,
+  authorsHelp,
+  authorsPlaceholder,
+  invalidAuthors,
+} from "./authors-filter";
 import { Field } from "./form-bits";
 import { EVENT_LABEL } from "./meta";
 import { SchedulePicker } from "./schedule-picker";
@@ -41,10 +47,12 @@ function EventFields({
   trigger,
   onChange,
   disabled,
+  authorsBare,
 }: {
   trigger: EventTrigger;
   onChange: (t: AutomationTrigger) => void;
   disabled?: boolean;
+  authorsBare: AuthorsBare;
 }) {
   const id = useId();
   const setFilter = (key: keyof Filter, value: string) => {
@@ -75,18 +83,41 @@ function EventFields({
           </SelectContent>
         </Select>
       </Field>
-      {filtersFor(trigger.event).map((key) => (
-        <Field key={key} label={`Filter: ${key}`} htmlFor={`${id}-${key}`} help={FILTER_HELP[key]}>
-          <Input
-            id={`${id}-${key}`}
-            defaultValue={list(trigger.filter?.[key])}
-            disabled={disabled}
-            placeholder="Any (comma-separated)"
-            onBlur={(e) => setFilter(key, e.target.value)}
-            className="text-[13px]"
-          />
-        </Field>
-      ))}
+      {filtersFor(trigger.event).map((key) => {
+        const authors = key === "authors";
+        const bad = authors ? invalidAuthors(trigger.filter?.authors ?? [], authorsBare) : [];
+        return (
+          <Field
+            key={key}
+            label={`Filter: ${key}`}
+            htmlFor={`${id}-${key}`}
+            help={authors ? authorsHelp(authorsBare, trigger.event) : FILTER_HELP[key]}
+          >
+            <Input
+              id={`${id}-${key}`}
+              defaultValue={list(trigger.filter?.[key])}
+              disabled={disabled}
+              placeholder={
+                authors ? authorsPlaceholder(authorsBare, trigger.event) : "Any (comma-separated)"
+              }
+              aria-invalid={bad.length > 0}
+              aria-describedby={bad.length > 0 ? `${id}-${key}-error` : undefined}
+              onBlur={(e) => setFilter(key, e.target.value)}
+              className="text-[13px]"
+            />
+            {bad.length > 0 && (
+              <p
+                id={`${id}-${key}-error`}
+                role="alert"
+                className="text-3xs text-status-failed"
+                data-testid="authors-filter-error"
+              >
+                Not a login: {bad.join(", ")}. Write octocat, github:octocat or itsaplan:qwenny.
+              </p>
+            )}
+          </Field>
+        );
+      })}
     </div>
   );
 }
@@ -117,11 +148,14 @@ export function TriggerEditor({
   disabled,
   projectTimezone,
   allowCron = true,
+  authorsBare = "github",
 }: {
   trigger: AutomationTrigger;
   onChange: (t: AutomationTrigger) => void;
   disabled?: boolean;
   projectTimezone: string;
+  /** Where a bare entry of the authors filter is a login (the project's tracker). */
+  authorsBare?: AuthorsBare;
   /** Triage runs on issue events only. */
   allowCron?: boolean;
 }) {
@@ -168,7 +202,12 @@ export function TriggerEditor({
         />
       )}
       {trigger.type === "event" && (
-        <EventFields trigger={trigger} onChange={onChange} disabled={disabled} />
+        <EventFields
+          trigger={trigger}
+          onChange={onChange}
+          disabled={disabled}
+          authorsBare={authorsBare}
+        />
       )}
       {trigger.type === "manual" && (
         <p className="text-2xs text-muted-foreground">
