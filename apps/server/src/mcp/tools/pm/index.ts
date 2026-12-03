@@ -2,6 +2,7 @@ import type { AnyServerTool } from "../../define";
 import { createAutomation, updateAutomation } from "./automation-edit";
 import { listAutomations, reportTriage, runAutomation } from "./automations";
 import { createIssue, getIssue, listIssues, triageIssue } from "./github";
+import { nextWork } from "./next-work";
 import { messageOrchestrator, readProjectNotes, updateProjectNotes } from "./notes";
 import { planEpic } from "./plan-epic";
 import { answerQuestion } from "./questions";
@@ -37,6 +38,7 @@ export const pmTools: AnyServerTool[] = [
   readProjectNotes,
   updateProjectNotes,
   listIssues,
+  nextWork,
   getIssue,
   triageIssue,
   createIssue,

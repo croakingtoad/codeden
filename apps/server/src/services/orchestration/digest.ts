@@ -291,6 +291,10 @@ function noticeDetail(n: Notice): string {
       return ` · ${n.data.pr.url} · ${n.data.reviewer ?? "someone"}${n.data.body ? `: ${quote(n.data.body, 200)}` : ""}`;
     case "issue.opened":
       return ` · ${n.data.issue.url}${n.data.labels.length ? ` · labels: ${n.data.labels.join(", ")}` : ""} (triage it)`;
+    case "issue.unblocked":
+      return ` · ${n.data.issue.url} · by ${n.data.by}${n.data.eligible ? " (eligible now: suggest it; next_work lists the order)" : ` · not eligible yet: ${n.data.reasons.join("; ")}`}`;
+    case "phase.closed":
+      return ` · merged PRs: ${n.data.mergedPrs.map((p) => `#${p.number}`).join(", ") || "none"} · follow-ups: ${n.data.followUps.map((i) => i.key ?? `#${i.number}`).join(", ") || "none"} · spend $${n.data.spendUsd.toFixed(2)}${n.data.nextPhase ? ` · next phase ${n.data.nextPhase.name} is open (next_work lists its leaves)` : ""}`;
     case "automation.skipped":
       return ` · ${n.data.workKey} · reason: ${n.data.reason}`;
     case "conflict":

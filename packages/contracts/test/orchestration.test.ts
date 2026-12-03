@@ -5,6 +5,7 @@ import {
   ConflictRecord,
   EventEnvelope,
   InboxItemKind,
+  LeafEligibility,
   Notice,
   NoticeBatchData,
   Overview,
@@ -174,6 +175,57 @@ describe("orchestration contracts (§8)", () => {
     expect(Notice.parse(anonymous)).toEqual(anonymous);
     expect(NoticeBatchData.parse({ notices: [held] })).toEqual({ notices: [held] });
     expect(() => Notice.parse({ ...held, data: { text: "missing sender" } })).toThrow();
+  });
+
+  it("round-trips the lifecycle scheduler's notices and leaf verdicts (FR-L12, FR-F6)", () => {
+    const common = { projectId: "p1", target: "pm" as const, sessionId: null, createdAt: ts };
+    const unblocked: Notice = {
+      ...common,
+      id: "issue.unblocked:p1:CDEN-9:CDEN-7",
+      type: "issue.unblocked",
+      title: "CDEN-9 is unblocked",
+      deliveredAt: null,
+      data: {
+        issue: { number: 9, key: "CDEN-9", url: "https://plan.test/CDEN-9", title: "Leaf" },
+        by: "CDEN-7",
+        eligible: false,
+        reasons: ["next cycle (Cycle 2)"],
+      },
+    };
+    const closed: Notice = {
+      ...common,
+      id: "phase.closed:p1:3",
+      type: "phase.closed",
+      title: "Cycle 1 complete",
+      deliveredAt: null,
+      data: {
+        phase: { id: "3", name: "Cycle 1" },
+        closedLeaves: 4,
+        mergedPrs: [{ number: 12, url: "https://github.com/o/r/pull/12", state: "merged" }],
+        followUps: [{ number: 10, key: "CDEN-10", url: "https://plan.test/CDEN-10" }],
+        spendUsd: 1.25,
+        nextPhase: { id: "4", name: "Cycle 2" },
+      },
+    };
+    for (const n of [unblocked, closed]) {
+      expect(Notice.parse(JSON.parse(JSON.stringify(n)))).toEqual(n);
+    }
+    expect(() => Notice.parse({ ...closed, data: { ...closed.data, spendUsd: -1 } })).toThrow();
+    const verdict: LeafEligibility = {
+      key: "CDEN-9",
+      number: 9,
+      eligible: false,
+      rank: null,
+      reasons: [{ code: "blocked", text: "waiting on CDEN-7", keys: ["CDEN-7"] }],
+    };
+    expect(LeafEligibility.parse(JSON.parse(JSON.stringify(verdict)))).toEqual(verdict);
+    expect(
+      LeafEligibility.parse({ ...verdict, reasons: [{ code: "backlog", text: "in the backlog" }] })
+        .reasons[0]?.keys,
+    ).toEqual([]);
+    expect(() =>
+      LeafEligibility.parse({ ...verdict, reasons: [{ code: "later", text: "x" }] }),
+    ).toThrow();
   });
 
   it("round-trips conflict records and the conflict inbox kind", () => {

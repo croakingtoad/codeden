@@ -388,6 +388,7 @@ export class TestTracker implements IssueTracker {
         stateReason: null,
         sessionIds: [],
         statusName: "Todo",
+        stateType: "unstarted",
         ...fields,
       },
       author,
@@ -462,4 +463,5 @@ function setState(s: StoredIssue, stateType: TrackerStateType, at: string): void
   s.issue.closedAt = open ? null : at;
   s.issue.stateReason = open ? null : stateType === "completed" ? "completed" : "not_planned";
   s.issue.statusName = STATUS_NAMES[stateType];
+  s.issue.stateType = stateType;
 }
