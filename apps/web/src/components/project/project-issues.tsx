@@ -95,7 +95,10 @@ export function trackerUnavailable(data: GithubIssuesResponse | undefined): Trac
   };
 }
 
-/** A failed Sync now, with what went wrong (e.g. itsaplan not connected) and where to fix it. */
+/**
+ * A failed Sync now of a tracker that isn't on the code host, with what went wrong (e.g. itsaplan
+ * not connected) and where to fix it.
+ */
 function SyncFailed({ error }: { error: Error }) {
   const notice = describeTrackerError(error);
   return <TrackerNoticeView notice={{ ...notice, title: `Sync failed: ${notice.title}` }} />;
@@ -168,7 +171,9 @@ export function ProjectIssues({
         syncing={sync.isPending}
         source={trackerSource(project.tracker)}
       />
-      {sync.isError && <SyncFailed error={sync.error} />}
+      {/* GitHub's sync failures stay a toast, as they always were (CDEN-148): the tracker
+          describer below knows itsaplan's errors, not GitHub's. */}
+      {sync.isError && !onCodeHost && <SyncFailed error={sync.error} />}
       {unavailable && <TrackerNoticeView notice={unavailable} tone="warning" />}
       <section>
         <SectionLabel className="mb-2">

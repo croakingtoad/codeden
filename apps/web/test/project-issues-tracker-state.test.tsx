@@ -1,5 +1,6 @@
 import type { GithubIssuesResponse, Project } from "@codeden/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectIssues } from "@/components/project/project-issues";
 import { ApiRequestError } from "@/lib/api/http";
@@ -89,6 +90,45 @@ describe("the Issues tab follows the project's tracker (CDEN-121)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Sync/ }));
     const notice = await screen.findByRole("alert");
     expect(within(notice).getByText("Sync failed: itsaplan is not connected")).toBeTruthy();
+  });
+
+  it("keeps a GitHub project's failed Sync now a toast, as before (CDEN-148)", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "t");
+    const client = createMockClient();
+    client.github.sync = async () => {
+      throw new ApiRequestError(
+        409,
+        "github_not_connected",
+        "GitHub isn't connected: run gh auth login",
+      );
+    };
+    renderWithClient(<ProjectIssues project={storefront} />, client, { withRouter: true });
+
+    fireEvent.click(await screen.findByRole("button", { name: /Sync/ }));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("Sync failed", {
+        description: "GitHub isn't connected: run gh auth login",
+      }),
+    );
+    // No inline notice, and never the itsaplan describer's "Something went wrong".
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Something went wrong/)).toBeNull();
+    error.mockRestore();
+  });
+
+  it("keeps an itsaplan reason on an itsaplan project's failed Sync now", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "t");
+    const client = createMockClient();
+    client.github.sync = async () => {
+      throw new ApiRequestError(409, "itsaplan_unauthorized", "itsaplan rejected the key");
+    };
+    renderWithClient(<ProjectIssues project={localItsaplan} />, client, { withRouter: true });
+
+    fireEvent.click(await screen.findByRole("button", { name: /Sync/ }));
+    const notice = await screen.findByRole("alert");
+    expect(notice.dataset.errorCode).toBe("itsaplan_unauthorized");
+    expect(within(notice).getByText("Sync failed: Saved itsaplan key rejected")).toBeTruthy();
+    error.mockRestore();
   });
 
   it("keeps a GitHub project's banner when gh is signed out", async () => {
