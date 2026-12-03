@@ -125,6 +125,38 @@ describe("reporting a worked-on itsaplan run (CDEN-59)", () => {
     ]);
   });
 
+  it("takes a mention from claim to result: the PM's turn is heartbeated, its answer is the result", async () => {
+    const issue = env.fake.addIssue({ title: "Question" });
+    const key = `${env.fake.projectKey}-${issue.sequenceNumber}`;
+    env.fake.queueRun({ id: 36, trigger: "mention", issueIdentifier: key });
+    await env.runner.claimFor(project());
+    await env.dispatch.tick();
+    expect(row(36)?.status).toBe("answering");
+    expect(env.sent).toHaveLength(1);
+    expect(env.sent[0]).toContain("answer in a comment");
+    expect(env.sent[0]).toContain("(itsaplan run 36)");
+
+    // The PM is still answering: the run is kept leased, nothing is finished.
+    endTurn("pm-1", "turn-1", env.sent[0] ?? "", "", "running");
+    await env.dispatch.tick();
+    expect(env.fake.heartbeats).toEqual([{ runId: 36, attempt: 1 }]);
+    expect(env.fake.runResults).toEqual([]);
+
+    endTurn("pm-1", "turn-2", env.sent[0] ?? "", "Answered in a comment: it ships Friday.");
+    env.dispatch.onEvents([
+      { type: "agent.turn.completed", sessionId: "pm-1", payload: { turnId: "turn-2" } },
+    ] as unknown as RawEventEnvelope[]);
+    await waitFor(() => env.fake.runResults.length > 0);
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({
+        runId: 36,
+        status: "success",
+        output: "Answered in a comment: it ships Friday.",
+      }),
+    ]);
+    expect(row(36)?.status).toBe("finished");
+  });
+
   it("stops reporting a run someone stopped in itsaplan", async () => {
     await delegate(33);
     env.fake.canceledRuns.add(33);
