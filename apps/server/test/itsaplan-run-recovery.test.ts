@@ -288,6 +288,42 @@ describe("finishing an itsaplan run whose work never appears (CDEN-198)", () => 
     expect(env.fake.runResults).toEqual([]);
   });
 
+  it("doesn't take a keyed factory item of another issue with the same number (CDEN-245)", async () => {
+    env.projects = [{ ...project(), autonomyMode: "software_factory" } as Project];
+    const key = await delegate(66);
+    const number = Number(key.split("-").at(-1));
+    const other = `OTHER-${number}`;
+    env.database.db
+      .insert(factoryItems)
+      .values({
+        id: "f-66",
+        projectId: project().id,
+        stage: "building",
+        workKey: `issue:${number}`,
+        item: {
+          title: "Another issue",
+          stage: "building",
+          reason: null,
+          issue: { number, url: `https://x.test/${number}`, title: "Another issue", key: other },
+          pr: null,
+          builderSessionId: "b-66",
+        } as never,
+        createdAt: at(),
+        updatedAt: at(),
+      })
+      .run();
+    aged(66, LOST_AFTER_MS);
+    await env.dispatch.tick();
+    expect(row(66)?.status).toBe("finished");
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({
+        runId: 66,
+        status: "failed",
+        error: expect.stringContaining(`no session or factory item for ${key}`),
+      }),
+    ]);
+  });
+
   it("ages a heartbeated run even when a failed heartbeat was followed by a good one", async () => {
     await delegate(64);
     aged(64, LOST_AFTER_MS);
