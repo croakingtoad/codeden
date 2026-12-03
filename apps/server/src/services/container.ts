@@ -377,6 +377,7 @@ export function createServices(opts: ServicesOptions): AppServices {
   const itsaplanRunner = new ItsaplanRunner({
     db: opts.db,
     projects: () => projects.list(),
+    trackers,
     claim: (project) => itsaplanTrackerOf(trackers).claimRun(project),
     intervalMs: opts.github?.idleIntervalMs,
     log: opts.log,
