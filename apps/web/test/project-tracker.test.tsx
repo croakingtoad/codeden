@@ -20,6 +20,8 @@ import {
   draftFromTracker,
   draftProblems,
   hasProblems,
+  matchProject,
+  projectIdentity,
   projectOptions,
   requestFromDraft,
 } from "@/lib/project-tracker";
@@ -37,6 +39,12 @@ const itsaplan = (over: Partial<Extract<ProjectTracker, { kind: "itsaplan" }>> =
     missingLabels: "create",
     ...over,
   }) as const;
+
+const SHARED: ItsaplanProjectSummary[] = [
+  { key: "WEB", ref: "storefront.WEB", name: "Website", teamName: "Storefront" },
+  { key: "SHOP", ref: "storefront.SHOP", name: "Shop", teamName: "Storefront" },
+  { key: "WEB", ref: "ops.WEB", name: "Ops web", teamName: "Ops" },
+];
 
 const github = fixtureProjects.find((p) => p.kind === "github") as Project;
 const local = fixtureProjects.find((p) => p.kind === "local") as Project;
@@ -103,16 +111,43 @@ describe("tracker draft", () => {
     expect(draftChangesSource(null, { ...draft, kind: "itsaplan" })).toBe(true);
   });
 
-  it("gives one picker entry per key, naming every team's project when a key is shared", () => {
-    const list: ItsaplanProjectSummary[] = [
-      { key: "WEB", ref: "storefront.WEB", name: "Website", teamName: "Storefront" },
-      { key: "SHOP", ref: "storefront.SHOP", name: "Shop", teamName: "Storefront" },
-      { key: "WEB", ref: "ops.WEB", name: "Ops web", teamName: "Ops" },
-    ];
-    expect(projectOptions(list).map((o) => [o.key, o.label, o.ambiguous])).toEqual([
-      ["SHOP", "Shop · SHOP · Storefront", false],
-      ["WEB", "WEB · Ops web (ops.WEB) or Website (storefront.WEB)", true],
+  it("lists every project by name, key and team, with the team ref when a key is shared", () => {
+    expect(projectOptions(SHARED).map((o) => [o.ref, o.label, o.shared])).toEqual([
+      ["ops.WEB", "Ops web · ops.WEB · Ops", true],
+      ["storefront.SHOP", "Shop · SHOP · Storefront", false],
+      ["storefront.WEB", "Website · storefront.WEB · Storefront", true],
     ]);
+  });
+
+  it("matches a ref, or a bare key only when one team uses it", () => {
+    expect(matchProject("ops.WEB", SHARED)?.name).toBe("Ops web");
+    expect(matchProject("SHOP", SHARED)?.ref).toBe("storefront.SHOP");
+    expect(matchProject("WEB", SHARED)).toBeUndefined();
+    expect(projectIdentity("storefront.SHOP", SHARED)).toBe("SHOP");
+    expect(projectIdentity("ops.WEB", SHARED)).toBe("ops.WEB");
+    expect(projectIdentity("WEB", [])).toBe("WEB");
+  });
+
+  it("always sends the ref the list knows, and counts a unique key and its ref as the same project", () => {
+    const saved = itsaplan({ projectKey: "SHOP" });
+    const draft = draftFromTracker(saved);
+    expect(requestFromDraft(draft, false, SHARED).tracker).toMatchObject({
+      projectKey: "storefront.SHOP",
+    });
+    const picked = { ...draft, projectKey: "storefront.SHOP" };
+    expect(draftChanged(saved, picked, SHARED)).toBe(false);
+    expect(draftChangesSource(saved, picked, SHARED)).toBe(false);
+  });
+
+  it("reads a shared key's saved ref, and moving to another team's project re-imports", () => {
+    const saved = itsaplan({ projectKey: "WEB", projectRef: "storefront.WEB" });
+    const draft = draftFromTracker(saved);
+    expect(draft.projectKey).toBe("storefront.WEB");
+    expect(draftChangesSource(saved, draft, SHARED)).toBe(false);
+    expect(draftChangesSource(saved, { ...draft, projectKey: "ops.WEB" }, SHARED)).toBe(true);
+    // Saved bare before refs, the key since became shared: picking one is a new source.
+    const bare = itsaplan({ projectKey: "WEB" });
+    expect(draftChangesSource(bare, { ...draft, projectKey: "ops.WEB" }, SHARED)).toBe(true);
   });
 });
 
@@ -122,6 +157,7 @@ describe("describeTrackerError and availabilityView", () => {
       [400, "tracker_needs_github"],
       [409, "itsaplan_not_connected"],
       [422, "itsaplan_project_not_found"],
+      [409, "itsaplan_project_ambiguous"],
       [422, "itsaplan_unauthorized"],
       [502, "itsaplan_unreachable"],
       [503, "itsaplan_rate_limited"],
@@ -149,13 +185,22 @@ describe("describeTrackerError and availabilityView", () => {
   });
 });
 
-const PROJECTS: ItsaplanProjectSummary[] = [
+const sourceOf = (t: ProjectTracker) =>
+  t ? `${t.kind} ${t.kind === "itsaplan" ? (t.projectRef ?? t.projectKey) : ""}` : null;
+
+const LIST: ItsaplanProjectSummary[] = [
   { key: "SHOP", ref: "storefront.SHOP", name: "Storefront", teamName: "Storefront" },
   { key: "OPS", ref: "ops.OPS", name: "Operations", teamName: "Ops" },
+  { key: "WEB", ref: "storefront.WEB", name: "Website", teamName: "Storefront" },
+  { key: "WEB", ref: "ops.WEB", name: "Ops web", teamName: "Ops" },
 ];
 
-const sourceOf = (t: ProjectTracker) =>
-  t ? `${t.kind} ${t.kind === "itsaplan" ? t.projectKey : ""}` : null;
+function stored(keyOrRef: string): { projectKey: string; projectRef?: string } {
+  const p = LIST.find((x) => x.ref === keyOrRef || x.key === keyOrRef);
+  if (!p) return { projectKey: keyOrRef };
+  const shared = LIST.filter((x) => x.key === p.key).length > 1;
+  return shared ? { projectKey: p.key, projectRef: p.ref } : { projectKey: p.key };
+}
 
 function fakeTrackers(start: ProjectTrackerResponse, over: Partial<ProjectTrackerApi> = {}) {
   let state = start;
@@ -165,7 +210,12 @@ function fakeTrackers(start: ProjectTrackerResponse, over: Partial<ProjectTracke
       const choice = req.tracker;
       const tracker: ProjectTracker =
         choice?.kind === "itsaplan"
-          ? itsaplan({ ...choice, missingLabels: choice.missingLabels ?? "create" })
+          ? itsaplan({
+              ...choice,
+              missingLabels: choice.missingLabels ?? "create",
+              // As the server: the bare key, plus the ref when several teams use the key.
+              ...stored(choice.projectKey),
+            })
           : choice;
       // As the server: a new source re-imports; no tracker keeps what was synced.
       const reset = tracker !== null && sourceOf(tracker) !== sourceOf(state.tracker);
@@ -175,7 +225,7 @@ function fakeTrackers(start: ProjectTrackerResponse, over: Partial<ProjectTracke
       state = { tracker, availability: tracker ? { state: "ready" } : { state: "none" } };
       return { ...state, project: github, reset };
     }),
-    itsaplanProjects: vi.fn(async () => PROJECTS),
+    itsaplanProjects: vi.fn(async () => LIST),
     ...over,
   };
   return api;
@@ -205,10 +255,10 @@ describe("ProjectTrackerSettings", () => {
     expect(await screen.findByText("Ready")).toBeTruthy();
     fireEvent.click(kindButton("itsaplan"));
     const picker = await screen.findByLabelText("itsaplan project");
-    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(3));
+    await waitFor(() => expect(within(picker).getAllByRole("option")).toHaveLength(5));
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    fireEvent.change(picker, { target: { value: "OPS" } });
+    fireEvent.change(picker, { target: { value: "ops.OPS" } });
     expect(screen.getByText(/Saving re-imports/)).toBeTruthy();
     fireEvent.click(save);
 
@@ -224,7 +274,7 @@ describe("ProjectTrackerSettings", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove and re-import" }));
     await waitFor(() =>
       expect(api.set).toHaveBeenLastCalledWith(github.id, {
-        tracker: expect.objectContaining({ kind: "itsaplan", projectKey: "OPS" }),
+        tracker: expect.objectContaining({ kind: "itsaplan", projectKey: "ops.OPS" }),
         confirmReset: true,
       }),
     );
@@ -255,6 +305,8 @@ describe("ProjectTrackerSettings", () => {
     const api = fakeTrackers({ tracker: itsaplan(), availability: { state: "ready" } });
     renderScreen(github, api);
     await screen.findByText("Ready");
+    const picker = screen.getByLabelText("itsaplan project") as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe("storefront.SHOP"));
     fireEvent.click(kindButton("Skip"));
     fireEvent.click(screen.getByRole("switch", { name: "Work ahead of phase" }));
     fireEvent.click(screen.getByRole("button", { name: /Add mapping/ }));
@@ -270,7 +322,8 @@ describe("ProjectTrackerSettings", () => {
       expect(api.set).toHaveBeenCalledWith(github.id, {
         tracker: {
           kind: "itsaplan",
-          projectKey: "SHOP",
+          // The ref, which the server keeps as the bare key SHOP (one team uses it).
+          projectKey: "storefront.SHOP",
           missingLabels: "skip",
           typeOverrides: { Story: "feature" },
           workAheadOfPhase: true,
@@ -281,6 +334,41 @@ describe("ProjectTrackerSettings", () => {
     );
     expect(api.set).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("tracker-reset-dialog")).toBeNull();
+  });
+
+  it("asks again before moving to another team's project with the same key", async () => {
+    const api = fakeTrackers({
+      tracker: itsaplan({ projectKey: "WEB", projectRef: "storefront.WEB" }),
+      availability: { state: "ready" },
+    });
+    renderScreen(github, api);
+    await screen.findByText("Ready");
+    const picker = screen.getByLabelText("itsaplan project") as HTMLSelectElement;
+    await waitFor(() => expect(picker.value).toBe("storefront.WEB"));
+    expect(screen.getByText(/CodeDen saves this one as storefront.WEB/)).toBeTruthy();
+    fireEvent.change(picker, { target: { value: "ops.WEB" } });
+    expect(screen.getByText(/Saving re-imports/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByTestId("tracker-reset-dialog");
+    expect(dialog.textContent).toMatch(/from itsaplan ops.WEB instead of itsaplan storefront.WEB/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and re-import" }));
+    await waitFor(() =>
+      expect(api.set).toHaveBeenLastCalledWith(github.id, {
+        tracker: expect.objectContaining({ projectKey: "ops.WEB" }),
+        confirmReset: true,
+      }),
+    );
+  });
+
+  it("asks to pick a team when a tracker saved by a bare key now has several matches", async () => {
+    renderScreen(
+      github,
+      fakeTrackers({ tracker: itsaplan({ projectKey: "WEB" }), availability: { state: "ready" } }),
+    );
+    await screen.findByText("Ready");
+    const picker = screen.getByLabelText("itsaplan project") as HTMLSelectElement;
+    expect(await screen.findByText(/Several of your teams have a project WEB/)).toBeTruthy();
+    expect(picker.value).toBe("WEB");
   });
 
   it("shows an unavailable tracker with its reason and where to fix it", async () => {
@@ -337,5 +425,29 @@ describe("ProjectTrackerSettings", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.getAttribute("data-error-code")).toBe("itsaplan_project_not_found");
     expect(alert.textContent).toMatch(/itsaplan project not found.*can't see a project SHOP/);
+  });
+
+  it("shows a key several teams share as its own error, with the refs to pick from", async () => {
+    const api = fakeTrackers(
+      { tracker: itsaplan(), availability: { state: "ready" } },
+      {
+        set: vi.fn(async () => {
+          throw err(
+            409,
+            "itsaplan_project_ambiguous",
+            "Several itsaplan teams have a project WEB: pick one of storefront.WEB, ops.WEB",
+          );
+        }),
+      },
+    );
+    renderScreen(github, api);
+    await screen.findByText("Ready");
+    fireEvent.click(kindButton("Skip"));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.getAttribute("data-error-code")).toBe("itsaplan_project_ambiguous");
+    expect(alert.textContent).toMatch(/Several teams use this key.*storefront.WEB, ops.WEB/);
+    // It is an error to fix, not the re-import warning.
+    expect(screen.queryByTestId("tracker-reset-dialog")).toBeNull();
   });
 });

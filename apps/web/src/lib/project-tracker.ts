@@ -28,6 +28,7 @@ export interface TypeOverrideRow {
 /** What the form edits. Option fields are kept while another kind is picked, so they come back. */
 export interface TrackerDraft {
   kind: TrackerKindChoice;
+  /** The picked itsaplan project: its ref (`<teamRef>.<key>`), or a bare key saved earlier. */
   projectKey: string;
   missingLabels: "create" | "skip";
   overrides: TypeOverrideRow[];
@@ -39,7 +40,7 @@ export function draftFromTracker(tracker: ProjectTracker): TrackerDraft {
   const options = trackerOptions(tracker);
   return {
     kind: tracker ? tracker.kind : "none",
-    projectKey: tracker?.kind === "itsaplan" ? tracker.projectKey : "",
+    projectKey: tracker?.kind === "itsaplan" ? (tracker.projectRef ?? tracker.projectKey) : "",
     missingLabels: options.missingLabels,
     overrides: Object.entries(options.typeOverrides).map(([name, type]) => ({ name, type })),
     workAheadOfPhase: options.workAheadOfPhase,
@@ -76,17 +77,47 @@ function overridesRecord(rows: TypeOverrideRow[]): TrackerTypeOverrides {
   return Object.fromEntries(rows.map((r) => [r.name.trim(), r.type]));
 }
 
-/** The PUT body for the draft. */
+/**
+ * The picker entry a saved or picked value names: the project with that ref, or the only one
+ * with that bare key. Undefined when the list isn't known, the project isn't in it, or a bare
+ * key is shared by several teams.
+ */
+export function matchProject(
+  value: string,
+  projects: ItsaplanProjectSummary[],
+): ItsaplanProjectSummary | undefined {
+  const v = value.trim();
+  const byRef = projects.find((p) => p.ref === v);
+  if (byRef) return byRef;
+  const byKey = projects.filter((p) => p.key === v);
+  return byKey.length === 1 ? byKey[0] : undefined;
+}
+
+/**
+ * The project as the server stores it: the bare key when one team uses it, the ref when several
+ * do (`projectRef ?? projectKey`). Without the list it is the value as typed.
+ */
+export function projectIdentity(value: string, projects: ItsaplanProjectSummary[]): string {
+  const match = matchProject(value, projects);
+  if (!match) return value.trim();
+  return projects.filter((p) => p.key === match.key).length > 1 ? match.ref : match.key;
+}
+
+/**
+ * The PUT body for the draft. The itsaplan project goes as its ref whenever the list knows it,
+ * so a key that several teams use still names one project; the server keeps a unique key bare.
+ */
 export function requestFromDraft(
   draft: TrackerDraft,
   confirmReset = false,
+  projects: ItsaplanProjectSummary[] = [],
 ): SetProjectTrackerRequest {
   if (draft.kind === "none") return { tracker: null, confirmReset };
   if (draft.kind !== "itsaplan") return { tracker: { kind: draft.kind }, confirmReset };
   return {
     tracker: {
       kind: "itsaplan",
-      projectKey: draft.projectKey.trim(),
+      projectKey: matchProject(draft.projectKey, projects)?.ref ?? draft.projectKey.trim(),
       missingLabels: draft.missingLabels,
       typeOverrides: overridesRecord(draft.overrides),
       workAheadOfPhase: draft.workAheadOfPhase,
@@ -97,18 +128,29 @@ export function requestFromDraft(
 }
 
 /** Whether saving the draft would change anything that is saved now. */
-export function draftChanged(saved: ProjectTracker, draft: TrackerDraft): boolean {
-  const before = requestFromDraft(draftFromTracker(saved)).tracker;
-  const after = requestFromDraft(draft).tracker;
-  return JSON.stringify(normalise(before)) !== JSON.stringify(normalise(after));
+export function draftChanged(
+  saved: ProjectTracker,
+  draft: TrackerDraft,
+  projects: ItsaplanProjectSummary[] = [],
+): boolean {
+  const before = normalise(requestFromDraft(draftFromTracker(saved)).tracker, projects);
+  const after = normalise(requestFromDraft(draft).tracker, projects);
+  return JSON.stringify(before) !== JSON.stringify(after);
 }
 
-function normalise(choice: SetProjectTrackerRequest["tracker"]) {
+function normalise(
+  choice: SetProjectTrackerRequest["tracker"],
+  projects: ItsaplanProjectSummary[],
+) {
   if (choice?.kind !== "itsaplan") return choice;
   const overrides = Object.entries(choice.typeOverrides ?? {}).sort(([a], [b]) =>
     a.localeCompare(b),
   );
-  return { ...choice, typeOverrides: overrides };
+  return {
+    ...choice,
+    projectKey: projectIdentity(choice.projectKey, projects),
+    typeOverrides: overrides,
+  };
 }
 
 /**
@@ -116,37 +158,36 @@ function normalise(choice: SetProjectTrackerRequest["tracker"]) {
  * re-imports them (FR-S11). The server decides (409 `tracker_reset_required`); this only lets the
  * screen say so before Save. Moving to no tracker keeps what was synced.
  */
-export function draftChangesSource(saved: ProjectTracker, draft: TrackerDraft): boolean {
+export function draftChangesSource(
+  saved: ProjectTracker,
+  draft: TrackerDraft,
+  projects: ItsaplanProjectSummary[] = [],
+): boolean {
   if (draft.kind === "none") return false;
   if ((saved?.kind ?? "none") !== draft.kind) return true;
-  return saved?.kind === "itsaplan" && saved.projectKey !== draft.projectKey.trim();
+  if (saved?.kind !== "itsaplan") return false;
+  const before = saved.projectRef ?? saved.projectKey;
+  return before !== projectIdentity(draft.projectKey, projects);
 }
 
 /**
- * A project key picker entry: one per key, since the tracker is saved by key. Keys are unique
- * per team only, so `projects` lists every team's project with this key (`ambiguous` when more
- * than one).
+ * A project picker entry: one per project, by its ref. `shared`: another team has a project with
+ * the same key, so the label shows the ref to tell them apart.
  */
-export interface ItsaplanProjectOption {
-  key: string;
+export interface ItsaplanProjectOption extends ItsaplanProjectSummary {
   label: string;
-  projects: ItsaplanProjectSummary[];
-  ambiguous: boolean;
+  shared: boolean;
 }
 
 export function projectOptions(projects: ItsaplanProjectSummary[]): ItsaplanProjectOption[] {
-  const byKey = new Map<string, ItsaplanProjectSummary[]>();
-  for (const p of projects) byKey.set(p.key, [...(byKey.get(p.key) ?? []), p]);
-  return [...byKey.entries()]
-    .map(([key, list]) => {
-      const sorted = [...list].sort((a, b) => a.teamName.localeCompare(b.teamName));
-      const label =
-        sorted.length === 1
-          ? `${sorted[0]?.name} · ${key} · ${sorted[0]?.teamName}`
-          : `${key} · ${sorted.map((p) => `${p.name} (${p.ref})`).join(" or ")}`;
-      return { key, label, projects: sorted, ambiguous: sorted.length > 1 };
+  const counts = new Map<string, number>();
+  for (const p of projects) counts.set(p.key, (counts.get(p.key) ?? 0) + 1);
+  return projects
+    .map((p) => {
+      const shared = (counts.get(p.key) ?? 0) > 1;
+      return { ...p, shared, label: `${p.name} · ${shared ? p.ref : p.key} · ${p.teamName}` };
     })
-    .sort((a, b) => a.label.localeCompare(b.label));
+    .sort((a, b) => a.teamName.localeCompare(b.teamName) || a.name.localeCompare(b.name));
 }
 
 // ------------------------------------------------------------------ errors and availability
@@ -177,6 +218,9 @@ const KNOWN: Record<string, Known> = {
     title: "itsaplan is not connected",
     detail: "Connect itsaplan in Settings → Integrations → itsaplan first, then pick its project.",
     link: "integrations",
+  },
+  itsaplan_project_ambiguous: {
+    title: "Several teams use this key",
   },
   itsaplan_project_not_found: {
     title: "itsaplan project not found",

@@ -19,6 +19,7 @@ import {
   ISSUE_TYPES,
   type ItsaplanProjectOption,
   KIND_LABELS,
+  matchProject,
   type TrackerKindChoice,
   type TrackerNotice,
   type TypeOverrideRow,
@@ -115,7 +116,10 @@ export function AvailabilityBadge({ view }: { view: AvailabilityView | null }) {
   );
 }
 
-/** The itsaplan project picker: name, key and team; the team ref when a key isn't unique. */
+/**
+ * The itsaplan project picker: name, key and team, one entry per project. A key that several
+ * teams use shows the team ref instead, and the picked project goes to the server by its ref.
+ */
 export function ItsaplanProjectPicker({
   value,
   options,
@@ -123,14 +127,16 @@ export function ItsaplanProjectPicker({
   onChange,
   invalid,
 }: {
+  /** The picked ref, or the bare key a tracker was saved with. */
   value: string;
   options: ItsaplanProjectOption[];
   loading: boolean;
-  onChange: (key: string) => void;
+  onChange: (ref: string) => void;
   invalid: boolean;
 }) {
   const id = useId();
-  const selected = options.find((o) => o.key === value);
+  const selected = matchProject(value, options) as ItsaplanProjectOption | undefined;
+  const sharedKey = !selected && options.filter((o) => o.key === value).length > 1;
   return (
     <div className="grid max-w-md gap-1">
       <label htmlFor={id} className="sr-only">
@@ -139,27 +145,35 @@ export function ItsaplanProjectPicker({
       <select
         id={id}
         className={SELECT}
-        value={value}
+        value={selected?.ref ?? value}
         disabled={loading}
-        aria-invalid={invalid || undefined}
+        aria-invalid={invalid || sharedKey || undefined}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="" disabled>
           {loading ? "Loading projects…" : "Pick a project"}
         </option>
         {value && !selected && !loading && (
-          <option value={value}>{value} (not in the connected account's list)</option>
+          <option value={value} disabled={sharedKey}>
+            {sharedKey
+              ? `${value} (several teams use this key: pick one)`
+              : `${value} (not in the connected account's list)`}
+          </option>
         )}
         {options.map((o) => (
-          <option key={o.key} value={o.key}>
+          <option key={o.ref} value={o.ref}>
             {o.label}
           </option>
         ))}
       </select>
-      {selected?.ambiguous && (
+      {sharedKey && (
         <p className="text-2xs text-status-waiting">
-          {selected.projects.map((p) => p.ref).join(" and ")} share the key {value}. CodeDen finds
-          the project by its key alone, so it can't tell them apart.
+          Several of your teams have a project {value}. Pick the one this project works from.
+        </p>
+      )}
+      {selected?.shared && (
+        <p className="text-2xs text-muted-foreground">
+          Several teams use the key {selected.key}: CodeDen saves this one as {selected.ref}.
         </p>
       )}
     </div>

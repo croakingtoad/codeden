@@ -15,6 +15,7 @@ const MOCK_URL = "https://plan.example.com/api";
 const MOCK_PROJECTS: ItsaplanProjectSummary[] = [
   { key: "SHOP", ref: "storefront.SHOP", name: "Storefront", teamName: "Storefront" },
   { key: "WEB", ref: "storefront.WEB", name: "Website", teamName: "Storefront" },
+  { key: "WEB", ref: "ops.WEB", name: "Ops web", teamName: "Ops" },
   { key: "OPS", ref: "ops.OPS", name: "Operations", teamName: "Ops" },
 ];
 
@@ -23,7 +24,9 @@ const later = <T>(value: T, ms = 150): Promise<T> =>
 
 function sourceOf(tracker: ProjectTracker): string | null {
   if (!tracker) return null;
-  return tracker.kind === "itsaplan" ? `itsaplan ${tracker.projectKey}` : tracker.kind;
+  return tracker.kind === "itsaplan"
+    ? `itsaplan ${tracker.projectRef ?? tracker.projectKey}`
+    : tracker.kind;
 }
 
 function availability(tracker: ProjectTracker): TrackerAvailability {
@@ -48,18 +51,31 @@ export function mockProjectTrackerApi(world: MockWorld): Pick<CodeDenClient, "pr
         const choice = req.tracker;
         let tracker: ProjectTracker = null;
         if (choice?.kind === "itsaplan") {
-          if (!MOCK_PROJECTS.some((p) => p.key === choice.projectKey)) {
+          const matches = MOCK_PROJECTS.filter(
+            (p) => p.ref === choice.projectKey || p.key === choice.projectKey,
+          );
+          const [picked] = matches;
+          if (!picked) {
             throw new ApiRequestError(
               422,
               "itsaplan_project_not_found",
               `The connected itsaplan account can't see a project ${choice.projectKey}`,
             );
           }
+          if (matches.length > 1) {
+            throw new ApiRequestError(
+              409,
+              "itsaplan_project_ambiguous",
+              `Several itsaplan teams have a project ${choice.projectKey}: pick one of ${matches.map((p) => p.ref).join(", ")}`,
+            );
+          }
+          const shared = MOCK_PROJECTS.filter((p) => p.key === picked.key).length > 1;
           const options = trackerOptions(current.tracker);
           tracker = {
             kind: "itsaplan",
             baseUrl: MOCK_URL,
-            projectKey: choice.projectKey,
+            projectKey: picked.key,
+            ...(shared && { projectRef: picked.ref }),
             identity: { itsaplanUserId: "user-codeden", username: "codeden", actsAs: "pm" },
             missingLabels: choice.missingLabels ?? options.missingLabels,
             typeOverrides: choice.typeOverrides ?? options.typeOverrides,

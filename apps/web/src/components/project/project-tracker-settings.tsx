@@ -15,6 +15,7 @@ import {
   draftFromTracker,
   draftProblems,
   hasProblems,
+  projectIdentity,
   projectOptions,
   requestFromDraft,
   type TrackerDraft,
@@ -67,7 +68,10 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
 
   const save = useMutation({
     mutationFn: (confirmReset: boolean) =>
-      client.projectTrackers.set(project.id, requestFromDraft(draft, confirmReset)),
+      client.projectTrackers.set(
+        project.id,
+        requestFromDraft(draft, confirmReset, projects.data ?? []),
+      ),
     onSuccess: ({ tracker, availability, reset }) => {
       queryClient.setQueryData<ProjectTrackerResponse>(key, { tracker, availability });
       setEdited(null);
@@ -88,8 +92,9 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
   // GitHub Issues lives in a GitHub repository, which a local-only project has none of.
   const isLocal = project.kind === "local";
   const problems = draftProblems(draft);
-  const dirty = draftChanged(saved, draft);
-  const resetsSource = draftChangesSource(saved, draft);
+  const visible = projects.data ?? [];
+  const dirty = draftChanged(saved, draft, visible);
+  const resetsSource = draftChangesSource(saved, draft, visible);
   const saveError =
     save.error &&
     !(save.error instanceof ApiRequestError && save.error.code === "tracker_reset_required")
@@ -99,7 +104,10 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
   const projectsError = projects.error ? describeTrackerError(projects.error) : null;
   const savedKind: TrackerKindChoice = saved ? saved.kind : "none";
   const savedLabel = saved
-    ? kindLabel(savedKind, saved.kind === "itsaplan" ? saved.projectKey : undefined)
+    ? kindLabel(
+        savedKind,
+        saved.kind === "itsaplan" ? (saved.projectRef ?? saved.projectKey) : undefined,
+      )
     : null;
 
   return (
@@ -174,10 +182,10 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
             ) : (
               <ItsaplanProjectPicker
                 value={draft.projectKey}
-                options={projectOptions(projects.data ?? [])}
+                options={projectOptions(visible)}
                 loading={projects.isPending}
                 invalid={!!problems.projectKey && dirty}
-                onChange={(projectKey) => edit({ projectKey })}
+                onChange={(ref) => edit({ projectKey: ref })}
               />
             )}
           </SettingRow>
@@ -262,7 +270,7 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
       <ResetConfirmDialog
         open={confirming}
         from={savedLabel}
-        to={kindLabel(draft.kind, draft.projectKey.trim())}
+        to={kindLabel(draft.kind, projectIdentity(draft.projectKey, visible))}
         saving={save.isPending}
         onConfirm={() => save.mutate(true)}
         onCancel={() => {
