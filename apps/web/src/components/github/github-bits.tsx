@@ -149,16 +149,21 @@ export function GithubUnavailable({
   localOnly,
   className,
   action,
+  message,
 }: {
   connection?: GithubConnection | null;
   localOnly?: boolean;
   className?: string;
   action?: ReactNode;
+  /** Replaces the default explanation (e.g. what this one screen needs). */
+  message?: string;
 }) {
   const title = localOnly ? "Local-only project" : "GitHub is not connected";
-  const body = localOnly
-    ? "This project has no GitHub remote. Sessions, worktrees, diffs and automations work; issues, pull requests and evidence need a GitHub repository."
-    : (connection?.message ?? "Run `gh auth login` in a terminal, then refresh.");
+  const body = message
+    ? message
+    : localOnly
+      ? "This project has no GitHub remote. Sessions, worktrees, diffs and automations work; issues, pull requests and evidence need a GitHub repository."
+      : (connection?.message ?? "Run `gh auth login` in a terminal, then refresh.");
   return (
     <div
       className={cn(

@@ -152,7 +152,9 @@ const projectRoute = createRoute({
     s: Record<string, unknown>,
   ): { newSession?: boolean; tab?: ProjectTab; archived?: boolean } => ({
     ...(s.newSession ? { newSession: true } : {}),
-    ...(s.tab === "github" || s.tab === "settings" ? { tab: s.tab } : {}),
+    ...(s.tab === "issues" || s.tab === "pulls" || s.tab === "settings" ? { tab: s.tab } : {}),
+    // The single "GitHub" tab became Issues and Pull requests (FR-U2): old links open the PRs.
+    ...(s.tab === "github" ? { tab: "pulls" as const } : {}),
     // The sessions list shows archived sessions (from the sidebar's "N archived" row).
     ...(s.archived ? { archived: true } : {}),
   }),

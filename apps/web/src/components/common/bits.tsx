@@ -1,6 +1,7 @@
 import type { GitHubIssueRef, GitHubPrRef } from "@codeden/contracts";
 import { CircleDot, GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
 import type { ReactNode } from "react";
+import { issueBadgeKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 import { providerHue, providerLogo } from "./provider-logos";
 
@@ -85,7 +86,7 @@ export function ProviderMark({ provider, className }: { provider: string; classN
   );
 }
 
-/** GitHub issue badge: `#142`. */
+/** Tracker issue badge: `142` (GitHub), `CDEN-12` (itsaplan). */
 export function IssueBadge({ issue, className }: { issue: GitHubIssueRef; className?: string }) {
   return (
     <span
@@ -96,7 +97,7 @@ export function IssueBadge({ issue, className }: { issue: GitHubIssueRef; classN
       title={issue.title}
     >
       <CircleDot className="size-2.5 text-status-done" />
-      {issue.number}
+      {issueBadgeKey(issue)}
     </span>
   );
 }

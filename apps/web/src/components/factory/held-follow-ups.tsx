@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { SEVERITY_TONE } from "./follow-ups";
@@ -40,7 +41,7 @@ export function HeldFollowUps({
     onSuccess: (next, { h, action }) => {
       const issue = next.followUps[h.index]?.issue;
       toast.success(
-        action === "dismiss" ? "Dismissed" : issue ? `Filed as #${issue.number}` : "Filed",
+        action === "dismiss" ? "Dismissed" : issue ? `Filed as ${issueKey(issue)}` : "Filed",
       );
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
     },

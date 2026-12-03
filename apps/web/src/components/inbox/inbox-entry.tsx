@@ -7,6 +7,7 @@ import { QuestionCard } from "@/components/thread/cards/question-card";
 import { Markdown } from "@/components/thread/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { useProject, useTranscript } from "@/lib/queries";
 import type { TranscriptState } from "@/lib/transcript/reducer";
@@ -100,7 +101,8 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
               onClick={() => item.issue && platform.openExternal(item.issue.url)}
               className="flex items-center gap-1 hover:text-foreground"
             >
-              <CircleDot className="size-3 text-status-done" />#{item.issue.number}
+              <CircleDot className="size-3 text-status-done" />
+              {issueKey(item.issue)}
             </button>
           )}
           {item.pr && (
