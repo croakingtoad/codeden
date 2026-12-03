@@ -180,10 +180,10 @@ export class ItsaplanTracker implements IssueTracker {
   async attachDocument(
     project: Project,
     ref: TrackerRef,
-    doc: { title: string; content: string; replaces?: string },
+    doc: { title: string; content: string; spec?: boolean },
   ): Promise<TrackerDocument> {
     const issue = await this.issueWithAncestors(project, ref);
-    return attachDocument(await this.documentsTarget(project), issue.id, doc);
+    return attachDocument(await this.documentsTarget(project), issue, doc);
   }
 
   issueAuthor(project: Project, ref: TrackerRef) {

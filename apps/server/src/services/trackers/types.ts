@@ -202,12 +202,13 @@ export interface IssueTracker {
   linkedDocuments?(project: Project, ref: TrackerRef): Promise<LinkedDocument[]>;
   /**
    * Present when `capabilities.documents`: create a document and link it to the issue, or, with
-   * `replaces`, update in place the issue's linked document whose title starts with it.
+   * `spec`, update in place the issue's linked document marked as the factory's spec for
+   * it (never one a person wrote, whatever its title).
    */
   attachDocument?(
     project: Project,
     ref: TrackerRef,
-    doc: { title: string; content: string; replaces?: string },
+    doc: { title: string; content: string; spec?: boolean },
   ): Promise<TrackerDocument>;
 
   // linkage
