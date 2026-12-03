@@ -95,6 +95,8 @@ export const itsaplanRuns = sqliteTable(
     sessionId: text("session_id"),
     /** `pending` until dispatched (CDEN-58). */
     status: text("status").notNull(),
+    /** Progress events itsaplan has for the current attempt (CDEN-59); 0 again on a re-claim. */
+    eventOffset: integer("event_offset").notNull().default(0),
     claimedAt: text("claimed_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

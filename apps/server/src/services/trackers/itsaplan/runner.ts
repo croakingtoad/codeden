@@ -146,7 +146,8 @@ export class ItsaplanRunner {
 
   /**
    * Store a claimed run. Idempotent: the same run claimed again (its lease ran out, or a restart
-   * lost the lease) updates its attempt and text, never its status, so it is dispatched once.
+   * lost the lease) updates its attempt and text, never its status, so it is dispatched once and
+   * its progress is reported under the new attempt (CDEN-59).
    */
   private save(baseUrl: string, agentUserId: string, run: ClaimedRunBody): void {
     const now = this.isoNow();
@@ -160,6 +161,8 @@ export class ItsaplanRunner {
       issueId: run.issueId,
       issueIdentifier: run.issueIdentifier,
       sessionId: run.sessionId ?? null,
+      // A new attempt has a trace of its own in itsaplan: its events start again from 0.
+      eventOffset: 0,
       updatedAt: now,
     };
     this.deps.db

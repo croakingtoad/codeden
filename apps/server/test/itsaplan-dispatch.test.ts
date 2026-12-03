@@ -54,6 +54,8 @@ function makeDispatch(): ItsaplanRunDispatch {
       runIssue: (project, number) => tracker.runIssue(project, number),
       comment: (project, ref, body) => tracker.comment(project, ref, body),
       issueUrl: (project, ref) => tracker.issueUrl(project, ref),
+      heartbeatRun: (project, runId, attempt) => tracker.heartbeatRun(project, runId, attempt),
+      runEvents: (project, runId, body) => tracker.runEvents(project, runId, body),
       finishRun: async (project, runId, result) => {
         failing("finishRun");
         return tracker.finishRun(project, runId, result);
@@ -190,7 +192,9 @@ describe("ItsaplanRunDispatch", () => {
     expect(sent[0]?.text).toContain("answer in a comment");
     expect(sent[0]?.text).toContain("You are run by itsaplan");
     expect(sent[0]?.text).toContain("Do the thing");
+    expect(sent[0]?.text).toContain("(itsaplan run 10)");
     expect(starts).toEqual([]);
+    expect(status(10)).toBe("answering");
   });
 
   it("routes by the issue's project key to the orchestrator when the project maps it", async () => {

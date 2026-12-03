@@ -15,6 +15,7 @@ import { errorMessage } from "../../errors";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { OrchestrationRole } from "../../orchestration/role-sessions";
 import type { TrackerStatusMoves } from "../status-moves";
+import { milestones, runWork } from "./progress";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunResult, ItsaplanTracker } from "./tracker";
 
@@ -23,13 +24,23 @@ import type { ItsaplanRunResult, ItsaplanTracker } from "./tracker";
  * that fails later never redoes an earlier one (CDEN-172): `pending` until dispatched; `handed`
  * once a session or the factory has its issue (the move to started still to do); `replied` once
  * an epic got its "can't decompose" comment (the result still to report); `dispatched` once
- * a session, the factory or an actor has it; `answering` while an actor works on a request whose
- * answer is the run's result; `finished` once its result was reported.
+ * a session or the factory works on its issue; `answering` while an actor works on a request whose
+ * answer is the run's result; `finished` once its result was reported; `canceled` once someone
+ * stopped it in itsaplan.
  */
-type RunStatus = "pending" | "handed" | "replied" | "dispatched" | "answering" | "finished";
+type RunStatus =
+  | "pending"
+  | "handed"
+  | "replied"
+  | "dispatched"
+  | "answering"
+  | "finished"
+  | "canceled";
 
 /** Runs with a step still to do on the next tick. */
 const OPEN: RunStatus[] = ["pending", "handed", "replied"];
+/** Runs being worked on: kept leased and reported on each tick (CDEN-59). */
+const WORKING: RunStatus[] = ["dispatched", "answering"];
 
 /** Ties an actor's turn to the run it answers, as `askMarker` does for `ask_pm`. */
 const runMarker = (runId: number) => `(itsaplan run ${runId})`;
@@ -42,7 +53,10 @@ export interface ItsaplanDispatchDeps {
   db: Db;
   projects: () => Project[];
   settings: () => Settings;
-  tracker: () => Pick<ItsaplanTracker, "finishRun" | "runIssue" | "comment" | "issueUrl">;
+  tracker: () => Pick<
+    ItsaplanTracker,
+    "finishRun" | "heartbeatRun" | "runEvents" | "runIssue" | "comment" | "issueUrl"
+  >;
   sessions: { start(req: StartSessionRequestInit): Promise<unknown> };
   factory: {
     queueIssue(
@@ -70,9 +84,10 @@ interface Route {
  * - delegation / status on a leaf: a session (or the factory queue), and the issue is started;
  *   on a parent: the PM says it can't decompose yet (Decompose comes with PR D);
  * - mention: the actor answers in a comment and may act;
- * - anything else (schedule, manual, …): a request to the actor; with no issue, its answer is
- *   the run's result.
- * A run CodeDen can't place is finished at once as failed, saying why.
+ * - anything else (schedule, manual, …): a request to the actor.
+ * A request's (and a mention's) answer is the run's result. A run CodeDen can't place is finished
+ * at once as failed, saying why. While a run is worked on, each tick keeps it leased and reports
+ * its progress (FR-R3): the session's start, its PR and the PR's checks, then the result.
  */
 export class ItsaplanRunDispatch {
   private readonly inFlight = new Set<string>();
@@ -89,15 +104,12 @@ export class ItsaplanRunDispatch {
     this.unsubscribe = null;
   }
 
-  /** Take every open run one step on (oldest first); resolves when all tried. */
+  /** Take every open run one step on and report the ones worked on; resolves when all tried. */
   async tick(): Promise<void> {
-    const open = this.deps.db
-      .select()
-      .from(itsaplanRuns)
-      .where(inArray(itsaplanRuns.status, OPEN))
-      .orderBy(asc(itsaplanRuns.claimedAt), asc(itsaplanRuns.runId))
-      .all();
-    await Promise.all(open.map((run) => this.dispatchOnce(run)));
+    await Promise.all([
+      ...this.rows(OPEN).map((run) => this.once(run, "dispatching", () => this.dispatch(run))),
+      ...this.rows(WORKING).map((run) => this.once(run, "reporting", () => this.report(run))),
+    ]);
   }
 
   /** An actor's turn ended: the runs it answered (by marker) are finished with its answer. */
@@ -111,24 +123,51 @@ export class ItsaplanRunDispatch {
         finalAssistantMessage(this.deps.db, e.sessionId, turnId) ??
         "(The actor finished without an answer.)";
       const ok = e.type === "agent.turn.completed";
-      for (const run of this.answering().filter((r) => ids.includes(r.runId))) {
-        void this.finish(run, ok ? { status: "success", output: answer } : failed(answer));
+      for (const run of this.rows(["answering"]).filter((r) => ids.includes(r.runId))) {
+        const result = ok ? { status: "success" as const, output: answer } : failed(answer);
+        void this.once(run, "reporting", () => this.finish(run, result));
       }
     }
   }
 
-  private async dispatchOnce(run: ItsaplanClaimedRun): Promise<void> {
+  /** One step on `run` at a time; a failed one is left for the next tick. */
+  private async once(run: ItsaplanClaimedRun, what: string, step: () => Promise<void>) {
     const key = `${run.baseUrl}#${run.runId}`;
     if (this.inFlight.has(key)) return;
     this.inFlight.add(key);
     try {
-      await this.dispatch(run);
+      await step();
     } catch (error) {
       // Left at its last step: the next tick does the rest (never a step done already).
-      this.deps.log?.(`itsaplan: dispatching run ${run.runId} failed: ${errorMessage(error)}`);
+      this.deps.log?.(`itsaplan: ${what} run ${run.runId} failed: ${errorMessage(error)}`);
     } finally {
       this.inFlight.delete(key);
     }
+  }
+
+  /**
+   * A worked-on run's progress (FR-R3): new events, then the result once the work ended, else a
+   * heartbeat so itsaplan keeps it leased. A run someone stopped in itsaplan is reported no more.
+   */
+  private async report(run: ItsaplanClaimedRun): Promise<void> {
+    const project = this.agentProject(run);
+    if (!project) return;
+    const tracker = this.deps.tracker();
+    const issueProject = run.status === "dispatched" ? this.issueProject(run) : undefined;
+    const work = issueProject ? runWork(this.deps.db, run, issueProject.id) : null;
+    const events = run.traceEvents ? milestones(work).slice(run.eventOffset) : [];
+    if (events.length > 0) {
+      const ack = await tracker.runEvents(project, run.runId, {
+        attempt: run.attempts,
+        offset: run.eventOffset,
+        events,
+      });
+      if (ack.canceled) return this.setStatus(run, "canceled");
+      this.update(run, { eventOffset: ack.nextOffset });
+    }
+    if (work?.result) return this.finish(run, work.result);
+    const { canceled } = await tracker.heartbeatRun(project, run.runId, run.attempts);
+    if (canceled) this.setStatus(run, "canceled");
   }
 
   private async dispatch(run: ItsaplanClaimedRun): Promise<void> {
@@ -240,12 +279,11 @@ export class ItsaplanRunDispatch {
     ask = REQUEST,
   ): Promise<void> {
     const { text } = framed(run);
-    const tail = issueKey
-      ? ask(issueKey)
-      : `No issue is attached: your final message of this turn is the answer, reported as the run's result ${runMarker(run.runId)}.`;
+    const answer = `Your final message of this turn is reported as the run's result ${runMarker(run.runId)}.`;
+    const tail = issueKey ? `${ask(issueKey)} ${answer}` : `No issue is attached. ${answer}`;
     const projectId = route.role === "pm" ? (route.project?.id ?? null) : null;
     // Answering before the message is sent: a fast turn must find the run waiting.
-    this.setStatus(run, issueKey ? "dispatched" : "answering");
+    this.setStatus(run, "answering");
     try {
       await this.deps.sendToRole(route.role, projectId, {
         text: `${text}\n\n${tail}`,
@@ -258,8 +296,17 @@ export class ItsaplanRunDispatch {
     }
   }
 
+  /** Report the run's result; a failed report is tried again on the next tick. */
   private async finish(run: ItsaplanClaimedRun, result: ItsaplanRunResult): Promise<void> {
-    const project = this.deps
+    const project = this.agentProject(run);
+    if (!project) return;
+    await this.deps.tracker().finishRun(project, run.runId, { attempt: run.attempts, ...result });
+    this.setStatus(run, "finished");
+  }
+
+  /** A project that maps the run's agent: its key reports for the run. */
+  private agentProject(run: ItsaplanClaimedRun): Project | undefined {
+    return this.deps
       .projects()
       .find(
         (p) =>
@@ -267,20 +314,28 @@ export class ItsaplanRunDispatch {
           p.tracker.baseUrl === run.baseUrl &&
           p.tracker.identity.itsaplanUserId === run.agentUserId,
       );
-    if (!project) return;
-    try {
-      await this.deps.tracker().finishRun(project, run.runId, { attempt: run.attempts, ...result });
-      this.setStatus(run, "finished");
-    } catch (error) {
-      this.deps.log?.(`itsaplan: reporting run ${run.runId} failed: ${errorMessage(error)}`);
-    }
   }
 
-  private answering(): ItsaplanClaimedRun[] {
+  /** The project mapped to the run's issue's itsaplan project, if any. */
+  private issueProject(run: ItsaplanClaimedRun): Project | undefined {
+    const key = run.issueIdentifier ? issueOf(run.issueIdentifier)?.projectKey : undefined;
+    return this.deps
+      .projects()
+      .find(
+        (p) =>
+          p.tracker?.kind === "itsaplan" &&
+          p.tracker.baseUrl === run.baseUrl &&
+          p.tracker.identity.itsaplanUserId === run.agentUserId &&
+          p.tracker.projectKey === key,
+      );
+  }
+
+  private rows(status: RunStatus[]): ItsaplanClaimedRun[] {
     return this.deps.db
       .select()
       .from(itsaplanRuns)
-      .where(eq(itsaplanRuns.status, "answering" satisfies RunStatus))
+      .where(inArray(itsaplanRuns.status, status))
+      .orderBy(asc(itsaplanRuns.claimedAt), asc(itsaplanRuns.runId))
       .all();
   }
 
@@ -305,9 +360,13 @@ export class ItsaplanRunDispatch {
   }
 
   private setStatus(run: ItsaplanClaimedRun, status: RunStatus): void {
+    this.update(run, { status });
+  }
+
+  private update(run: ItsaplanClaimedRun, set: Partial<typeof itsaplanRuns.$inferInsert>): void {
     this.deps.db
       .update(itsaplanRuns)
-      .set({ status, updatedAt: new Date().toISOString() })
+      .set({ ...set, updatedAt: new Date().toISOString() })
       .where(and(eq(itsaplanRuns.baseUrl, run.baseUrl), eq(itsaplanRuns.runId, run.runId)))
       .run();
   }

@@ -95,6 +95,12 @@ export class FakeItsaplan {
   readonly runQueue: Array<Record<string, unknown>> = [];
   /** Results reported with `POST /agent-runs/:id/result` (FR-R2), in order. */
   readonly runResults: Array<Record<string, unknown>> = [];
+  /** Heartbeats (`POST /agent-runs/:id/heartbeat`, FR-R3): run id and attempt, in order. */
+  readonly heartbeats: Array<{ runId: number; attempt: unknown }> = [];
+  /** Each run attempt's trace (`POST /agent-runs/:id/events`), keyed `runId#attempt`. */
+  readonly traces = new Map<string, Array<Record<string, unknown>>>();
+  /** Runs someone stopped: heartbeats and events answer `canceled`. */
+  readonly canceledRuns = new Set<number>();
   /** The agent's invocation URL: set, claims answer 409 as itsaplan's do. */
   invocationUrl: string | null = null;
   private readonly users = new Map<string, FakeUser>();
@@ -307,8 +313,25 @@ export class FakeItsaplan {
         return { body: { run: this.runQueue.shift() ?? null } };
       }
       case "POST /agent-runs/:n/result": {
+        if (this.runResults.some((r) => r.runId === n)) throw new HttpError(404, "Run not found");
         this.runResults.push({ runId: n, ...body });
         return { status: 204, body: null };
+      }
+      case "POST /agent-runs/:n/heartbeat":
+        this.heartbeats.push({ runId: n, attempt: body.attempt });
+        return { body: { canceled: this.canceledRuns.has(n) } };
+      case "POST /agent-runs/:n/events": {
+        // itsaplan `run-events.ts`: ordered and idempotent from `offset`, one trace per attempt.
+        const trace = this.traces.get(`${n}#${body.attempt}`) ?? [];
+        this.traces.set(`${n}#${body.attempt}`, trace);
+        const offset = Number(body.offset);
+        if (this.canceledRuns.has(n)) {
+          return { body: { nextOffset: offset, truncated: false, canceled: true } };
+        }
+        if (offset > trace.length) throw new HttpError(409, "Unexpected trace offset");
+        const events = body.events as Array<Record<string, unknown>>;
+        trace.push(...events.slice(trace.length - offset));
+        return { body: { nextOffset: offset + events.length, truncated: false, canceled: false } };
       }
       case "POST /issues/:n/links":
         return { status: 201, body: this.link(this.mustIssue(n).id, body) };

@@ -60,6 +60,20 @@ export interface ItsaplanRunResult {
   error?: string | null;
 }
 
+/** The AG-UI events CodeDen reports (a subset of itsaplan `model.ts` `AgUiEvent`). */
+export type ItsaplanRunEvent =
+  | { type: "RUN_STARTED"; threadId?: string }
+  | { type: "TEXT_MESSAGE_START"; messageId: string; role: "assistant" }
+  | { type: "TEXT_MESSAGE_CONTENT"; messageId: string; delta: string }
+  | { type: "TEXT_MESSAGE_END"; messageId: string };
+
+/** The body of `POST /agent-runs/:id/events` (itsaplan `runner/model.ts` `runEventsBody`). */
+export interface ItsaplanRunEvents {
+  attempt: number;
+  offset: number;
+  events: ItsaplanRunEvent[];
+}
+
 export interface ItsaplanTrackerDeps {
   /** The keychain; the API key is `itsaplan.token`. */
   secrets: SecretStore;
@@ -222,6 +236,27 @@ export class ItsaplanTracker implements IssueTracker {
   /** `POST /agent-runs/:id/result` (FR-R2): finish a claimed run; a failure is not retried. */
   async finishRun(project: Project, runId: number, result: ItsaplanRunResult): Promise<void> {
     await this.clientOf(project).post(`/agent-runs/${runId}/result`, result);
+  }
+
+  /** `POST /agent-runs/:id/heartbeat` (FR-R3): keep the run leased; `canceled` once stopped. */
+  async heartbeatRun(
+    project: Project,
+    runId: number,
+    attempt: number,
+  ): Promise<{ canceled: boolean }> {
+    return this.clientOf(project).post(`/agent-runs/${runId}/heartbeat`, { attempt });
+  }
+
+  /**
+   * `POST /agent-runs/:id/events` (FR-R3): append AG-UI events to the attempt's trace from
+   * `offset` (itsaplan skips the ones it has).
+   */
+  async runEvents(
+    project: Project,
+    runId: number,
+    body: ItsaplanRunEvents,
+  ): Promise<{ nextOffset: number; canceled: boolean }> {
+    return this.clientOf(project).post(`/agent-runs/${runId}/events`, body);
   }
 
   /**

@@ -1,0 +1,1 @@
+ALTER TABLE `itsaplan_runs` ADD `event_offset` integer DEFAULT 0 NOT NULL;
