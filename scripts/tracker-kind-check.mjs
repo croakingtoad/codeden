@@ -206,8 +206,8 @@ export const CODE_HOST_SITES = {
   ],
   "apps/web/src/components/thread/session-github-badges.tsx": [
     [
-      'const enabled = project?.kind === "github" && session.role === "agent";',
-      "polls the session's PR status",
+      '(project?.kind === "github" || (project ? hasIssueTracker(project) : false)) &&',
+      "polls the session's PR status (any tracker also reads its issue's place)",
     ],
   ],
   "apps/web/src/components/workbench/open-pr.ts": [

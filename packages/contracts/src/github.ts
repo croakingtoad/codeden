@@ -431,5 +431,11 @@ export const SessionGithubResponse = z.object({
   connection: GithubConnection,
   issue: GitHubIssueRef.nullable(),
   pr: GithubPr.nullable(),
+  /**
+   * The session's issue as the project's tracker projection holds it (its parent, cycle and
+   * blockers where the tracker has them), for the session header's `part of CDEN-10 · Cycle 2`.
+   * Null when the issue isn't projected; absent from servers that predate it.
+   */
+  trackerIssue: GithubIssue.nullable().optional(),
 });
 export type SessionGithubResponse = z.infer<typeof SessionGithubResponse>;
