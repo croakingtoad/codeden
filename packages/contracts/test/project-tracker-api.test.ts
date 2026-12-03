@@ -21,6 +21,7 @@ describe("project tracker contracts (CDEN-31)", () => {
   it("round-trips requests and responses", () => {
     const tracker = {
       ...oldTracker,
+      projectRef: "team.CDEN",
       typeOverrides: { Story: "feature" as const },
       workAheadOfPhase: true,
       advancePhasesAutomatically: false,
@@ -31,7 +32,7 @@ describe("project tracker contracts (CDEN-31)", () => {
       [
         SetProjectTrackerRequest,
         {
-          tracker: { kind: "itsaplan", projectKey: "CDEN", typeOverrides: { Spike: "task" } },
+          tracker: { kind: "itsaplan", projectKey: "ops.CDEN", typeOverrides: { Spike: "task" } },
           confirmReset: false,
         },
       ],
