@@ -61,6 +61,7 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import { ItsaplanChatRelay } from "./trackers/itsaplan/chat";
 import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
 import { ItsaplanRunDispatch } from "./trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "./trackers/itsaplan/runner";
@@ -205,6 +206,7 @@ export interface AppServices {
   itsaplanRunner: ItsaplanRunner;
   /** Claimed itsaplan runs dispatched to the mapped actor (FR-R2). */
   itsaplanDispatch: ItsaplanRunDispatch;
+  itsaplanChat: ItsaplanChatRelay;
   /** Project settings → Issue tracker: the tracker, its options and availability (FR-U1). */
   projectTrackers: ProjectTrackerService;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
@@ -506,6 +508,20 @@ export function createServices(opts: ServicesOptions): AppServices {
   });
   // Dispatched on the same ticks as the claims, so `sync: false` (tests) dispatches nothing.
   github.trackerSync.onTick(() => void itsaplanDispatch.tick());
+  const itsaplanChat = new ItsaplanChatRelay({
+    db: opts.db,
+    projects: () => projects.list(),
+    settings: () => opts.settings.get(),
+    trackers,
+    tracker: () => itsaplanTrackerOf(trackers),
+    sendToRole: (role, projectId, input) =>
+      orchestration.sendToRole(role, projectId, input, "queue", "codeden"),
+    events: opts.store,
+    intervalMs: opts.github?.idleIntervalMs,
+    log: opts.log,
+  });
+  // Chat messages are claimed on the same ticks (FR-R4, NFR-2: one chat claim per agent a tick).
+  github.trackerSync.onTick(() => void itsaplanChat.tick());
   const unwatchedApprovals = new UnwatchedApprovals({
     store: opts.store,
     repo: sessionRepo,
@@ -528,6 +544,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       const tracker = trackers.get("itsaplan");
       if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
       itsaplanRunner.settingsChanged();
+      itsaplanChat.settingsChanged();
     },
     runner: () => itsaplanRunner.status(),
     ...opts.itsaplan,
@@ -659,6 +676,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     itsaplan,
     itsaplanRunner,
     itsaplanDispatch,
+    itsaplanChat,
     projectTrackers,
     orchestration,
     automations,

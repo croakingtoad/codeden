@@ -67,6 +67,13 @@ export type ItsaplanRunEvent =
   | { type: "TEXT_MESSAGE_CONTENT"; messageId: string; delta: string }
   | { type: "TEXT_MESSAGE_END"; messageId: string };
 
+/** The AG-UI events of a chat answer (itsaplan `model.ts` `AgUiEvent`; ids are strings). */
+export type ItsaplanChatEvent =
+  | { type: "RUN_STARTED"; threadId: string; runId: string }
+  | { type: "RUN_FINISHED"; threadId: string; runId: string }
+  | { type: "RUN_ERROR"; message: string }
+  | Exclude<ItsaplanRunEvent, { type: "RUN_STARTED" }>;
+
 /** The body of `POST /agent-runs/:id/events` (itsaplan `runner/model.ts` `runEventsBody`). */
 export interface ItsaplanRunEvents {
   attempt: number;
@@ -277,6 +284,37 @@ export class ItsaplanTracker implements IssueTracker {
       description: raw.description ?? "",
       parent: (raw.subtasks?.length ?? 0) > 0,
     };
+  }
+
+  /**
+   * `POST /agent-chats/claim` (FR-R4): `{ message }`, or `{ message: null }` when none came.
+   * itsaplan holds the call until a message turns up (up to its `claimWaitMs`, 30 s at most).
+   */
+  claimChat(project: Project): Promise<unknown> {
+    return this.clientOf(project).post("/agent-chats/claim");
+  }
+
+  /** `POST /agent-chats/:id/events` (FR-R4): append the answer's events; extends the lease. */
+  chatEvents(
+    project: Project,
+    messageId: number,
+    events: ItsaplanChatEvent[],
+  ): Promise<{ canceled: boolean }> {
+    return this.clientOf(project).post(`/agent-chats/${messageId}/events`, { events });
+  }
+
+  /** `POST /agent-chats/:id/heartbeat` (FR-R4): keep the answer leased; `canceled` once stopped. */
+  chatHeartbeat(project: Project, messageId: number): Promise<{ canceled: boolean }> {
+    return this.clientOf(project).post(`/agent-chats/${messageId}/heartbeat`);
+  }
+
+  /** `POST /agent-chats/:id/result` (FR-R4): close the answer; a failure is not retried. */
+  async finishChat(
+    project: Project,
+    messageId: number,
+    result: { status: "success" | "failed"; error?: string },
+  ): Promise<void> {
+    await this.clientOf(project).post(`/agent-chats/${messageId}/result`, result);
   }
 
   private async rememberTeam(project: Project): Promise<void> {

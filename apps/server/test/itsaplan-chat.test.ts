@@ -1,0 +1,207 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defaultSettings, type Project, type RawEventEnvelope } from "@codeden/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Database, openDatabase } from "../src/db/client";
+import { items } from "../src/db/schema";
+import { MemorySecretStore } from "../src/services/secrets";
+import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
+import { ItsaplanChatRelay } from "../src/services/trackers/itsaplan/chat";
+import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
+import { TrackerRegistry } from "../src/services/trackers/registry";
+import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
+import { removeTree } from "./support/remove-tree";
+
+/**
+ * CDEN-60 (FR-R4): itsaplan chat messages are claimed, relayed to the PM, and the PM's answer
+ * goes back to the itsaplan chat. Real tracker against the fake itsaplan; the PM is recorded.
+ */
+
+let dir: string;
+let database: Database;
+let fake: FakeItsaplan;
+let tracker: ItsaplanTracker;
+let projects: Project[];
+let sent: Array<{ role: string; projectId: string | null; text: string }>;
+let failFinish: number;
+let relay: ItsaplanChatRelay;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "codeden-itsaplan-chat-"));
+  database = openDatabase(join(dir, "codeden.db"));
+  fake = new FakeItsaplan();
+  const secrets = new MemorySecretStore();
+  await secrets.set("itsaplan.token", fake.key);
+  tracker = new ItsaplanTracker({
+    secrets,
+    savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+    fetch: fake.fetch,
+  });
+  projects = [{ ...itsaplanProject(fake), archivedAt: null } as Project];
+  sent = [];
+  failFinish = 0;
+  relay = new ItsaplanChatRelay({
+    db: database.db,
+    projects: () => projects,
+    settings: () => defaultSettings(),
+    // The registry the server builds: claims follow `capabilities.runnerClaim` (FR-S2).
+    trackers: new TrackerRegistry([tracker, new GithubIssuesTracker({} as never)]),
+    tracker: () => ({
+      claimChat: (project) => tracker.claimChat(project),
+      chatEvents: (project, id, events) => tracker.chatEvents(project, id, events),
+      chatHeartbeat: (project, id) => tracker.chatHeartbeat(project, id),
+      finishChat: async (project, id, result) => {
+        if (failFinish-- > 0) throw new Error("itsaplan answered 503 (result)");
+        return tracker.finishChat(project, id, result);
+      },
+    }),
+    sendToRole: async (role, projectId, input) => {
+      sent.push({ role, projectId, text: input.text });
+    },
+    enabled: () => true,
+  });
+});
+
+afterEach(async () => {
+  database.close();
+  await removeTree(dir);
+});
+
+const chatClaims = () => fake.requests.filter((r) => r === "POST /agent-chats/claim").length;
+
+/** Queue a chat message in itsaplan (the shape of `ClaimChatResponse.message`). */
+function queueChat(id: number, prompt = "What is blocked?"): void {
+  fake.chatQueue.push({
+    id,
+    threadId: `thread-${id}`,
+    prompt,
+    systemPrompt: "You are in a chat with Marty.",
+    attempts: 1,
+    sessionId: null,
+  });
+}
+
+/** The PM's turn that answers the last message sent to it ends with `answer`. */
+function endTurn(answer: string, type = "agent.turn.completed"): void {
+  const at = new Date().toISOString();
+  const row = (id: string, position: number, data: { kind: string }) => ({
+    sessionId: "pm-1",
+    id,
+    threadId: "t",
+    turnId: "turn-1",
+    position,
+    kind: data.kind,
+    status: "completed",
+    data: data as never,
+    createdAt: at,
+    updatedAt: at,
+  });
+  database.db
+    .insert(items)
+    .values([
+      row("u", 1, {
+        kind: "user_message",
+        input: { text: sent.at(-1)?.text, attachments: [] },
+      } as never),
+      row("a", 2, { kind: "assistant_message", text: answer } as never),
+    ])
+    .run();
+  relay.onEvents([
+    { type, sessionId: "pm-1", payload: { turnId: "turn-1" } },
+  ] as unknown as RawEventEnvelope[]);
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+describe("ItsaplanChatRelay (FR-R4)", () => {
+  it("claims a chat message, relays it to the PM and posts the PM's answer back", async () => {
+    queueChat(7);
+    await relay.tick();
+    await settle();
+
+    expect(chatClaims()).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ role: "pm", projectId: projects[0]?.id });
+    expect(sent[0]?.text).toContain("What is blocked?");
+    expect(sent[0]?.text).toContain("(itsaplan chat 7)");
+
+    // While the PM works, each tick keeps the answer leased.
+    await relay.tick();
+    expect(fake.chatHeartbeats).toEqual([7]);
+
+    endTurn("CDEN-12 waits on review.");
+    await settle();
+    expect(fake.chatEvents.get(7)?.map((e) => e.type)).toEqual([
+      "RUN_STARTED",
+      "TEXT_MESSAGE_START",
+      "TEXT_MESSAGE_CONTENT",
+      "TEXT_MESSAGE_END",
+      "RUN_FINISHED",
+    ]);
+    expect(fake.chatEvents.get(7)?.[2]).toMatchObject({ delta: "CDEN-12 waits on review." });
+    expect(fake.chatResults).toEqual([{ messageId: 7, status: "success" }]);
+
+    // Done: nothing more is reported for it.
+    await relay.tick();
+    expect(fake.chatHeartbeats).toEqual([7]);
+  });
+
+  it("posts the result again on the next tick when the reply POST failed, without repeating the text", async () => {
+    queueChat(8);
+    await relay.tick();
+    await settle();
+    failFinish = 1;
+    endTurn("All clear.");
+    await settle();
+    expect(fake.chatResults).toEqual([]);
+    expect(fake.chatEvents.get(8)).toHaveLength(5);
+
+    await relay.tick();
+    expect(fake.chatResults).toEqual([{ messageId: 8, status: "success" }]);
+    expect(fake.chatEvents.get(8)).toHaveLength(5);
+  });
+
+  it("reports a failed turn as a failed answer", async () => {
+    queueChat(9);
+    await relay.tick();
+    await settle();
+    endTurn("The provider failed.", "agent.turn.failed");
+    await settle();
+    expect(fake.chatEvents.get(9)?.map((e) => e.type)).toEqual(["RUN_STARTED", "RUN_ERROR"]);
+    expect(fake.chatResults).toEqual([
+      { messageId: 9, status: "failed", error: "The provider failed." },
+    ]);
+  });
+
+  it("stops reporting an answer stopped in itsaplan", async () => {
+    queueChat(10);
+    await relay.tick();
+    await settle();
+    fake.canceledChats.add(10);
+    await relay.tick();
+    await relay.tick();
+    expect(fake.chatHeartbeats).toEqual([10]);
+  });
+
+  it("claims nothing for GitHub projects (NFR-3) nor for an agent with an endpoint URL", async () => {
+    projects = [
+      { id: "p-gh", name: "GH", archivedAt: null, tracker: { kind: "github" } } as Project,
+    ];
+    await relay.tick();
+    expect(chatClaims()).toBe(0);
+
+    projects = [{ ...itsaplanProject(fake), archivedAt: null } as Project];
+    fake.invocationUrl = "https://agent.example/hook";
+    queueChat(11);
+    await relay.tick();
+    await settle();
+    await relay.tick();
+    expect(chatClaims()).toBe(1);
+    expect(sent).toEqual([]);
+    // The message waits in itsaplan, unclaimed.
+    expect(fake.chatQueue).toHaveLength(1);
+  });
+});
