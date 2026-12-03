@@ -171,11 +171,6 @@ export function ItsaplanProjectPicker({
           Several of your teams have a project {value}. Pick the one this project works from.
         </p>
       )}
-      {selected?.shared && (
-        <p className="text-2xs text-muted-foreground">
-          Several teams use the key {selected.key}: CodeDen saves this one as {selected.ref}.
-        </p>
-      )}
     </div>
   );
 }

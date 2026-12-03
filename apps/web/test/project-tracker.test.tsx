@@ -345,7 +345,7 @@ describe("ProjectTrackerSettings", () => {
     await screen.findByText("Ready");
     const picker = screen.getByLabelText("itsaplan project") as HTMLSelectElement;
     await waitFor(() => expect(picker.value).toBe("storefront.WEB"));
-    expect(screen.getByText(/CodeDen saves this one as storefront.WEB/)).toBeTruthy();
+    expect(picker.selectedOptions[0]?.textContent).toBe("Website · storefront.WEB · Storefront");
     fireEvent.change(picker, { target: { value: "ops.WEB" } });
     expect(screen.getByText(/Saving re-imports/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
