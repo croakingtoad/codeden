@@ -19,7 +19,7 @@ import {
   keychainLabel,
 } from "@/lib/itsaplan-integration";
 import { cn } from "@/lib/utils";
-import { AccountCard, AgentPicker, ErrorNotice } from "./itsaplan-parts";
+import { AccountCard, AgentPicker, ErrorNotice, RunnerEndpointNotice } from "./itsaplan-parts";
 import { SettingRow, SettingsSection } from "./settings-ui";
 
 export const itsaplanStatusKey = ["integrations", "itsaplan"] as const;
@@ -39,7 +39,12 @@ export function ItsaplanSettings() {
   const client = useClient();
   const queryClient = useQueryClient();
   const ids = useId();
-  const status = useQuery({ queryKey: itsaplanStatusKey, queryFn: () => client.itsaplan.status() });
+  const status = useQuery({
+    queryKey: itsaplanStatusKey,
+    queryFn: () => client.itsaplan.status(),
+    // While connected, look again now and then: the claim loop can stop while this page is open.
+    refetchInterval: (query) => (query.state.data?.keySet ? 60_000 : false),
+  });
   const [baseUrl, setBaseUrl] = useState("");
   const [key, setKey] = useState("");
   const [tested, setTested] = useState<Tested | null>(null);
@@ -169,6 +174,11 @@ export function ItsaplanSettings() {
           )}
         </div>
       </SettingRow>
+      {connected && status.data?.runner.state === "endpoint_url" && (
+        <div className="px-4 py-3">
+          <RunnerEndpointNotice runner={status.data.runner} />
+        </div>
+      )}
       {(retest.error || disconnect.error) && (
         <div className="px-4 py-3">
           <ErrorNotice error={describeItsaplanError(retest.error ?? disconnect.error)} />

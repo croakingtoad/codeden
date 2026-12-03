@@ -1,10 +1,11 @@
-import type { ItsaplanAccount, ItsaplanAgent } from "@codeden/contracts";
+import type { ItsaplanAccount, ItsaplanAgent, ItsaplanRunnerStatus } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { Bot, CircleAlert, KeyRound, ListChecks, User } from "lucide-react";
+import { Bot, CircleAlert, KeyRound, ListChecks, TriangleAlert, User } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useClient } from "@/lib/api";
+import { ago } from "@/lib/format";
 import {
   canListAgents,
   defaultTeamId,
@@ -34,6 +35,48 @@ export function ErrorNotice({
       <div className="min-w-0">
         <div className="font-medium text-destructive">{error.title}</div>
         <div className="mt-0.5 text-muted-foreground">{error.detail}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The runner claim loop stopped because itsaplan sends the agent's runs to an endpoint URL
+ * (FR-R1, the claim's 409): say so, that nothing is being claimed meanwhile, and how to fix it.
+ */
+export function RunnerEndpointNotice({ runner }: { runner: ItsaplanRunnerStatus }) {
+  return (
+    <div
+      role="status"
+      data-testid="itsaplan-runner-endpoint-url"
+      className="flex gap-2 rounded-lg border border-status-waiting/40 bg-status-waiting/[0.06] px-3 py-2.5 text-xs"
+    >
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-status-waiting" />
+      <div className="grid min-w-0 gap-1.5">
+        <div className="font-medium text-foreground">
+          CodeDen is not picking up this agent's runs
+        </div>
+        <p className="text-muted-foreground">
+          The itsaplan agent CodeDen works as has an endpoint URL, so itsaplan sends its runs to
+          that URL instead of letting CodeDen claim them
+          {runner.since && <> (since {ago(runner.since)})</>}. Until this is fixed, runs assigned to
+          the agent are not claimed or worked on here.
+        </p>
+        <div className="text-muted-foreground">
+          To fix it, do one of these, then save the connection here again so CodeDen tries again:
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            <li>In itsaplan, remove the endpoint URL from the agent.</li>
+            <li>
+              Or connect CodeDen as a different agent, one that uses a runner connection: paste that
+              agent's key below.
+            </li>
+          </ul>
+        </div>
+        {runner.detail && (
+          <p className="text-2xs text-muted-foreground">
+            itsaplan said: <span className="font-mono">{runner.detail}</span>
+          </p>
+        )}
       </div>
     </div>
   );
