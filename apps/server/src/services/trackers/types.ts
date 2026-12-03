@@ -248,11 +248,14 @@ export interface IssueTracker {
    * ancestors, the issue's first, then its parent's, up to the top; each document once.
    */
   linkedDocuments?(project: Project, ref: TrackerRef): Promise<LinkedDocument[]>;
-  /** Present when `capabilities.documents`: create a document and link it to the issue. */
+  /**
+   * Present when `capabilities.documents`: create a document and link it to the issue, or, with
+   * `replaces`, update in place the issue's linked document whose title starts with it.
+   */
   attachDocument?(
     project: Project,
     ref: TrackerRef,
-    doc: { title: string; content: string },
+    doc: { title: string; content: string; replaces?: string },
   ): Promise<TrackerDocument>;
 
   // linkage

@@ -1,6 +1,9 @@
 import type { FactoryItem } from "@codeden/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import { MemorySecretStore } from "../src/services/secrets";
+import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import type { LinkedDocument, TrackerDocument } from "../src/services/trackers/types";
+import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 
 /**
@@ -136,6 +139,7 @@ describe("linked documents in builder briefs (CDEN-45)", () => {
         title: `Spec: ${item.issue?.key} Add CSV export`,
         content:
           "An Export button that downloads CSV\n\n## Acceptance criteria\n\n- Export downloads a CSV",
+        replaces: `Spec: ${item.issue?.key} `,
       },
     ]);
     const comment = env.gh.comments.filter((c) => c.number === feat.number).at(-1)?.body ?? "";
@@ -143,6 +147,106 @@ describe("linked documents in builder briefs (CDEN-45)", () => {
       `Spec: [Spec: ${item.issue?.key} Add CSV export](https://plan.example/team/CDEN/docs/9)`,
     );
     expect(comment).not.toContain("<details><summary>Spec</summary>");
+  });
+});
+
+/**
+ * CDEN-180: the factory's spec Doc on a real itsaplan adapter (over the fake), under an epic with
+ * a PRD. Every factory issue maps to the same itsaplan leaf.
+ */
+function withItsaplan() {
+  const fake = new FakeItsaplan();
+  const secrets = new MemorySecretStore();
+  void secrets.set("itsaplan.token", fake.key);
+  const tracker = new ItsaplanTracker({
+    secrets,
+    savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+    fetch: fake.fetch,
+  });
+  const project = itsaplanProject(fake);
+  const epic = fake.addIssue({ title: "Epic" });
+  const leaf = fake.addIssue({ title: "Leaf" });
+  fake.touch(leaf.id, (i) => (i.parentId = epic.id));
+  fake.addDocument("PRD: Export", "Exports are CSV only.", [epic.id]);
+  const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+  Object.assign(env.gh, {
+    linkedDocuments: () => tracker.linkedDocuments(project, ref),
+    attachDocument: (_p: string, _n: number, doc: { title: string; content: string }) =>
+      tracker.attachDocument(project, ref, doc),
+  });
+  return {
+    fake,
+    specs: () => fake.documents.filter((d) => d.title.startsWith("Spec:")),
+    docs: () => tracker.linkedDocuments(project, ref),
+  };
+}
+
+describe("one current spec Doc per issue (CDEN-180)", () => {
+  async function twoRounds() {
+    env.factory.setMode(env.project.id, {
+      mode: "software_factory",
+      limits: env.project.factoryLimits,
+      tuning: { specApproval: true },
+    });
+    const feat = env.gh.openIssue({
+      projectId: env.project.id,
+      title: "Add CSV export",
+      author: "codeden",
+      labels: ["enhancement"],
+    });
+    await tick();
+    const item = byIssue(feat.number);
+    await analyze(item);
+    await env.setStatus(builderOf(item).id, "idle");
+    await env.factory.decideSpec(env.project.id, item.id, {
+      decision: "request_changes",
+      feedback: "Also offer JSON",
+    });
+    await tick();
+    const res = await env.factory.submitAnalysis(builderOf(item), {
+      decision: "implement",
+      summary: "Revised",
+      spec: "Export as CSV or JSON",
+      acceptanceCriteria: ["Export offers JSON"],
+    });
+    return { item: byIssue(feat.number), res, feat };
+  }
+
+  it("updates the spec Doc on a revision, and the next brief carries it once beside the PRD", async () => {
+    env = createFactoryEnv();
+    const { specs, docs: read } = withItsaplan();
+    const { item, res } = await twoRounds();
+    expect(res.recorded).toBe(true);
+    expect(specs()).toEqual([
+      expect.objectContaining({
+        content: "Export as CSV or JSON\n\n## Acceptance criteria\n\n- Export offers JSON",
+        version: 2,
+      }),
+    ]);
+    // A rebuild's brief: the documents the loop reads for it (`briefDocuments`).
+    const docs = await read();
+    expect(docs.map((d) => d.title)).toEqual([
+      `Spec: ${item.issue?.key} Add CSV export`,
+      "PRD: Export",
+    ]);
+    expect(docs.map((d) => d.content).join("\n")).not.toContain("downloads CSV");
+  });
+
+  it("logs a failed update and still records the revised analysis", async () => {
+    env = createFactoryEnv();
+    const { fake, specs } = withItsaplan();
+    const lock = fake.addDocument.bind(fake);
+    // The spec Doc is locked once posted: the revision's PATCH gets itsaplan's 409.
+    fake.addDocument = (title, content, issueIds, archived) =>
+      Object.assign(lock(title, content, issueIds, archived), {
+        locked: title.startsWith("Spec:"),
+      });
+    const { res, feat } = await twoRounds();
+    expect(res.recorded).toBe(true);
+    expect(specs()).toEqual([expect.objectContaining({ version: 1 })]);
+    expect(env.logs.some((l) => l.startsWith("factory: spec document:"))).toBe(true);
+    const comment = env.gh.comments.filter((c) => c.number === feat.number).at(-1)?.body ?? "";
+    expect(comment).toContain("<details><summary>Spec</summary>\n\nExport as CSV or JSON");
   });
 });
 

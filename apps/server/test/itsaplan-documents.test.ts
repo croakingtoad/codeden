@@ -71,6 +71,54 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     expect(await tracker.linkedDocuments(project, ref)).toMatchObject([{ title: "Spec" }]);
   });
 
+  it("updates the issue's spec Doc in place for a revision, so a brief carries one spec (CDEN-180)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const epic = fake.addIssue({ title: "Epic" });
+    const leaf = fake.addIssue({ title: "Leaf" });
+    fake.touch(leaf.id, (i) => (i.parentId = epic.id));
+    fake.addDocument("PRD", "The plan", [epic.id]);
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const replaces = `Spec: ${ref.key} `;
+
+    const first = await tracker.attachDocument(project, ref, {
+      title: `${replaces}Leaf`,
+      content: "v1",
+      replaces,
+    });
+    const second = await tracker.attachDocument(project, ref, {
+      title: `${replaces}Leaf renamed`,
+      content: "v2",
+      replaces,
+    });
+
+    expect(second.url).toBe(first.url);
+    expect(fake.documents.filter((d) => d.title.startsWith("Spec:"))).toEqual([
+      expect.objectContaining({ title: `${replaces}Leaf renamed`, content: "v2", version: 2 }),
+    ]);
+    expect(await tracker.linkedDocuments(project, ref)).toMatchObject([
+      { title: `${replaces}Leaf renamed`, content: "v2" },
+      { title: "PRD", content: "The plan" },
+    ]);
+  });
+
+  it("fails the update of a locked spec Doc without posting another (CDEN-180)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const replaces = `Spec: ${ref.key} `;
+    const old = fake.addDocument(`${replaces}Leaf`, "v1", [leaf.id]);
+    old.locked = true;
+
+    await expect(
+      tracker.attachDocument(project, ref, { title: `${replaces}Leaf`, content: "v2", replaces }),
+    ).rejects.toThrow();
+    expect(fake.documents).toEqual([expect.objectContaining({ content: "v1", version: 1 })]);
+  });
+
   it("never reads documents while syncing (NFR-2)", async () => {
     const fake = new FakeItsaplan();
     const tracker = adapter(fake);

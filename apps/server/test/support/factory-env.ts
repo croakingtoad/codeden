@@ -98,6 +98,8 @@ export interface FactoryEnv {
   detections: number;
   /** Rate-limit windows the usage service reports. */
   rateLimits: RateLimitReading[];
+  /** What the factory logged (`deps.log`). */
+  logs: string[];
   /** The utility model's answer to the "Identify type" call (null: no model). */
   model: (system: string, prompt: string) => Promise<string | null>;
   /**
@@ -210,6 +212,7 @@ export function createFactoryEnv(
     detected: {},
     detections: 0,
     rateLimits: [],
+    logs: [],
     model: async () => null,
     clock: { offsetMs: 0 },
   } as unknown as FactoryEnv;
@@ -343,6 +346,7 @@ export function createFactoryEnv(
       },
       settings,
       exec,
+      log: (message) => env.logs.push(message),
       issues: gh,
       codeHost: gh,
       complete: (_job, system, prompt) => env.model(system, prompt),

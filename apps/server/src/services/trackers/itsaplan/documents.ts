@@ -57,13 +57,27 @@ export async function linkedDocuments(
   );
 }
 
-/** Create a document in the project and link it to the issue. */
+/**
+ * Create a document in the project and link it to the issue. With `replaces`, an unarchived Doc
+ * already linked to the issue whose title starts with it is updated in place instead (CDEN-180):
+ * itsaplan keeps its earlier versions as revisions, and only the current one reaches a brief.
+ */
 export async function attachDocument(
   t: DocumentsTarget,
   issueId: number,
-  doc: { title: string; content: string },
+  { replaces, ...doc }: { title: string; content: string; replaces?: string },
 ): Promise<TrackerDocument> {
   const base = `/projects/${encodeURIComponent(t.pathKey)}/documents`;
+  const old = replaces
+    ? (await t.client.get<IssueDocumentLink[]>(`${base}/for-issue/${issueId}`)).find(
+        (l) => !l.archived && l.title.startsWith(replaces),
+      )
+    : undefined;
+  if (old) {
+    const { version } = await t.client.get<{ version: number }>(`${base}/${old.documentId}`);
+    await t.client.patch(`${base}/${old.documentId}`, { version, ...doc });
+    return { title: doc.title, url: documentUrl(t, old.documentId) };
+  }
   const created = await t.client.post<{ id: number }>(base, doc);
   await t.client.post(`${base}/${created.id}/issues`, { issueId });
   return { title: doc.title, url: documentUrl(t, created.id) };

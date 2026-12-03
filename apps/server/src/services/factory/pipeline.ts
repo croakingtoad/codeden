@@ -49,12 +49,12 @@ async function comment(ctx: FactoryContext, item: FactoryItem, body: string): Pr
 /**
  * FR-L10: where the tracker has documents, the spec is posted as a document linked to the issue
  * and the comment links it; null (the comment carries the spec, as on GitHub) when it has none,
- * the spec is empty, or posting fails.
+ * the spec is empty, or posting fails. A revision, or a retry's new analysis, updates the issue's
+ * spec document in place (CDEN-180), so a later brief carries only the current spec.
  */
 async function postSpecDocument(
   ctx: FactoryContext,
   item: FactoryItem,
-  revised: boolean,
 ): Promise<TrackerDocument | null> {
   const spec = item.investigation?.details;
   if (!item.issue || !spec || !ctx.issues.attachDocument) return null;
@@ -65,12 +65,14 @@ async function postSpecDocument(
     "",
     ...item.acceptanceCriteria.map((c) => `- ${c}`),
   ].join("\n");
-  const title = `${revised ? "Revised spec" : "Spec"}: ${item.issue.key} ${item.title}`.slice(
-    0,
-    255,
-  );
+  const replaces = `Spec: ${item.issue.key} `;
+  const title = `${replaces}${item.title}`.slice(0, 255);
   try {
-    return await ctx.issues.attachDocument(item.projectId, item.issue.number, { title, content });
+    return await ctx.issues.attachDocument(item.projectId, item.issue.number, {
+      title,
+      content,
+      replaces,
+    });
   } catch (error) {
     ctx.log?.(`factory: spec document: ${errorMessage(error)}`);
     return null;
@@ -229,7 +231,7 @@ export async function submitAnalysis(
     specApproval: approvalOnSubmit(ctx, i, gated),
     note: gated ? "Waiting for you to approve the spec" : null,
   }));
-  const specDoc = await postSpecDocument(ctx, updated, revising);
+  const specDoc = await postSpecDocument(ctx, updated);
   await comment(
     ctx,
     item,

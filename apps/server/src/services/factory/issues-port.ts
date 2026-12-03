@@ -68,7 +68,7 @@ export interface FactoryIssues {
   attachDocument?(
     projectId: string,
     number: number,
-    doc: { title: string; content: string },
+    doc: { title: string; content: string; replaces?: string },
   ): Promise<TrackerDocument | null>;
 }
 
@@ -169,7 +169,7 @@ export class TrackerFactoryIssues implements FactoryIssues {
   async attachDocument(
     projectId: string,
     number: number,
-    doc: { title: string; content: string },
+    doc: { title: string; content: string; replaces?: string },
   ): Promise<TrackerDocument | null> {
     const t = this.documents(projectId);
     return t?.tracker.attachDocument

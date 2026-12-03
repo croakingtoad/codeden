@@ -105,6 +105,10 @@ export class FakeItsaplan {
     content: string;
     archived: boolean;
     issueIds: number[];
+    /** itsaplan's optimistic-lock version: a PATCH sends the one it read. */
+    version: number;
+    /** A locked Doc refuses edits with 409, as itsaplan does. */
+    locked?: boolean;
   }> = [];
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
@@ -261,7 +265,14 @@ export class FakeItsaplan {
 
   /** A Doc in the project, linked to the given issues (by internal id). */
   addDocument(title: string, content: string, issueIds: number[] = [], archived = false) {
-    const doc = { id: this.id(), title, content, archived, issueIds };
+    const doc: FakeItsaplan["documents"][number] = {
+      id: this.id(),
+      title,
+      content,
+      archived,
+      issueIds,
+      version: 1,
+    };
     this.documents.push(doc);
     return doc;
   }
@@ -373,7 +384,15 @@ export class FakeItsaplan {
         };
       case `GET /projects/${this.projectKey}/documents/:n`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
-        return { body: { id: d.id, title: d.title, content: d.content } };
+        return { body: { id: d.id, title: d.title, content: d.content, version: d.version } };
+      }
+      case `PATCH /projects/${this.projectKey}/documents/:n`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        if (d.locked || body.version !== d.version) throw new HttpError(409, "Document changed");
+        d.title = String(body.title ?? d.title);
+        d.content = String(body.content ?? d.content);
+        d.version += 1;
+        return { body: { id: d.id, title: d.title, content: d.content, version: d.version } };
       }
       case `POST /projects/${this.projectKey}/documents`:
         return {
