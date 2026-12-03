@@ -15,7 +15,7 @@ import type { Tx } from "../../events/projection-db";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
-import type { ItsaplanConnection } from "./itsaplan/connection";
+import { type ItsaplanConnection, identityOf } from "./itsaplan/connection";
 import { sameUrl } from "./itsaplan/tracker";
 import type { TrackerRegistry } from "./registry";
 import { projectSourceChanged, syncedItsaplanTeams } from "./source";
@@ -24,7 +24,7 @@ export interface ProjectTrackerDeps {
   projects: Pick<ProjectService, "get">;
   store: Pick<EventStore, "append">;
   trackers: Pick<TrackerRegistry, "get">;
-  itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects">;
+  itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects" | "serialized">;
   /** The projection database, to read which team a bare key's synced issues came from. */
   db: Pick<Tx, "select">;
 }
@@ -42,7 +42,18 @@ export class ProjectTrackerService {
     return { tracker: project.tracker, availability: await this.availability(project) };
   }
 
-  async set(projectId: string, req: SetProjectTrackerRequest): Promise<SetProjectTrackerResponse> {
+  /**
+   * Runs between itsaplan key saves: the identity and URL it reads stay the saved ones until its
+   * append, and a key save after it moves the project on (CDEN-119).
+   */
+  set(projectId: string, req: SetProjectTrackerRequest): Promise<SetProjectTrackerResponse> {
+    return this.deps.itsaplan.serialized(() => this.write(projectId, req));
+  }
+
+  private async write(
+    projectId: string,
+    req: SetProjectTrackerRequest,
+  ): Promise<SetProjectTrackerResponse> {
     const tracker = await this.build(this.deps.projects.get(projectId), req.tracker);
     // Read again after the itsaplan requests, so a concurrent edit of the project isn't undone.
     const current = this.deps.projects.get(projectId);
@@ -185,11 +196,7 @@ export class ProjectTrackerService {
    * is the author CodeDen must recognise as itself (FR-ID3), even after the key was replaced.
    */
   private async savedIdentity(): Promise<Omit<ItsaplanIdentity, "actsAs">> {
-    const account = await this.deps.itsaplan.test({});
-    return {
-      itsaplanUserId: account.userId,
-      username: account.username ?? account.name,
-    };
+    return identityOf(await this.deps.itsaplan.test({}));
   }
 }
 

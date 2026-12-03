@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { AutonomyDialog } from "@/components/factory/autonomy-dialog";
-import { ProjectGithub } from "@/components/github/project-github";
+import { ProjectPullRequests } from "@/components/github/project-pulls";
 import { createMockClient } from "@/lib/api/mock";
 import { projects as fixtureProjects } from "@/lib/api/mock/fixtures/world";
 import { snapshotKey, useProject } from "@/lib/queries";
@@ -23,7 +23,7 @@ const connected: Project = { ...local, kind: "github", github };
 /** The project as the live snapshot has it, like the project page renders it. */
 function LiveGithubTab({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
-  return project ? <ProjectGithub project={project} /> : null;
+  return project ? <ProjectPullRequests project={project} /> : null;
 }
 function LiveAutonomy({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
@@ -73,7 +73,7 @@ describe("Check again (re-detect the GitHub remote)", () => {
     expect(screen.getByText("Local-only project")).toBeTruthy();
   });
 
-  it("shows issues and PRs once the project is connected, without a reload", async () => {
+  it("shows the pull requests once the project is connected, without a reload", async () => {
     const success = vi.spyOn(toast, "success").mockImplementation(() => "t");
     const client = createMockClient();
     const { queryClient } = renderWithClient(<LiveGithubTab projectId={local.id} />, client, {
@@ -90,7 +90,7 @@ describe("Check again (re-detect the GitHub remote)", () => {
     };
 
     fireEvent.click(await screen.findByRole("button", { name: /Check again/ }));
-    expect(await screen.findByTestId("project-github")).toBeTruthy();
+    expect(await screen.findByTestId("project-pulls")).toBeTruthy();
     expect(screen.queryByText("Local-only project")).toBeNull();
     expect(success).toHaveBeenCalledWith("Connected to octo/notes-cli");
     success.mockRestore();

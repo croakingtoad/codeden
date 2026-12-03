@@ -6,6 +6,7 @@ import { InfoHint } from "@/components/common/info-hint";
 import { StatusDot } from "@/components/common/status-dot";
 import { heldReason } from "@/components/factory-view/held-issues";
 import { statusTone, type Tone } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { issueHelp, LANE_HELP, REVISE_HELP, stepHelp, stepLabel, TYPE_LABEL } from "./meta";
@@ -44,7 +45,7 @@ function Chip({
   queued?: boolean;
 }) {
   const navigate = useNavigate();
-  const label = w.issue ? `#${w.issue.number}` : w.pr ? `PR #${w.pr.number}` : w.title.slice(0, 18);
+  const label = w.issue ? issueKey(w.issue) : w.pr ? `PR #${w.pr.number}` : w.title.slice(0, 18);
   const sessionId = queued ? null : w.activeSessionId;
   const open = () =>
     sessionId
@@ -298,7 +299,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
                   <span
                     className="text-[10px] text-muted-foreground"
                     title={f.held
-                      .map((h) => `Held #${h.issue.number}: ${heldReason(h)}`)
+                      .map((h) => `Held ${issueKey(h.issue)}: ${heldReason(h)}`)
                       .join("\n")}
                     data-testid="pipeline-held"
                   >

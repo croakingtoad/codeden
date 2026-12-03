@@ -92,6 +92,10 @@ export class FakeItsaplan {
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
   private readonly users = new Map<string, FakeUser>();
+  /** Other agents' keys (CDEN-119): each authenticates as its own agent. */
+  private readonly otherKeys = new Map<string, FakeUser>();
+  /** Who the request being answered authenticated as. */
+  private actor!: FakeUser;
   private rev = 0;
   private clock = Date.parse("2026-12-01T09:00:00.000Z");
   private nextId = 1000;
@@ -108,6 +112,13 @@ export class FakeItsaplan {
       });
     }
     this.viewer = this.user(opts.viewer ?? "codeden", "agent");
+  }
+
+  /** Another agent's API key, valid alongside `key` (a key swapped in Settings → Integrations). */
+  addKey(key: string, username: string): FakeUser {
+    const agent = this.user(username, "agent");
+    this.otherKeys.set(key, agent);
+    return agent;
   }
 
   get projectKey(): string {
@@ -203,7 +214,10 @@ export class FakeItsaplan {
     const path = url.pathname.replace(/^\/api/, "");
     this.requests.push(`${method} ${path}${url.search}`);
     const headers = new Headers(init?.headers);
-    if (headers.get("x-api-key") !== this.key) return json(401, { authenticated: false });
+    const key = headers.get("x-api-key");
+    const actor = key === this.key ? this.viewer : this.otherKeys.get(key ?? "");
+    if (!actor) return json(401, { authenticated: false });
+    this.actor = actor;
     const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
     try {
       const result = this.route(method, path, url.searchParams, body as Record<string, unknown>);
@@ -266,7 +280,7 @@ export class FakeItsaplan {
       case "GET /issues/:n/feed/counts":
         return { body: this.counts(this.mustIssue(n).id) };
       case "POST /issues/:n/comments": {
-        const entry = this.log(this.mustIssue(n).id, "comment", this.viewer, String(body.body));
+        const entry = this.log(this.mustIssue(n).id, "comment", this.actor, String(body.body));
         return { status: 201, body: entryJson(entry) };
       }
       case "POST /issues/:n/links":
@@ -340,7 +354,7 @@ export class FakeItsaplan {
     };
     if (!issue.title) throw new HttpError(400, "title is required");
     this.issues.set(issue.id, issue);
-    this.log(issue.id, "activity", this.viewer, null, "created");
+    this.log(issue.id, "activity", this.actor, null, "created");
     this.bump();
     return issue;
   }
@@ -478,7 +492,7 @@ export class FakeItsaplan {
   }
 
   private meUser() {
-    return { id: this.viewer.userId, name: this.viewer.name, username: this.viewer.username };
+    return { id: this.actor.userId, name: this.actor.name, username: this.actor.username };
   }
 
   private identifier(issue: FakeIssue): string {

@@ -8,6 +8,7 @@ import {
   type SessionStatus,
 } from "@codeden/contracts";
 import { stepLabel } from "@/components/factory/meta";
+import { issueKey } from "@/lib/issue-key";
 
 /**
  * The Factory view's pipeline (§10.1): every work item of `factory_status` placed on one stage
@@ -339,9 +340,9 @@ export function viewPipeline(
   };
 }
 
-/** A card's short label: its issue number, else its PR number, else its title. */
+/** A card's short label: its issue key, else its PR number, else its title. */
 export function cardNumber(w: FactoryWorkItem): string {
-  if (w.issue) return `#${w.issue.number}`;
+  if (w.issue) return issueKey(w.issue);
   if (w.pr) return `PR #${w.pr.number}`;
   return w.title.slice(0, 18);
 }

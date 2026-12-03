@@ -1,5 +1,9 @@
-import { defaultSettings, Project, type Settings } from "@codeden/contracts";
+import { join } from "node:path";
+import { defaultSettings, EventEnvelope, Project, type Settings } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDatabase } from "../src/db/client";
+import { applyProjection } from "../src/events/projector";
+import { EventStore } from "../src/events/store";
 import { triggerEvents } from "../src/services/automations/event-triggers";
 import { ProjectService } from "../src/services/projects/project-service";
 import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
@@ -18,6 +22,7 @@ let env: GithubEnv;
 let fake: FakeItsaplan;
 let projects: ProjectService;
 let service: ProjectTrackerService;
+let connection: ItsaplanConnection;
 /** `METHOD path` and the `x-api-key` of every itsaplan request. */
 let sent: Array<{ request: string; key: string | null }>;
 
@@ -47,7 +52,7 @@ beforeEach(async () => {
     exec: async () => ({ code: 0, stdout: "", stderr: "" }) as never,
     projectsDir: env.dir,
   });
-  const connection = new ItsaplanConnection({
+  connection = new ItsaplanConnection({
     secrets: env.secrets,
     settings: { get: settings, update: () => settings() },
     store: env.store,
@@ -226,5 +231,152 @@ describe("GitHub projects (parity)", () => {
     expect(saved.tracker).toEqual({ kind: "github" });
     expect(saved.reset).toBe(false);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("replacing the saved key (CDEN-119)", () => {
+  const identity = (id: string, from = projects) => {
+    const tracker = from.get(id).tracker;
+    return tracker?.kind === "itsaplan" ? tracker.identity : null;
+  };
+  const baseUrl = () => env.itsaplanBaseUrl ?? "";
+
+  async function twoProjects() {
+    await service.set(env.localProject.id, itsaplan());
+    await service.set(env.githubProject.id, itsaplan({ actsAs: "orchestrator" }));
+    fake.addIssue({ title: "Plan it", author: "ann" });
+    await env.service.trackerSync.syncProject(env.localProject.id);
+  }
+
+  it("moves every itsaplan project to the new key's account, keeping actsAs", async () => {
+    await twoProjects();
+    const old = fake.viewer;
+    const next = fake.addKey("itsaplan-other-key", "orville");
+    await connection.save({ key: "itsaplan-other-key", baseUrl: baseUrl() });
+
+    expect(identity(env.localProject.id)).toEqual({
+      itsaplanUserId: next.userId,
+      username: "orville",
+      actsAs: "pm",
+    });
+    expect(identity(env.githubProject.id)).toEqual({
+      itsaplanUserId: next.userId,
+      username: "orville",
+      actsAs: "orchestrator",
+    });
+    expect(next.userId).not.toBe(old.userId);
+    // The URL did not change, so the projects keep it and their synced issues.
+    expect(projects.get(env.localProject.id).tracker).toMatchObject({ baseUrl: baseUrl() });
+
+    // Replaying the log gives the same identities as the live run (NFR-1).
+    const rebuilt = openDatabase(join(env.dir, "rebuilt.db"));
+    try {
+      rebuilt.db.transaction((tx) => {
+        for (const raw of new EventStore(env.db.db).listAfter(0, 100_000)) {
+          applyProjection(tx, EventEnvelope.parse(raw));
+        }
+      });
+      const replayed = new ProjectService({
+        db: rebuilt.db,
+        store: new EventStore(rebuilt.db),
+        exec: async () => ({ code: 0, stdout: "", stderr: "" }) as never,
+        projectsDir: env.dir,
+      });
+      for (const id of [env.localProject.id, env.githubProject.id]) {
+        expect(identity(id, replayed)).toEqual(identity(id));
+      }
+    } finally {
+      rebuilt.close();
+    }
+
+    // Saving the same key again changes nothing.
+    const before = env.events.length;
+    await connection.save({ key: "itsaplan-other-key", baseUrl: baseUrl() });
+    expect(env.events.slice(before).filter((e) => e.type === "project.updated")).toEqual([]);
+  });
+
+  it("recognises the new agent's comments as CodeDen's and the old agent's as someone else's", async () => {
+    await twoProjects();
+    fake.addKey("itsaplan-other-key", "orville");
+    await connection.save({ key: "itsaplan-other-key", baseUrl: baseUrl() });
+    const project = projects.get(env.localProject.id);
+    const issueId = fake.byNumber(1)?.id ?? 0;
+
+    // Written with the new key, without the marker: only the user id can recognise it.
+    fake.addComment(issueId, "orville", "Breakdown ready");
+    fake.addComment(issueId, "codeden", "Old agent, now someone else's");
+    fake.touch(issueId);
+    const before = env.events.length;
+    await env.service.trackerSync.syncProject(project.id);
+    const batch = env.events.slice(before);
+    expect(batch.find((e) => e.type === "issue.commented")?.payload).toMatchObject({
+      comments: [
+        { author: "orville", fromCodeden: true },
+        { author: "codeden", fromCodeden: false },
+      ],
+    });
+    expect(
+      triggerEvents(batch, () => undefined).filter((t) => t.event === "issue.commented"),
+    ).toMatchObject([{ author: "codeden" }]);
+  });
+
+  it("runs a tracker save and a key save one after the other, so the key's account wins", async () => {
+    await service.set(env.localProject.id, itsaplan());
+    const next = fake.addKey("itsaplan-other-key", "orville");
+    // Started together: the tracker save must not write back the identity it read before the key
+    // changed.
+    await Promise.all([
+      service.set(env.localProject.id, itsaplan({ actsAs: "orchestrator" })),
+      connection.save({ key: "itsaplan-other-key", baseUrl: baseUrl() }),
+    ]);
+    expect(identity(env.localProject.id)).toEqual({
+      itsaplanUserId: next.userId,
+      username: "orville",
+      actsAs: "orchestrator",
+    });
+  });
+
+  it("keeps the old key and identities when /me rejects the new key", async () => {
+    await twoProjects();
+    const before = { local: identity(env.localProject.id), gh: identity(env.githubProject.id) };
+    const events = env.events.length;
+    await expect(connection.save({ key: "not-a-key", baseUrl: baseUrl() })).rejects.toMatchObject({
+      code: "itsaplan_unauthorized",
+    });
+    expect(await env.secrets.get("itsaplan.token")).toBe(fake.key);
+    expect(identity(env.localProject.id)).toEqual(before.local);
+    expect(identity(env.githubProject.id)).toEqual(before.gh);
+    expect(env.events.length).toBe(events);
+  });
+
+  it("puts the old key back and moves no identity when the save half fails", async () => {
+    await twoProjects();
+    const oldKey = fake.key;
+    const before = { local: identity(env.localProject.id), gh: identity(env.githubProject.id) };
+    const failing = new ItsaplanConnection({
+      secrets: env.secrets,
+      settings: { get: settings, update: () => settings() },
+      store: {
+        append: () => {
+          throw new Error("disk full");
+        },
+      },
+      projects: () => projects.list({ includeArchived: true }),
+    });
+    fake.addKey("itsaplan-other-key", "orville");
+    await expect(failing.save({ key: "itsaplan-other-key", baseUrl: baseUrl() })).rejects.toThrow(
+      "disk full",
+    );
+    expect(await env.secrets.get("itsaplan.token")).toBe(oldKey);
+    expect(identity(env.localProject.id)).toEqual(before.local);
+    expect(identity(env.githubProject.id)).toEqual(before.gh);
+  });
+
+  it("leaves GitHub projects alone", async () => {
+    await service.set(env.localProject.id, itsaplan());
+    const github = projects.get(env.githubProject.id);
+    fake.addKey("itsaplan-other-key", "orville");
+    await connection.save({ key: "itsaplan-other-key", baseUrl: baseUrl() });
+    expect(projects.get(env.githubProject.id)).toEqual(github);
   });
 });

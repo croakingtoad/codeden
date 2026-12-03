@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { ProjectTile } from "@/components/shell/sidebar/project-group";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { useProject } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -100,7 +101,7 @@ function links(n: Notice): { sessionId: string | null; url: string | null; ref: 
   const sessionId = "sessionId" in n.data ? (n.data.sessionId ?? null) : n.sessionId;
   if ("pr" in n.data) return { sessionId, url: n.data.pr.url, ref: `#${n.data.pr.number}` };
   if (n.type === "issue.opened")
-    return { sessionId: null, url: n.data.issue.url, ref: `#${n.data.issue.number}` };
+    return { sessionId: null, url: n.data.issue.url, ref: issueKey(n.data.issue) };
   if (n.type === "pm.message" || n.type === "orchestrator.message")
     return { sessionId: n.data.fromSessionId, url: null, ref: null };
   return { sessionId, url: null, ref: null };

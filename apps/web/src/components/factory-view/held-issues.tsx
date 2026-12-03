@@ -1,6 +1,7 @@
 import { FACTORY_HOLD_LABEL, type FactoryHeldIssue } from "@codeden/contracts";
 import { PauseCircle } from "lucide-react";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 
 /** Why an issue is held, in words: the recorded reason, or the label it carries. */
 export function heldReason(h: FactoryHeldIssue): string {
@@ -32,7 +33,7 @@ export function HeldIssues({ held }: { held: FactoryHeldIssue[] }) {
             <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
               <PauseCircle className="size-3 shrink-0" aria-hidden />
               <span className="font-medium">Held</span>
-              <span className="font-mono">#{h.issue.number}</span>
+              <span className="font-mono">{issueKey(h.issue)}</span>
             </span>
             <span className="mt-1 line-clamp-2 text-[12px] leading-snug font-medium">
               {h.issue.title}

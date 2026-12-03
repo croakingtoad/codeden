@@ -1,4 +1,5 @@
 import { AREA_LABEL } from "@/components/factory/meta";
+import { issueKey } from "@/lib/issue-key";
 import type { AgentRole, AgentStatus, AgentStep, BlockedOn, SceneAgent } from "./agents";
 
 /**
@@ -85,7 +86,7 @@ export function agentCard(a: SceneAgent, now: number): AgentCardModel {
   const w = a.card?.item;
   const pr = a.card?.pr?.pr ?? w?.pr ?? w?.ownedPr ?? null;
   const refs = w
-    ? [w.issue ? `#${w.issue.number}` : null, pr ? `PR #${pr.number}` : null]
+    ? [w.issue ? issueKey(w.issue) : null, pr ? `PR #${pr.number}` : null]
         .filter(Boolean)
         .join(" · ") || null
     : null;

@@ -10,6 +10,7 @@ import { Markdown } from "@/components/thread/markdown";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { useProject, useSession } from "@/lib/queries";
 import { useSessionActions } from "@/lib/session-actions";
@@ -50,7 +51,7 @@ function IssueSection({ projectId, number }: { projectId: string; number: number
           }
         />
         <span className="flex-1 text-[14px] font-medium group-hover:underline">
-          {issue.title} <span className="font-normal text-muted-foreground">#{issue.number}</span>
+          {issue.title} <span className="font-normal text-muted-foreground">{issueKey(issue)}</span>
         </span>
         <ExternalLink className="size-3.5 text-muted-foreground" />
       </button>

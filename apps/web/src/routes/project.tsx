@@ -15,32 +15,33 @@ import { SectionLabel } from "@/components/common/bits";
 import { AutonomyModeButton } from "@/components/factory/autonomy-dialog";
 import { OpenFactoryViewButton } from "@/components/factory/factory-actions";
 import { FactoryPanel } from "@/components/factory/factory-panel";
-import { ProjectGithub } from "@/components/github/project-github";
+import { ProjectPullRequests } from "@/components/github/project-pulls";
 import { ArchivedSessionsList, SessionsList } from "@/components/project/lists";
 import { NowNext } from "@/components/project/now-next";
 import { ProjectExecution } from "@/components/project/project-execution";
+import { ProjectIssues } from "@/components/project/project-issues";
 import { ProjectSettings } from "@/components/project/project-settings";
 import { ProjectTrackerSettings } from "@/components/project/project-tracker-settings";
 import { ProjectTile } from "@/components/shell/sidebar/project-group";
 import { Button } from "@/components/ui/button";
 import { ProjectSpendCard } from "@/components/usage/project-spend-card";
 import { useProjectStatus } from "@/lib/orchestration";
+import type { ProjectTab } from "@/lib/project-pages";
 import { useSnapshot } from "@/lib/queries";
 import { activeSessions, type SessionView, sessionCounts } from "@/lib/session-filter";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "./page-header";
 
-export type ProjectTab = "overview" | "github" | "settings";
-
 const TAB_LABELS: Record<ProjectTab, string> = {
   overview: "Overview",
-  github: "GitHub",
+  issues: "Issues",
+  pulls: "Pull requests",
   settings: "Settings",
 };
 
 type ProjectSearch = { tab?: ProjectTab; archived?: boolean };
 
-/** Project home: Now / Next, factory panel, sessions and automations, and GitHub (§8.4, §9). */
+/** Project home: Now / Next, factory panel, sessions and automations, issues and PRs (§8.4, §9). */
 export function ProjectPage({
   projectId,
   tab,
@@ -85,7 +86,7 @@ export function ProjectPage({
                 {project.remoteWarning && (
                   <button
                     type="button"
-                    onClick={() => go({ tab: "github" })}
+                    onClick={() => go({ tab: "pulls" })}
                     title="The folder no longer has this GitHub remote on origin"
                     aria-label="GitHub remote missing"
                     className="text-status-waiting"
@@ -132,7 +133,7 @@ export function ProjectPage({
         className="flex h-10 shrink-0 items-end gap-4 border-b border-border px-6"
         role="tablist"
       >
-        {(["overview", "github", "settings"] as const).map((t) => (
+        {(["overview", "issues", "pulls", "settings"] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -150,8 +151,10 @@ export function ProjectPage({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-6xl space-y-8 px-6 py-6">
-          {tab === "github" ? (
-            <ProjectGithub project={project} />
+          {tab === "issues" ? (
+            <ProjectIssues project={project} onChooseTracker={() => go({ tab: "settings" })} />
+          ) : tab === "pulls" ? (
+            <ProjectPullRequests project={project} />
           ) : tab === "settings" ? (
             <div className="max-w-3xl">
               <ProjectSettings project={project} />

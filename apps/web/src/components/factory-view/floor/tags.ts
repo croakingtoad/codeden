@@ -1,3 +1,4 @@
+import { issueKey } from "@/lib/issue-key";
 import type { AgentStep, SceneAgent } from "../scene/agents";
 
 /**
@@ -23,9 +24,9 @@ export function tagOf(a: SceneAgent): { text: string; glyph: TagGlyph } {
   if (a.role === "pm") return { text: "PM", glyph: "pm" };
   if (a.role === "scout") return { text: "Scout", glyph: "scout" };
   if (a.role === "area") return { text: AREA_SHORT[a.area ?? ""] ?? "Area", glyph: "area" };
-  // The issue number; a pull request without an issue shows its own.
+  // The issue key; a pull request without an issue shows its own number.
   const w = a.card?.item;
   const pr = w?.pr?.number ?? w?.ownedPr?.number;
-  const text = w?.issue ? `#${w.issue.number}` : pr ? `PR ${pr}` : "#?";
+  const text = w?.issue ? issueKey(w.issue) : pr ? `PR ${pr}` : "#?";
   return { text, glyph: a.step ?? "implementing" };
 }

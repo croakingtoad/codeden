@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, Eye, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { FileSpotCheckIssueButton, OpenPrButton, SpotCheckDecision } from "./spot-check-actions";
@@ -202,7 +203,7 @@ function CheckedRow({ projectId, entry }: { projectId: string; entry: SpotCheckE
             className="shrink-0 text-3xs text-muted-foreground hover:text-foreground hover:underline"
             onClick={() => check.issue && platform.openExternal(check.issue.url)}
           >
-            #{check.issue.number}
+            {issueKey(check.issue)}
           </button>
         ) : (
           <FileSpotCheckIssueButton projectId={projectId} itemId={entry.itemId} />

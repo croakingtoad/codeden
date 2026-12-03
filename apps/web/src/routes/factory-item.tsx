@@ -35,6 +35,7 @@ import { SpotCheckSection } from "@/components/factory/spot-check-section";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFactoryItem } from "@/lib/factory";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { useProject } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -278,7 +279,8 @@ export function FactoryItemPage({ projectId, itemId }: { projectId: string; item
                   className="inline-flex items-center gap-1 text-primary hover:underline"
                   onClick={() => item.issue && platform.openExternal(item.issue.url)}
                 >
-                  <CircleDot className="size-3" />#{item.issue.number}
+                  <CircleDot className="size-3" />
+                  {issueKey(item.issue)}
                 </button>
               ) : (
                 "—"
