@@ -16,6 +16,7 @@ import { authorsBareFor } from "./authors-filter";
 import type { AutomationDraft } from "./draft";
 import { EditorSection, Field, Segmented } from "./form-bits";
 import { GuardsEditor } from "./guards-editor";
+import { lifecycleCapabilities } from "./lifecycle-triggers";
 import { PermissionsField } from "./permissions-field";
 import { PromptField } from "./prompt-field";
 import { TriggerEditor } from "./trigger-editor";
@@ -133,6 +134,8 @@ export function AutomationForm({
           projectTimezone={projectTimezone}
           allowCron={action.type !== "triage"}
           authorsBare={authorsBareFor(draft.target, projectTracker)}
+          target={draft.target}
+          lifecycle={lifecycleCapabilities(projectTracker)}
         />
       </EditorSection>
 
