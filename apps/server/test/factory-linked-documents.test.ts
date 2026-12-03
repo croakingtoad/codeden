@@ -139,7 +139,7 @@ describe("linked documents in builder briefs (CDEN-45)", () => {
         title: `Spec: ${item.issue?.key} Add CSV export`,
         content:
           "An Export button that downloads CSV\n\n## Acceptance criteria\n\n- Export downloads a CSV",
-        replaces: `Spec: ${item.issue?.key} `,
+        spec: true,
       },
     ]);
     const comment = env.gh.comments.filter((c) => c.number === feat.number).at(-1)?.body ?? "";
@@ -171,8 +171,11 @@ function withItsaplan() {
   const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
   Object.assign(env.gh, {
     linkedDocuments: () => tracker.linkedDocuments(project, ref),
-    attachDocument: (_p: string, _n: number, doc: { title: string; content: string }) =>
-      tracker.attachDocument(project, ref, doc),
+    attachDocument: (
+      _p: string,
+      _n: number,
+      doc: { title: string; content: string; spec?: boolean },
+    ) => tracker.attachDocument(project, ref, doc),
   });
   return {
     fake,
