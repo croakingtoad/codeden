@@ -41,6 +41,7 @@ describeTrackerContract("GithubIssuesTracker (fake GitHub)", () => {
 // CDEN-29: the itsaplan adapter over the in-process fake itsaplan.
 describeTrackerContract("ItsaplanTracker (fake itsaplan)", () => {
   const fake = new FakeItsaplan();
+  fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14");
   const secrets = new MemorySecretStore();
   void secrets.set("itsaplan.token", fake.key);
   const idOf = (ref: { number: number }) => {

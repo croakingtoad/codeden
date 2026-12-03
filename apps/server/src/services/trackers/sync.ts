@@ -10,7 +10,7 @@ import type {
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
-import { diffIssue } from "./github/diff";
+import { diffIssue, lifecycleChanges } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
 import type { TrackerRegistry } from "./registry";
 import { projectResetKey } from "./source";
@@ -33,6 +33,11 @@ export interface TrackerSyncDeps {
   syncs?: (kind: TrackerKind) => boolean;
   /** Poll interval (default 60 s). */
   intervalMs?: number;
+  /**
+   * How often a tracker with phases has its phase list read again (default 15 min): the slower
+   * tick of NFR-2, on top of the one cheap change check per poll.
+   */
+  phaseIntervalMs?: number;
   /** How often the scheduler checks for due projects (default 5 s). */
   tickMs?: number;
   now?: () => number;
@@ -65,6 +70,8 @@ export class TrackerSync {
   private timer: NodeJS.Timeout | undefined;
   private readonly schedules = new Map<string, { nextAt: number; failures: number }>();
   private readonly running = new Map<string, Promise<void>>();
+  /** When each project's phases were last read. */
+  private readonly phasesAt = new Map<string, number>();
 
   constructor(private readonly deps: TrackerSyncDeps) {}
 
@@ -131,8 +138,11 @@ export class TrackerSync {
     if (!baseline) {
       for (const next of result.issues) {
         const prev = this.deps.store.issue(project.id, next.number);
-        // A listing that overlaps the cursor returns issues already seen at this version.
-        if (prev?.updatedAt === next.updatedAt) continue;
+        // A listing that overlaps the cursor returns issues already seen at this version. A link
+        // or checklist change leaves `updatedAt` alone, so those are diffed whatever it says.
+        if (prev?.updatedAt === next.updatedAt && lifecycleChanges(prev, next).length === 0) {
+          continue;
+        }
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
     }
@@ -219,6 +229,7 @@ export class TrackerSync {
       poll.commit();
       schedule.failures = 0;
       schedule.nextAt = this.now() + interval;
+      await this.refreshPhases(project, tracker);
     } catch (error) {
       schedule.failures++;
       schedule.nextAt =
@@ -239,6 +250,24 @@ export class TrackerSync {
       }
       this.deps.log?.(`tracker sync ${project.name}: ${errorMessage(error)}`);
       throw error;
+    }
+  }
+
+  /** Read the project's phases into `tracker_phases` when the slower tick is due (FR-L4). */
+  private async refreshPhases(project: Project, tracker: IssueTracker): Promise<void> {
+    if (!tracker.capabilities?.phases || !tracker.listPhases) return;
+    const last = this.phasesAt.get(project.id);
+    if (last !== undefined && this.now() - last < (this.deps.phaseIntervalMs ?? 15 * 60_000)) {
+      return;
+    }
+    try {
+      const phases = await tracker.listPhases(project);
+      if (projectResetKey(this.project(project.id)) !== projectResetKey(project)) return;
+      this.deps.store.savePhases(project.id, phases);
+      this.phasesAt.set(project.id, this.now());
+    } catch (error) {
+      // The issues synced; the phases are read again at the next poll.
+      this.deps.log?.(`tracker sync ${project.name}: phases: ${errorMessage(error)}`);
     }
   }
 

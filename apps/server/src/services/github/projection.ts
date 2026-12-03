@@ -6,10 +6,18 @@ import type {
   GithubPr,
   Project,
 } from "@codeden/contracts";
-import { eq } from "drizzle-orm";
-import { githubPrs, githubSyncState, trackerIssues, trackerSyncState } from "../../db/schema";
+import { and, eq } from "drizzle-orm";
+import {
+  githubPrs,
+  githubSyncState,
+  trackerIssues,
+  trackerLinks,
+  trackerPhases,
+  trackerSyncState,
+} from "../../db/schema";
 import type { Tx } from "../../events/projection-db";
 import { sameGithubRepo } from "../projects/reconcile";
+import { projectIssueLifecycle } from "../trackers/lifecycle-projection";
 import { issueToRow, prToRow } from "./rows";
 
 /** A persisted GitHub domain event. */
@@ -33,10 +41,25 @@ function upsertIssue(tx: Tx, issue: GithubIssue, ts: string): void {
   const row = issueToRow(issue, ts);
   // `extra` belongs to the tracker adapter that wrote it; an issue event never wipes it.
   const { extra: _extra, ...update } = row;
+  // Only an issue with a hierarchy (not GitHub's) needs its old parent, to recount it.
+  const prev =
+    issue.childCount == null
+      ? undefined
+      : tx
+          .select({ parentKey: trackerIssues.parentKey })
+          .from(trackerIssues)
+          .where(
+            and(
+              eq(trackerIssues.projectId, issue.projectId),
+              eq(trackerIssues.number, issue.number),
+            ),
+          )
+          .get();
   tx.insert(trackerIssues)
     .values(row)
     .onConflictDoUpdate({ target: [trackerIssues.projectId, trackerIssues.number], set: update })
     .run();
+  projectIssueLifecycle(tx, issue, prev?.parentKey ?? null);
 }
 
 function upsertPr(tx: Tx, pr: GithubPr, ts: string): void {
@@ -69,6 +92,8 @@ export function resetGithubProjection(tx: Tx, projectId: string): void {
   tx.delete(githubPrs).where(eq(githubPrs.projectId, projectId)).run();
   tx.delete(githubSyncState).where(eq(githubSyncState.projectId, projectId)).run();
   tx.delete(trackerSyncState).where(eq(trackerSyncState.projectId, projectId)).run();
+  tx.delete(trackerLinks).where(eq(trackerLinks.projectId, projectId)).run();
+  tx.delete(trackerPhases).where(eq(trackerPhases.projectId, projectId)).run();
 }
 
 /**

@@ -114,6 +114,10 @@ describe("tracker contracts", () => {
     childCount: 0,
     openChildCount: 0,
     blockedBy: ["CDEN-9"],
+    issueLinks: [
+      { from: "CDEN-9", to: "CDEN-12", kind: "blocks" },
+      { from: "CDEN-12", to: "CDEN-7", kind: "duplicates" },
+    ],
     phase: { id: "c1", name: "Cycle 1", startsAt: ts, endsAt: null },
     initiative: "Pluggable trackers",
     priority: "high",
@@ -127,6 +131,8 @@ describe("tracker contracts", () => {
     expect(TrackerIssue.parse(JSON.parse(JSON.stringify(issue)))).toEqual(issue);
     expect(TrackerIssue.safeParse({ ...issue, type: "epic" }).success).toBe(false);
     expect(TrackerIssue.safeParse({ ...issue, tracker: "jira" }).success).toBe(false);
+    const badLink = { from: "CDEN-1", to: "CDEN-2", kind: "parent" };
+    expect(TrackerIssue.safeParse({ ...issue, issueLinks: [badLink] }).success).toBe(false);
   });
 
   it("round-trips details and comments", () => {

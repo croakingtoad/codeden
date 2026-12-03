@@ -55,6 +55,8 @@ interface Comment {
 /** An in-memory itsaplan answering the read routes the sync uses, as the fixtures show them. */
 class FakeItsaplan {
   rev = "1";
+  /** `issue:<id>` markers; "0" (never changed) when absent. */
+  readonly issueRevs = new Map<number, string>();
   issues: ItsaplanIssue[] = [];
   project: ItsaplanProject = structuredClone(projectRaw);
   comments = new Map<number, Comment[]>();
@@ -74,7 +76,12 @@ class FakeItsaplan {
 
   private answer(path: string, query: Query = {}): unknown {
     if (path === "/projects/CDEN") return structuredClone(this.project);
-    if (path === "/sync/rev") return { revs: { [String(query.scopes)]: this.rev } };
+    if (path === "/sync/rev") {
+      const scopes = String(query.scopes).split(",");
+      const rev = (scope: string) =>
+        scope.startsWith("issue:") ? (this.issueRevs.get(Number(scope.slice(6))) ?? "0") : this.rev;
+      return { revs: Object.fromEntries(scopes.map((scope) => [scope, rev(scope)])) };
+    }
     if (path === "/projects/CDEN/issues/archived") {
       this.beforeArchivedRead?.();
       this.beforeArchivedRead = undefined;
@@ -160,6 +167,7 @@ describe("ItsaplanSync.sync", () => {
       updatedAt: T1,
       ids: [1],
       archived: [],
+      issueRevs: { "1": "0" },
     });
   });
 
@@ -257,7 +265,9 @@ describe("ItsaplanSync.sync", () => {
     fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: T2 });
     fake.rev = "2";
     const raced = await sync.sync(project, first.cursor);
-    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+    // The issue is read whole after the archive read (CDEN-39), so it already shows archived;
+    // the archive list still saw it open, so the next sync reports it again.
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
     fake.rev = "3";
     const next = await sync.sync(project, raced.cursor);
     expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
@@ -273,7 +283,8 @@ describe("ItsaplanSync.sync", () => {
     fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: null });
     fake.rev = "2";
     const raced = await sync.sync(project, first.cursor);
-    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+    // Read whole after the archive read (CDEN-39): already restored.
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
     fake.rev = "3";
     const next = await sync.sync(project, raced.cursor);
     expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
@@ -361,6 +372,7 @@ describe("ItsaplanSync.sync", () => {
       updatedAt: T1,
       ids: [1],
       archived: [],
+      issueRevs: { "1": "0" },
     });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/CDEN sync cursor is unreadable/);

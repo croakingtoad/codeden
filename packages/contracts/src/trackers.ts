@@ -35,6 +35,18 @@ export type TrackerIssueStateReason = z.infer<typeof TrackerIssueStateReason>;
 export const TrackerIssueType = z.enum(["feature", "bug", "task", "chore", "docs"]);
 export type TrackerIssueType = z.infer<typeof TrackerIssueType>;
 
+/** How one issue relates to another: `from` blocks, relates to or duplicates `to`. */
+export const TrackerIssueLinkKind = z.enum(["blocks", "relates", "duplicates"]);
+export type TrackerIssueLinkKind = z.infer<typeof TrackerIssueLinkKind>;
+
+/** A link between two issues of a project, by key, in its stored direction (`tracker_links`). */
+export const TrackerIssueLink = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  kind: TrackerIssueLinkKind,
+});
+export type TrackerIssueLink = z.infer<typeof TrackerIssueLink>;
+
 const trackerIssueFields = {
   projectId: Id,
   /** Which tracker the issue lives in. Absent before trackers were pluggable: GitHub. */
@@ -73,6 +85,11 @@ const trackerIssueFields = {
   openChildCount: z.int().nonnegative().nullable().optional(),
   /** Keys of the issues blocking this one. */
   blockedBy: z.array(z.string()).nullable().optional(),
+  /**
+   * Every link that touches this issue, either direction (the source of `tracker_links`). Absent
+   * where the tracker has no links or didn't read them; an empty list means none.
+   */
+  issueLinks: z.array(TrackerIssueLink).nullable().optional(),
   phase: TrackerPhase.nullable().optional(),
   initiative: z.string().nullable().optional(),
   priority: z.string().nullable().optional(),

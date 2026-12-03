@@ -1,5 +1,5 @@
-import type { GithubIssue, GithubPr, Session } from "@codeden/contracts";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import type { GithubIssue, GithubPr, Session, TrackerPhase } from "@codeden/contracts";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { rowToSession } from "../../db/rows";
 import {
@@ -7,6 +7,8 @@ import {
   githubSyncState,
   sessions,
   trackerIssues,
+  trackerLinks,
+  trackerPhases,
   trackerSyncState,
 } from "../../db/schema";
 import { rowToIssue, rowToPr } from "./rows";
@@ -59,7 +61,51 @@ export class GithubStore {
       .from(trackerIssues)
       .where(and(eq(trackerIssues.projectId, projectId), eq(trackerIssues.number, number)))
       .get();
-    return row ? rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []) : undefined;
+    if (!row) return undefined;
+    const issue = rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []);
+    // An issue with lifecycle fields carries its links, as its events do, so a diff sees a change.
+    return row.blockedBy === null
+      ? issue
+      : { ...issue, issueLinks: this.links(projectId, row.key) };
+  }
+
+  /** The links that touch an issue (`tracker_links`), in stored order. */
+  links(projectId: string, key: string): NonNullable<GithubIssue["issueLinks"]> {
+    return this.db
+      .select()
+      .from(trackerLinks)
+      .where(
+        and(
+          eq(trackerLinks.projectId, projectId),
+          or(eq(trackerLinks.fromKey, key), eq(trackerLinks.toKey, key)),
+        ),
+      )
+      .orderBy(asc(trackerLinks.fromKey), asc(trackerLinks.toKey), asc(trackerLinks.kind))
+      .all()
+      .map((r) => ({ from: r.fromKey, to: r.toKey, kind: r.kind }));
+  }
+
+  /** The project's phases as the tracker last listed them, earliest first. */
+  phases(projectId: string): TrackerPhase[] {
+    return this.db
+      .select()
+      .from(trackerPhases)
+      .where(eq(trackerPhases.projectId, projectId))
+      .orderBy(asc(trackerPhases.startsAt), asc(trackerPhases.id))
+      .all()
+      .map((r) => ({ id: r.id, name: r.name, startsAt: r.startsAt, endsAt: r.endsAt }));
+  }
+
+  /** Replace the project's phases with the tracker's current list (operational, not an event). */
+  savePhases(projectId: string, phases: TrackerPhase[]): void {
+    const syncedAt = new Date().toISOString();
+    this.db.transaction((tx) => {
+      tx.delete(trackerPhases).where(eq(trackerPhases.projectId, projectId)).run();
+      if (phases.length === 0) return;
+      tx.insert(trackerPhases)
+        .values(phases.map((p) => ({ projectId, ...p, syncedAt })))
+        .run();
+    });
   }
 
   /** `open` includes drafts; `closed` includes merged PRs. */
