@@ -181,8 +181,11 @@ export const CODE_HOST_SITES = {
     ['{project.kind === "github"', "factory modes need a GitHub project"],
     ['{project.kind !== "github" && (', "factory modes need a GitHub project"],
   ],
-  "apps/web/src/components/github/project-github.tsx": [
-    ['const github = project.kind === "github";', "the GitHub tab needs a GitHub repository (PRs)"],
+  "apps/web/src/components/github/project-pulls.tsx": [
+    [
+      'const github = project.kind === "github";',
+      "the Pull requests tab needs a GitHub repository (PRs)",
+    ],
   ],
   "apps/web/src/components/github/remote-check.tsx": [
     [

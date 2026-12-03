@@ -26,13 +26,11 @@ import { ProjectTile } from "@/components/shell/sidebar/project-group";
 import { Button } from "@/components/ui/button";
 import { ProjectSpendCard } from "@/components/usage/project-spend-card";
 import { useProjectStatus } from "@/lib/orchestration";
+import type { ProjectTab } from "@/lib/project-pages";
 import { useSnapshot } from "@/lib/queries";
 import { activeSessions, type SessionView, sessionCounts } from "@/lib/session-filter";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "./page-header";
-
-/** The project page's tabs; Issues come from the tracker, Pull requests from GitHub (FR-U2). */
-export type ProjectTab = "overview" | "issues" | "pulls" | "settings";
 
 const TAB_LABELS: Record<ProjectTab, string> = {
   overview: "Overview",

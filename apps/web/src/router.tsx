@@ -18,9 +18,9 @@ import { AppToaster } from "@/components/shell/app-toaster";
 import { SignInScreen } from "@/components/shell/sign-in";
 import { UnauthorizedScreen } from "@/components/shell/unauthorized";
 import { isChunkLoadError } from "@/lib/chunk-error";
+import { projectSearch } from "@/lib/project-pages";
 import { AGENT_TABS, type AgentTab } from "@/routes/agent-tabs";
 import type { AutomationsTab } from "@/routes/automations";
-import type { ProjectTab } from "@/routes/project";
 import { useConnectionStore } from "@/stores/connection";
 
 /*
@@ -148,16 +148,7 @@ const searchRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => shell,
   path: "/projects/$projectId",
-  validateSearch: (
-    s: Record<string, unknown>,
-  ): { newSession?: boolean; tab?: ProjectTab; archived?: boolean } => ({
-    ...(s.newSession ? { newSession: true } : {}),
-    ...(s.tab === "issues" || s.tab === "pulls" || s.tab === "settings" ? { tab: s.tab } : {}),
-    // The single "GitHub" tab became Issues and Pull requests (FR-U2): old links open the PRs.
-    ...(s.tab === "github" ? { tab: "pulls" as const } : {}),
-    // The sessions list shows archived sessions (from the sidebar's "N archived" row).
-    ...(s.archived ? { archived: true } : {}),
-  }),
+  validateSearch: projectSearch,
   // `?newSession=true` opened the old New session dialog; links to it open the draft now.
   beforeLoad: ({ search, params }) => {
     if (search.newSession) {

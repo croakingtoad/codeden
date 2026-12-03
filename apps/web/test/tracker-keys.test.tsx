@@ -15,6 +15,7 @@ import { NoticeBatchCard } from "@/components/thread/cards/notice-cards";
 import { createMockClient } from "@/lib/api/mock";
 import { projects as fixtureProjects } from "@/lib/api/mock/fixtures/world";
 import { issueBadgeKey, issueKey, issueLabel } from "@/lib/issue-key";
+import { projectSearch } from "@/lib/project-pages";
 import { renderWithClient } from "./utils";
 
 /** FR-U2: tracker keys replace `#N` for issues; the project's issues and PRs are two tabs. */
@@ -131,8 +132,9 @@ describe("project Issues and Pull requests tabs", () => {
     const row = await within(list).findByTestId("project-issue-row");
     expect(within(row).getByTestId("issue-key").textContent).toBe("CDEN-12");
     expect(within(list).getByText("itsaplan · CDEN")).toBeTruthy();
-    // A disconnected GitHub doesn't hide itsaplan issues; a local project has nothing to sync.
+    // GitHub's connection and sync don't describe itsaplan issues: no banner, no sync line or button.
     expect(screen.queryByTestId("github-unavailable")).toBeNull();
+    expect(screen.queryByTestId("sync-line")).toBeNull();
     expect(screen.queryByRole("button", { name: /Sync/ })).toBeNull();
     expect(issues).toHaveBeenCalledWith(localItsaplan.id, "open");
   });
@@ -146,6 +148,7 @@ describe("project Issues and Pull requests tabs", () => {
     const row = await screen.findByTestId("project-issue-row");
     expect(within(row).getByTestId("issue-key").textContent).toBe("#151");
     expect(screen.getByText("GitHub Issues")).toBeTruthy();
+    expect(screen.getByTestId("sync-line").textContent).toBe("Not synced yet");
     expect(screen.getByRole("button", { name: /Sync/ })).toBeTruthy();
   });
 
@@ -182,6 +185,27 @@ describe("project Issues and Pull requests tabs", () => {
     const tab = await screen.findByTestId("project-pulls");
     expect((await within(tab).findAllByTestId("github-pr-row")).length).toBeGreaterThan(0);
     expect(within(tab).queryByText(/^Issues/)).toBeNull();
+  });
+
+  it("hides GitHub's sync on a GitHub project whose issues live in itsaplan", async () => {
+    const client = createMockClient();
+    client.github.issues = async () => issuesResponse([trackerIssue(12, "CDEN-12", "Export")]);
+    renderWithClient(<ProjectIssues project={githubItsaplan} />, client, { withRouter: true });
+
+    expect(await screen.findByTestId("project-issue-row")).toBeTruthy();
+    expect(screen.queryByTestId("sync-line")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Sync/ })).toBeNull();
+  });
+
+  it("opens the Pull requests tab from links to the old GitHub tab", () => {
+    expect(projectSearch({ tab: "github" })).toEqual({ tab: "pulls" });
+    expect(projectSearch({ tab: "issues" })).toEqual({ tab: "issues" });
+    expect(projectSearch({ tab: "pulls", archived: "1" })).toEqual({
+      tab: "pulls",
+      archived: true,
+    });
+    expect(projectSearch({ tab: "settings" })).toEqual({ tab: "settings" });
+    expect(projectSearch({ tab: "nope" })).toEqual({});
   });
 
   it("names the tracker a project's issues come from", () => {

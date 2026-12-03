@@ -72,7 +72,7 @@ function IssueRow({ issue }: { issue: GithubIssue }) {
 /** Where the issues come from, in the toolbar: `GitHub Issues`, `itsaplan · CDEN`. */
 export function trackerSource(tracker: ProjectTracker): string | null {
   if (!tracker) return null;
-  if (tracker.kind === "github") return "GitHub Issues";
+  if (trackerOnCodeHost(tracker)) return "GitHub Issues";
   return `itsaplan · ${tracker.projectRef ?? tracker.projectKey}`;
 }
 
@@ -97,8 +97,9 @@ export function ProjectIssues({
     queryFn: () => client.github.issues(project.id, state),
     enabled: tracked,
   });
-  // Sync now runs the project's GitHub sync, which needs the repository.
-  const canSync = project.kind === "github";
+  // Sync now and its status line are GitHub's sync: they only cover issues that live on GitHub
+  // (an itsaplan tracker's own sync status is CDEN-121).
+  const onCodeHost = trackerOnCodeHost(project.tracker);
   const sync = useMutation({
     mutationFn: () => client.github.sync(project.id),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["github"] }),
@@ -124,7 +125,7 @@ export function ProjectIssues({
   }
   // The connection is GitHub's: it only matters when the issues live on GitHub.
   const connection = issues.data?.connection;
-  if (trackerOnCodeHost(project.tracker) && connection && !connection.connected) {
+  if (onCodeHost && connection && !connection.connected) {
     return <GithubUnavailable connection={connection} />;
   }
   const list = issues.data?.issues ?? [];
@@ -135,7 +136,8 @@ export function ProjectIssues({
         state={state}
         onState={setState}
         sync={issues.data?.sync}
-        onSync={canSync ? () => sync.mutate() : undefined}
+        syncLine={onCodeHost}
+        onSync={onCodeHost ? () => sync.mutate() : undefined}
         syncing={sync.isPending}
         source={trackerSource(project.tracker)}
       />

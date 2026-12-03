@@ -26,6 +26,7 @@ export function ListToolbar({
   onSync,
   syncing,
   source,
+  syncLine = true,
 }: {
   state: GithubState;
   onState: (s: GithubState) => void;
@@ -36,6 +37,8 @@ export function ListToolbar({
   syncing?: boolean;
   /** Where the list comes from, e.g. `itsaplan · SHOP`. */
   source?: ReactNode;
+  /** Shows the last sync; off when `sync` doesn't describe this list's source. */
+  syncLine?: boolean;
 }) {
   return (
     <div className="flex items-center gap-2">
@@ -56,15 +59,23 @@ export function ListToolbar({
         ))}
       </div>
       {source && <span className="text-3xs text-muted-foreground">{source}</span>}
-      <span className="ml-auto text-3xs text-muted-foreground">
-        {sync?.lastError
-          ? `Sync error: ${sync.lastError}`
-          : sync?.lastSyncAt
-            ? `Synced ${ago(sync.lastSyncAt)}`
-            : "Not synced yet"}
-      </span>
+      {syncLine && (
+        <span className="ml-auto text-3xs text-muted-foreground" data-testid="sync-line">
+          {sync?.lastError
+            ? `Sync error: ${sync.lastError}`
+            : sync?.lastSyncAt
+              ? `Synced ${ago(sync.lastSyncAt)}`
+              : "Not synced yet"}
+        </span>
+      )}
       {onSync && (
-        <Button size="xs" variant="outline" onClick={onSync} disabled={syncing}>
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={onSync}
+          disabled={syncing}
+          className={cn(!syncLine && "ml-auto")}
+        >
           <RefreshCw className={cn(syncing && "animate-spin")} /> Sync
         </Button>
       )}
