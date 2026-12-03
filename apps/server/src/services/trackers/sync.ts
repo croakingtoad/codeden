@@ -10,7 +10,7 @@ import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
 import { diffIssue } from "./github/diff";
-import { unapplied } from "./github/issues";
+import { isCodedenComment, unapplied } from "./github/issues";
 import type { TrackerRegistry } from "./registry";
 import { projectResetKey } from "./source";
 import type { IssueTracker } from "./types";
@@ -232,10 +232,11 @@ export class TrackerSync {
       const prev = this.deps.store.issue(project.id, payload.issue.number);
       try {
         const listed = await tracker.newComments(project, payload.issue, prev?.comments ?? 0);
-        // The tracker interface doesn't say which comments CodeDen wrote yet (CDEN-3).
+        // The adapter says which comments CodeDen wrote (itsaplan: by the mapped agent's user
+        // id, FR-ID3); where it doesn't, the marker in the body does.
         payload.comments = listed
           .slice(-MAX_NEW_COMMENTS)
-          .map((c) => ({ ...c, fromCodeden: false }));
+          .map((c) => ({ ...c, fromCodeden: c.fromCodeden ?? isCodedenComment(c.body) }));
       } catch (error) {
         this.deps.log?.(`tracker sync: comments of ${payload.issue.key}: ${errorMessage(error)}`);
       }

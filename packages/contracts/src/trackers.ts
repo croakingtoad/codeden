@@ -101,6 +101,13 @@ export const TrackerComment = z.object({
   body: z.string(),
   createdAt: Timestamp,
   url: z.url(),
+  /**
+   * Written by CodeDen itself, as the tracker adapter tells: itsaplan by the author's user id
+   * being the project's mapped agent (`identity.itsaplanUserId`, never a name), or CodeDen's
+   * hidden marker. Absent where the adapter doesn't say (GitHub's listing, comments saved
+   * before CDEN-32); the sync then checks the body for the marker.
+   */
+  fromCodeden: z.boolean().optional(),
 });
 export type TrackerComment = z.infer<typeof TrackerComment>;
 

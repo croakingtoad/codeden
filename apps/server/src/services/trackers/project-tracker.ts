@@ -112,7 +112,10 @@ export class ProjectTrackerService {
       baseUrl,
       projectKey: picked.projectKey,
       ...(picked.projectRef && { projectRef: picked.projectRef }),
-      identity: before?.identity ?? (await this.savedIdentity()),
+      identity: {
+        ...(await this.savedIdentity()),
+        actsAs: choice.actsAs ?? before?.identity.actsAs ?? "pm",
+      },
       missingLabels: choice.missingLabels ?? options.missingLabels,
       typeOverrides: choice.typeOverrides ?? options.typeOverrides,
       workAheadOfPhase: choice.workAheadOfPhase ?? options.workAheadOfPhase,
@@ -147,13 +150,15 @@ export class ProjectTrackerService {
     return shared ? { projectKey: picked.key, projectRef: picked.ref } : { projectKey: picked.key };
   }
 
-  /** The account of the saved key: CodeDen writes as it until CDEN-32's identity picker. */
-  private async savedIdentity(): Promise<ItsaplanIdentity> {
+  /**
+   * The account of the saved key, read on every save: every write goes out with that key, so it
+   * is the author CodeDen must recognise as itself (FR-ID3), even after the key was replaced.
+   */
+  private async savedIdentity(): Promise<Omit<ItsaplanIdentity, "actsAs">> {
     const account = await this.deps.itsaplan.test({});
     return {
       itsaplanUserId: account.userId,
       username: account.username ?? account.name,
-      actsAs: "pm",
     };
   }
 }

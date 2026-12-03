@@ -6,6 +6,7 @@ import {
 } from "@codeden/contracts";
 import { z } from "zod";
 import { ServiceError } from "../../errors";
+import { isCodedenComment, withoutMarker } from "../github/issues";
 import type { TrackerCursor, TrackerRef, TrackerSyncResult } from "../types";
 import type { ItsaplanClient } from "./client";
 import {
@@ -120,7 +121,11 @@ export class ItsaplanSync {
     return { issues, cursor: JSON.stringify(next), changed: true };
   }
 
-  /** The comments after the first `sinceCount`, oldest first. */
+  /**
+   * The comments after the first `sinceCount`, oldest first. A comment is CodeDen's own
+   * (`fromCodeden`) when its author's user id is the project's mapped agent, never by a name (a
+   * non-member's display name can be anything), or when it carries CodeDen's marker.
+   */
   async newComments(
     project: Project,
     ref: TrackerRef,
@@ -133,15 +138,19 @@ export class ItsaplanSync {
     // A page lists top-level comments with their replies after them: order by time.
     comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
     const url = issueUrl(this.deps.webBaseUrl, map.raw.project.teamRef, ref.key);
-    return comments.slice(sinceCount).map((c) =>
-      TrackerComment.parse({
+    const self =
+      project.tracker?.kind === "itsaplan" ? project.tracker.identity.itsaplanUserId : null;
+    return comments.slice(sinceCount).map((c) => {
+      const body = c.body ?? "";
+      return TrackerComment.parse({
         id: c.id,
         author: (c.actorUserId && map.usernames.get(c.actorUserId)) || c.actorName || null,
-        body: c.body ?? "",
+        body: withoutMarker(body),
         createdAt: c.createdAt,
         url: `${url}#comment-${c.id}`,
-      }),
-    );
+        fromCodeden: (self !== null && c.actorUserId === self) || isCodedenComment(body),
+      });
+    });
   }
 
   /** The stored cursor, or null (a full first sync) when there is none or it can't be read. */

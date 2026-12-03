@@ -384,6 +384,8 @@ describe("ItsaplanSync.newComments", () => {
         body: "comment 13",
         createdAt: "2026-12-01T10:03:00.000Z",
         url: "https://plan.example.com/team/issue/CDEN-1#comment-13",
+        // qwenny is the project's mapped agent: CodeDen's own comment (CDEN-32).
+        fromCodeden: true,
       },
       expect.objectContaining({ id: 12 }),
     ]);

@@ -141,6 +141,20 @@ describe("tracker contracts", () => {
     expect(TrackerIssueDetails.parse(JSON.parse(JSON.stringify(details)))).toEqual(details);
   });
 
+  it("round-trips a comment's fromCodeden, and comments written without it (CDEN-32)", () => {
+    const base = {
+      id: 7,
+      author: "codeden",
+      body: "Triage",
+      createdAt: ts,
+      url: "https://x.test/c/7",
+    };
+    const own: TrackerComment = { ...base, fromCodeden: true };
+    expect(TrackerComment.parse(JSON.parse(JSON.stringify(own)))).toEqual(own);
+    expect(TrackerComment.parse(base)).toEqual(base);
+    expect(TrackerComment.safeParse({ ...base, fromCodeden: "yes" }).success).toBe(false);
+  });
+
   it("parses phases and statuses", () => {
     expect(TrackerPhase.parse({ id: "1", name: "Q1", startsAt: null, endsAt: null }).name).toBe(
       "Q1",

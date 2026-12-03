@@ -197,6 +197,11 @@ export function withoutMarker(body: string): string {
   return body.replace(MARKER_SUFFIX, "").replace(CODEDEN_COMMENT_MARKER, "");
 }
 
+/** A comment body with CodeDen's hidden marker (once). */
+export function withMarker(body: string): string {
+  return isCodedenComment(body) ? body : `${body}${MARKER_SUFFIX}`;
+}
+
 /** Comment on an issue or a PR conversation (PRs are issues for comments). */
 export async function commentOnIssue(
   deps: Pick<IssueDeps, "client">,
@@ -209,7 +214,7 @@ export async function commentOnIssue(
       owner: repo.owner,
       repo: repo.repo,
       issue_number: number,
-      body: isCodedenComment(body) ? body : `${body}${MARKER_SUFFIX}`,
+      body: withMarker(body),
     });
     return { id: res.data.id, url: res.data.html_url };
   });
