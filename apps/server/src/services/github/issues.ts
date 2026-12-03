@@ -5,10 +5,13 @@ import {
   type GithubIssueComment,
   type GithubIssueDetails,
   type GithubLabelRequest,
+  type GithubNewComment,
+  type NewEvent,
   type TriageIssueRequest,
   type TriageIssueResult,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
+import { errorMessage } from "../errors";
 import type { GithubClient } from "./client";
 import { diffIssue, type RestIssue, toGithubIssue } from "./diff";
 import type { GithubStore } from "./store";
@@ -19,12 +22,90 @@ export interface IssueDeps {
   events: EventStore;
 }
 
+/** Longest issue or comment body kept (characters). */
+export const BODY_LIMIT = 20_000;
+const MAX_NEW_COMMENTS = 10;
+
 /** Project a REST issue we just read or changed (appends `issue.*` when it differs). */
-function project(deps: IssueDeps, projectId: string, raw: RestIssue): GithubIssue {
+async function project(
+  deps: IssueDeps,
+  projectId: string,
+  repo: GitHubRepo,
+  raw: RestIssue,
+): Promise<GithubIssue> {
   const next = GithubIssue.parse(toGithubIssue(projectId, raw));
   const events = diffIssue(deps.store.issue(projectId, raw.number), next);
-  if (events.length > 0) deps.events.append(events);
+  // The stored row moves forward here, so its new comments are read now or never.
+  await fillNewComments(deps, repo, events);
+  const fresh = unapplied(deps.store, events);
+  if (fresh.length > 0) deps.events.append(fresh);
   return deps.store.issue(projectId, raw.number) ?? next;
+}
+
+/**
+ * The issue events not yet applied: the sync and a read or write of the same issue can both
+ * diff it against the same stored row while they await GitHub, and only the first to append
+ * may report the change. Call right before appending, with no await in between.
+ */
+export function unapplied(store: Pick<GithubStore, "issue">, events: NewEvent[]): NewEvent[] {
+  return events.filter((e) => {
+    const issue = (e.payload as { issue?: GithubIssue }).issue;
+    if (!e.type.startsWith("issue.") || !issue) return true;
+    const stored = store.issue(issue.projectId, issue.number);
+    return !stored || stored.updatedAt < issue.updatedAt;
+  });
+}
+
+/**
+ * Read the new comments of each `issue.commented`: those since the stored row, which every
+ * path that stores an issue reports this way. Call before appending `events`. When none can
+ * be read (an error, or GitHub not listing them yet) the event becomes an `issue.updated` of
+ * the comment count, so no `issue.commented` is ever empty.
+ */
+export async function fillNewComments(
+  deps: Pick<IssueDeps, "client" | "store"> & { log?: (message: string) => void },
+  repo: GitHubRepo,
+  events: NewEvent[],
+): Promise<void> {
+  for (const [index, e] of events.entries()) {
+    if (e.type !== "issue.commented") continue;
+    const payload = e.payload as { issue: GithubIssue; comments: GithubNewComment[] };
+    const prev = deps.store.issue(payload.issue.projectId, payload.issue.number);
+    const added = Math.max(1, payload.issue.comments - (prev?.comments ?? 0));
+    try {
+      const listed = await deps.client.run(async (octokit) => {
+        const res = await octokit.rest.issues.listComments({
+          owner: repo.owner,
+          repo: repo.repo,
+          issue_number: payload.issue.number,
+          per_page: 100,
+          ...(prev ? { since: prev.updatedAt } : {}),
+        });
+        return res.data;
+      });
+      payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => {
+        const raw = c.body ?? "";
+        const body = withoutMarker(raw);
+        return {
+          id: c.id,
+          author: c.user?.login ?? null,
+          body: body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) : body,
+          createdAt: c.created_at,
+          url: c.html_url,
+          fromCodeden: isCodedenComment(raw),
+        };
+      });
+    } catch (error) {
+      deps.log?.(`github sync: comments of #${payload.issue.number}: ${errorMessage(error)}`);
+    }
+    if (payload.comments.length === 0) {
+      events[index] = {
+        type: "issue.updated",
+        sessionId: e.sessionId,
+        payload: { issue: payload.issue, changes: ["comments"] },
+      };
+    }
+  }
 }
 
 async function readIssue(deps: IssueDeps, repo: GitHubRepo, number: number): Promise<RestIssue> {
@@ -46,7 +127,7 @@ export async function getIssueDetails(
   number: number,
 ): Promise<GithubIssueDetails> {
   const raw = await readIssue(deps, repo, number);
-  const issue = project(deps, projectId, raw);
+  const issue = await project(deps, projectId, repo, raw);
   const comments = await deps.client.run(async (octokit) => {
     const res = await octokit.rest.issues.listComments({
       owner: repo.owner,
@@ -82,7 +163,7 @@ export async function createIssue(
     });
     return res.data as RestIssue;
   });
-  return project(deps, projectId, raw);
+  return project(deps, projectId, repo, raw);
 }
 
 /** Comment on an issue or a PR conversation (PRs are issues for comments). */
@@ -150,7 +231,7 @@ export async function labelIssue(
       }
     }
   });
-  return project(deps, projectId, await readIssue(deps, repo, number));
+  return project(deps, projectId, repo, await readIssue(deps, repo, number));
 }
 
 /** Apply a triage decision (§10): labels, comment, and optionally close. */
@@ -176,7 +257,7 @@ export async function triageIssue(
       }),
     );
   }
-  const issue = project(deps, projectId, await readIssue(deps, repo, number));
+  const issue = await project(deps, projectId, repo, await readIssue(deps, repo, number));
   return {
     issue,
     decision: req.decision,

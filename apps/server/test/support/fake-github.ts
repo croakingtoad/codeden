@@ -27,6 +27,8 @@ export class FakeGithub {
   /** The account each token signs in as (`/user`, GraphQL `viewer`); default `octo`. */
   accounts = new Map<string, string>();
   rateLimited = false;
+  /** Issues the issues listing leaves out for now (GitHub listing them late). */
+  readonly unlisted = new Set<number>();
   /** Git objects created through the Git Data API. */
   readonly gitData = new FakeGitData();
   private clock = Date.parse("2026-11-01T00:00:00Z");
@@ -156,13 +158,17 @@ export class FakeGithub {
     if (method === "GET" && rest === "/issues") {
       const state = query.get("state") ?? "open";
       const since = query.get("since");
-      let list = [...this.issues.values()].filter((i) => state === "all" || i.state === state);
+      let list = [...this.issues.values()].filter(
+        (i) => (state === "all" || i.state === state) && !this.unlisted.has(i.number),
+      );
       if (since) list = list.filter((i) => i.updatedAt >= since);
       list.sort(
         (a, b2) =>
           (query.get("direction") === "asc" ? 1 : -1) * a.updatedAt.localeCompare(b2.updatedAt),
       );
-      return ok(list.slice(0, Number(query.get("per_page") ?? 30)).map((i) => this.restIssue(i)));
+      const perPage = Number(query.get("per_page") ?? 30);
+      const start = (Number(query.get("page") ?? 1) - 1) * perPage;
+      return ok(list.slice(start, start + perPage).map((i) => this.restIssue(i)));
     }
     if (method === "POST" && rest === "/issues") {
       const issue = this.addIssue({
@@ -191,14 +197,17 @@ export class FakeGithub {
       const issue = this.issues.get(Number(m[1]));
       if (!issue) return notFound;
       if (method === "GET") {
+        const since = query.get("since");
         return ok(
-          issue.comments.map((c) => ({
-            id: c.id,
-            body: c.body,
-            user: { login: c.author },
-            created_at: c.createdAt,
-            html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
-          })),
+          issue.comments
+            .filter((c) => !since || c.createdAt >= since)
+            .map((c) => ({
+              id: c.id,
+              body: c.body,
+              user: { login: c.author },
+              created_at: c.createdAt,
+              html_url: `https://github.com/${OWNER}/${REPO}/issues/${issue.number}#issuecomment-${c.id}`,
+            })),
         );
       }
       const comment = {

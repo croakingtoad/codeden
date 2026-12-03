@@ -1,7 +1,6 @@
 import {
   type GitHubRepo,
   GithubIssue,
-  type GithubNewComment,
   GithubPr,
   type GithubSyncStatus,
   type NewEvent,
@@ -12,7 +11,7 @@ import { errorMessage } from "../errors";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
 import { diffIssue, diffPr, type RestIssue, toGithubIssue } from "./diff";
 import { fetchPullRequests, type GqlPullRequest, toGithubPr } from "./graphql";
-import { isCodedenComment, withoutMarker } from "./issues";
+import { BODY_LIMIT, fillNewComments, unapplied } from "./issues";
 import type { GithubStore, SyncState } from "./store";
 
 export interface GithubSyncDeps {
@@ -42,8 +41,9 @@ const ENDED = new Set(["completed", "failed", "stopped"]);
 const MAX_BACKOFF_MS = 15 * 60_000;
 const BASELINE_OPEN_PAGES = 5;
 const BASELINE_CLOSED_DAYS = 30;
-const BODY_LIMIT = 20_000;
-const MAX_NEW_COMMENTS = 10;
+const PAGE_SIZE = 100;
+/** How far behind the cursor the incremental listing starts (late-listed issues). */
+const SINCE_OVERLAP_MS = 2 * 60_000;
 
 /**
  * Polls GitHub for each GitHub project (§9): the issues listing with `If-None-Match` (a 304
@@ -132,9 +132,14 @@ export class GithubSync {
   private async runSync(projectId: string, repo: GitHubRepo): Promise<void> {
     const schedule = this.schedule(projectId);
     const state = this.deps.store.syncState(projectId);
+    // A reset (another repository) while this poll is in flight deletes the state it started
+    // from: it then appends nothing and saves nothing, so the next poll starts from scratch
+    // with a baseline.
+    const resetKey = this.resetKey(projectId);
+    const stale = () => this.resetKey(projectId) !== resetKey;
     try {
-      if (!state.baselineAt) await this.baseline(projectId, repo, state);
-      else await this.incremental(projectId, repo, state, schedule.ticks);
+      if (!state.baselineAt) await this.baseline(projectId, repo, state, stale);
+      else await this.incremental(projectId, repo, state, schedule.ticks, stale);
       state.lastError = null;
       schedule.failures = 0;
       schedule.ticks++;
@@ -157,12 +162,30 @@ export class GithubSync {
       throw error;
     } finally {
       state.lastSyncAt = new Date(this.now()).toISOString();
-      this.deps.store.saveSyncState(projectId, state);
+      if (!stale()) this.deps.store.saveSyncState(projectId, state);
     }
   }
 
+  /**
+   * What a `project.updated` resets the project's synced issues, PRs and cursors on (its GitHub
+   * repository). A poll that read the project under another key is stale: it must neither
+   * append nor save its cursor.
+   */
+  private resetKey(projectId: string): string | null {
+    const project = this.deps.projects().find((p) => p.id === projectId);
+    if (!project) return null;
+    return project.kind === "github"
+      ? `${project.github.owner}/${project.github.repo}`.toLowerCase()
+      : "";
+  }
+
   /** First import: open issues and PRs plus recently closed ones, as one silent event. */
-  private async baseline(projectId: string, repo: GitHubRepo, state: SyncState): Promise<void> {
+  private async baseline(
+    projectId: string,
+    repo: GitHubRepo,
+    state: SyncState,
+    stale: () => boolean,
+  ): Promise<void> {
     const listed: RestIssue[] = [];
     await this.deps.client.run(async (octokit) => {
       for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
@@ -205,6 +228,7 @@ export class GithubSync {
         sessionId: pr.sessionId,
         payload: { pr, changes: ["sessionId"] },
       }));
+    if (stale()) return;
     this.deps.events.append([
       { type: "github.synced", sessionId: null, payload: { projectId, issues, prs } },
       ...linked,
@@ -220,36 +244,53 @@ export class GithubSync {
     repo: GitHubRepo,
     state: SyncState,
     tick: number,
+    stale: () => boolean,
   ): Promise<void> {
     const key = `issues?since=${state.since ?? ""}`;
-    const res = await this.deps.client.conditionalGet<RestIssue[]>(
-      "GET /repos/{owner}/{repo}/issues",
-      {
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "all",
-        sort: "updated",
-        direction: "asc",
-        per_page: 100,
-        ...(state.since ? { since: state.since } : {}),
-      },
-      state.etags[key],
-    );
+    const listed: RestIssue[] = [];
+    let etag: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const res = await this.deps.client.conditionalGet<RestIssue[]>(
+        "GET /repos/{owner}/{repo}/issues",
+        {
+          owner: repo.owner,
+          repo: repo.repo,
+          state: "all",
+          sort: "updated",
+          direction: "asc",
+          per_page: PAGE_SIZE,
+          ...(state.since ? { since: overlap(state.since) } : {}),
+          ...(pages > 0 ? { page: pages + 1 } : {}),
+        },
+        pages === 0 ? state.etags[key] : undefined,
+      );
+      if (res.status === 304) break;
+      pages++;
+      listed.push(...res.data);
+      if (pages === 1) etag = res.etag;
+      // A full page still inside the overlap window: page on until past the cursor, so it moves.
+      const last = res.data.at(-1);
+      if (res.data.length < PAGE_SIZE || !state.since || !last || last.updated_at > state.since)
+        break;
+    }
     const events: NewEvent[] = [];
     const changedPrs = new Set<number>();
-    if (res.status === 200) {
-      for (const raw of res.data) {
+    if (pages > 0) {
+      for (const raw of listed) {
         if (raw.pull_request) {
           changedPrs.add(raw.number);
           continue;
         }
-        const next = this.issueOf(projectId, raw);
         const prev = this.deps.store.issue(projectId, raw.number);
+        // The listing overlaps the cursor: an issue already seen at this version is skipped.
+        if (prev?.updatedAt === raw.updated_at) continue;
+        const next = this.issueOf(projectId, raw);
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
-      const since = maxUpdated(res.data, state.since);
-      // Only the current cursor's ETag is useful; a moved cursor starts fresh.
-      state.etags = since === state.since && res.etag ? { [key]: res.etag } : {};
+      const since = maxUpdated(listed, state.since);
+      // Only the current cursor's single-page ETag is useful; a moved cursor starts fresh.
+      state.etags = since === state.since && pages === 1 && etag ? { [key]: etag } : {};
       state.since = since;
     }
 
@@ -272,46 +313,11 @@ export class GithubSync {
         events.push(...diffPr(prev, next, { importedBefore: state.baselineAt, viewer }));
       }
     }
-    await this.fillNewComments(repo, events);
-    if (events.length > 0) this.deps.events.append(events);
-  }
-
-  /** Read the new comments of each `issue.commented` (best effort: left empty on errors). */
-  private async fillNewComments(repo: GitHubRepo, events: NewEvent[]): Promise<void> {
-    for (const e of events) {
-      if (e.type !== "issue.commented") continue;
-      const payload = e.payload as { issue: GithubIssue; comments: GithubNewComment[] };
-      const prev = this.deps.store.issue(payload.issue.projectId, payload.issue.number);
-      const added = Math.max(1, payload.issue.comments - (prev?.comments ?? 0));
-      try {
-        const listed = await this.deps.client.run(async (octokit) => {
-          const res = await octokit.rest.issues.listComments({
-            owner: repo.owner,
-            repo: repo.repo,
-            issue_number: payload.issue.number,
-            per_page: 100,
-            ...(prev ? { since: prev.updatedAt } : {}),
-          });
-          return res.data;
-        });
-        payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => {
-          const raw = c.body ?? "";
-          const body = withoutMarker(raw);
-          return {
-            id: c.id,
-            author: c.user?.login ?? null,
-            body: body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) : body,
-            createdAt: c.created_at,
-            url: c.html_url,
-            fromCodeden: isCodedenComment(raw),
-          };
-        });
-      } catch (error) {
-        this.deps.log?.(
-          `github sync: comments of #${payload.issue.number}: ${errorMessage(error)}`,
-        );
-      }
-    }
+    await fillNewComments(this.deps, repo, events);
+    const fresh = unapplied(this.deps.store, events);
+    // No await between the check and the append: a repository change can't slip in between.
+    if (stale()) return;
+    if (fresh.length > 0) this.deps.events.append(fresh);
   }
 
   private issueOf(projectId: string, raw: RestIssue): GithubIssue {
@@ -366,6 +372,14 @@ export class GithubSync {
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }
+}
+
+/**
+ * The `since` to query with: the cursor minus a safety margin. GitHub's listing can return an
+ * issue later than issues updated after it, so a cursor taken as-is would skip it forever.
+ */
+function overlap(since: string): string {
+  return new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 function maxUpdated(items: Array<{ updated_at: string }>, current: string | null): string | null {
