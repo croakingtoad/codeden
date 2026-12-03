@@ -271,6 +271,86 @@ describe("work moves (FR-W1)", () => {
   });
 });
 
+describe("one issue's event moves run in order (NFR-5, CDEN-138)", () => {
+  /** Holds every `setStatus` to `status` until `open()`, as a slow tracker request would. */
+  function gate(env: ReturnType<typeof setup>, status: string) {
+    let open!: () => void;
+    const opened = new Promise<void>((r) => {
+      open = r;
+    });
+    const setStatus = env.tracker.setStatus.bind(env.tracker);
+    env.tracker.setStatus = async (p, ref, s, opts) => {
+      if (s === status) await opened;
+      return setStatus(p, ref, s, opts);
+    };
+    return open;
+  }
+
+  const queued = (env: ReturnType<typeof setup>) =>
+    (env.moves as unknown as { queues: Map<string, unknown> }).queues.size;
+
+  it("a start and a give-up arriving back to back end given up, with the give-up comment", async () => {
+    const env = setup();
+    const ref = env.seed("Raced");
+    const open = gate(env, "started");
+    env.moves.onEvents([itemUpdated(ref, "building")]);
+    env.moves.onEvents([itemUpdated(ref, "failed", { reason: "Stuck", failureKind: "checks" })]);
+    await settle();
+    // The start's request is still out: the give-up waits for it instead of reading the column.
+    expect(env.state(ref)).toBe("unstarted");
+    expect(await env.comments(ref)).toEqual([]);
+    open();
+    await settle();
+    expect(env.state(ref)).toBe("unstarted");
+    const said = await env.comments(ref);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("gave up on this issue and put it back to do: Stuck");
+    expect(queued(env)).toBe(0);
+  });
+
+  it("moves for different issues do not wait behind each other", async () => {
+    const env = setup();
+    const slow = env.seed("Slow");
+    const other = env.seed("Other", "started");
+    const open = gate(env, "started");
+    env.moves.onEvents([
+      itemUpdated(slow, "building", { id: "a" }),
+      itemUpdated(other, "rejected", { id: "b", reason: "Dismissed by you" }),
+    ]);
+    await settle();
+    expect(env.state(other)).toBe("unstarted");
+    expect(env.state(slow)).toBe("unstarted");
+    open();
+    await settle();
+    expect(env.state(slow)).toBe("started");
+    expect(queued(env)).toBe(0);
+  });
+
+  it("a move that throws does not stall the next one for the issue", async () => {
+    const env = setup();
+    const logged: string[] = [];
+    const moves = new TrackerStatusMoves({
+      trackers: { forProject: () => env.tracker },
+      projects: { get: () => project },
+      store: env.store,
+      inbox: env.inboxPort,
+      log: (m) => logged.push(m),
+    });
+    const ref = env.seed("Flaky");
+    const setStatus = env.tracker.setStatus.bind(env.tracker);
+    let calls = 0;
+    env.tracker.setStatus = async (p, r, s, opts) => {
+      if (calls++ === 0) throw new Error("tracker down");
+      return setStatus(p, r, s, opts);
+    };
+    moves.onEvents([itemUpdated(ref, "building"), sessionCreated(ref)]);
+    await settle();
+    expect(logged).toEqual(["tracker status move (factory.item.updated): tracker down"]);
+    expect(env.state(ref)).toBe("started");
+    expect((moves as unknown as { queues: Map<string, unknown> }).queues.size).toBe(0);
+  });
+});
+
 describe("merged PR and the checklist (FR-W1, FR-W2)", () => {
   const mergedPr: GithubPr = {
     id: `${project.id}:40`,

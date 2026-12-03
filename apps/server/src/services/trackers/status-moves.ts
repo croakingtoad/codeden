@@ -57,6 +57,9 @@ export class TrackerStatusMoves {
   /** The last factory stage acted on per item, so repeated item updates cost no tracker call. */
   private readonly factoryStages = new Map<string, FactoryItem["stage"]>();
 
+  /** Per issue with moves pending, the last of them; dropped once it settles with none after. */
+  private readonly queues = new Map<string, Promise<unknown>>();
+
   private unsubscribe: (() => void) | null = null;
 
   constructor(private readonly deps: StatusMovesDeps) {}
@@ -101,27 +104,45 @@ export class TrackerStatusMoves {
     return moved ? "moved" : "unchanged";
   }
 
-  /** Session and factory events that move an issue; runs after commit, never inside it. */
+  /**
+   * Session and factory events that move an issue; runs after commit, never inside it. Moves for
+   * one issue run one after another, in the order their events arrived (NFR-5): each reads the
+   * issue's column and then sets it, so two at once could land out of order (a give-up read
+   * before the start it follows was written). Moves for different issues run independently.
+   */
   onEvents(events: RawEventEnvelope[]): void {
     for (const e of events) {
       const work = this.eventWork(e);
       if (!work) continue;
-      setImmediate(() => {
-        work().catch((error: unknown) =>
-          this.deps.log?.(`tracker status move (${e.type}): ${errorMessage(error)}`),
-        );
-      });
+      const run = () =>
+        work
+          .run()
+          .catch((error: unknown) =>
+            this.deps.log?.(`tracker status move (${e.type}): ${errorMessage(error)}`),
+          );
+      // The first move of an idle issue waits for the next turn, so it runs after the commit.
+      const prev = this.queues.get(work.issueKey) ?? new Promise((r) => setImmediate(r));
+      // Run whether the move before settled or threw (a throwing `log` included).
+      const tail = prev.then(run, run);
+      this.queues.set(work.issueKey, tail);
+      const drop = () => {
+        if (this.queues.get(work.issueKey) === tail) this.queues.delete(work.issueKey);
+      };
+      void tail.then(drop, drop);
     }
   }
 
-  private eventWork(e: RawEventEnvelope): (() => Promise<unknown>) | null {
+  private eventWork(e: RawEventEnvelope): EventWork | null {
     if (e.type === "session.created") {
       const { session } = e.payload as { session?: Session };
       if (!session?.projectId || !session.issue) return null;
       const projectId = session.projectId;
       const issue = session.issue;
       // A session started on an issue: the work has started (§5.2).
-      return () => this.moveIssue(projectId, issue, "started", { onlyFrom: NOT_STARTED });
+      return {
+        issueKey: queueKey(projectId, issue),
+        run: () => this.moveIssue(projectId, issue, "started", { onlyFrom: NOT_STARTED }),
+      };
     }
     if (e.type === "factory.item.updated") {
       const { item } = e.payload as { item?: FactoryItem };
@@ -129,16 +150,23 @@ export class TrackerStatusMoves {
       if (this.factoryStages.get(item.id) === item.stage) return null;
       this.factoryStages.set(item.id, item.stage);
       const issue = item.issue;
+      const issueKey = queueKey(item.projectId, issue);
       if (WORKING.has(item.stage)) {
-        return () => this.moveIssue(item.projectId, issue, "started", { onlyFrom: NOT_STARTED });
+        return {
+          issueKey,
+          run: () => this.moveIssue(item.projectId, issue, "started", { onlyFrom: NOT_STARTED }),
+        };
       }
       if (gaveUp(item)) {
         // Only an issue CodeDen had started goes back: a closed or untouched one stays put.
-        return () =>
-          this.moveIssue(item.projectId, issue, "unstarted", {
-            onlyFrom: ["started"],
-            comment: giveUpComment(item),
-          });
+        return {
+          issueKey,
+          run: () =>
+            this.moveIssue(item.projectId, issue, "unstarted", {
+              onlyFrom: ["started"],
+              comment: giveUpComment(item),
+            }),
+        };
       }
     }
     return null;
@@ -157,6 +185,20 @@ export class TrackerStatusMoves {
       : issueRef(this.deps.store, projectId, issue.number);
     return this.move(project, ref, status, opts);
   }
+}
+
+/** A move an event asks for, and the issue whose moves it queues behind. */
+interface EventWork {
+  issueKey: string;
+  run: () => Promise<unknown>;
+}
+
+/**
+ * One issue of a project. The number, not the key: an event's `IssueRef` may lack the key (it is
+ * resolved from the projection later), and the number names the same issue in the project.
+ */
+function queueKey(projectId: string, issue: IssueRef): string {
+  return `${projectId}#${issue.number}`;
 }
 
 /**
