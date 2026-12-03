@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ITSAPLAN_RUNNER_OFF,
   ItsaplanAgentsRequest,
   ItsaplanAgentsResponse,
   ItsaplanBaseUrl,
+  ItsaplanIntegrationStatus,
   ItsaplanTestRequest,
   ItsaplanTestResponse,
   SaveItsaplanRequest,
@@ -32,7 +34,21 @@ describe("itsaplan integration contracts", () => {
       ],
       [
         SaveItsaplanResponse,
-        { baseUrl: "https://plan.test/api", keySet: true, keychain: "keyring", account },
+        {
+          baseUrl: "https://plan.test/api",
+          keySet: true,
+          keychain: "keyring",
+          runner: {
+            state: "endpoint_url",
+            detail: "itsaplan: This agent receives its work at its invocation URL",
+            since: "2026-12-03T10:00:00.000Z",
+          },
+          account,
+        },
+      ],
+      [
+        ItsaplanIntegrationStatus,
+        { baseUrl: null, keySet: false, keychain: "memory", runner: ITSAPLAN_RUNNER_OFF },
       ],
     ] as const;
     for (const [schema, value] of values) {
@@ -51,6 +67,18 @@ describe("itsaplan integration contracts", () => {
     ]) {
       expect(ItsaplanBaseUrl.safeParse(bad).success).toBe(false);
     }
+  });
+
+  it("refuses an unknown runner state", () => {
+    const status = {
+      baseUrl: null,
+      keySet: false,
+      keychain: "keyring",
+      runner: ITSAPLAN_RUNNER_OFF,
+    };
+    expect(ItsaplanIntegrationStatus.safeParse(status).success).toBe(true);
+    const bad = { ...status, runner: { ...ITSAPLAN_RUNNER_OFF, state: "claiming" } };
+    expect(ItsaplanIntegrationStatus.safeParse(bad).success).toBe(false);
   });
 
   it("trims keys and refuses an empty one", () => {

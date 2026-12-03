@@ -62,6 +62,7 @@ import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
 import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
+import { ItsaplanRunner } from "./trackers/itsaplan/runner";
 import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
 import { ProjectTrackerService } from "./trackers/project-tracker";
 import type { TrackerRegistry } from "./trackers/registry";
@@ -199,6 +200,8 @@ export interface AppServices {
   trackers: TrackerRegistry;
   /** Settings → Integrations → itsaplan: connection test, agent list, saving the key (FR-ID1). */
   itsaplan: ItsaplanConnection;
+  /** The itsaplan runner claim loop (FR-R1): claimed runs wait in `pending()` for dispatch. */
+  itsaplanRunner: ItsaplanRunner;
   /** Project settings → Issue tracker: the tracker, its options and availability (FR-U1). */
   projectTrackers: ProjectTrackerService;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
@@ -368,6 +371,20 @@ export function createServices(opts: ServicesOptions): AppServices {
   // Issue polling (`TrackerSync`) and the PM issue tools use it; GithubService builds it, so
   // both poll and act through the same tracker instances.
   const trackers = github.trackers;
+  const itsaplanRunner = new ItsaplanRunner({
+    db: opts.db,
+    projects: () => projects.list(),
+    claim: (project) => {
+      const tracker = trackers.get("itsaplan");
+      if (!(tracker instanceof ItsaplanTracker))
+        throw new Error("itsaplan tracker is not registered");
+      return tracker.claimRun(project);
+    },
+    intervalMs: opts.github?.idleIntervalMs,
+    log: opts.log,
+  });
+  // Claimed on the issue sync loop's ticks, so `sync: false` (tests) claims nothing either.
+  github.trackerSync.onTick(() => itsaplanRunner.tick());
   const statusMoves = new TrackerStatusMoves({
     events: opts.store,
     trackers,
@@ -496,7 +513,9 @@ export function createServices(opts: ServicesOptions): AppServices {
     onKeyChanged: () => {
       const tracker = trackers.get("itsaplan");
       if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
+      itsaplanRunner.settingsChanged();
     },
+    runner: () => itsaplanRunner.status(),
     ...opts.itsaplan,
   });
   const projectTrackers = new ProjectTrackerService({
@@ -624,6 +643,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     github,
     trackers,
     itsaplan,
+    itsaplanRunner,
     projectTrackers,
     orchestration,
     automations,

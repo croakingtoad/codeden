@@ -131,6 +131,7 @@ describe("itsaplan integration settings", () => {
       baseUrl: null,
       keySet: false,
       keychain: "memory",
+      runner: { state: "off", detail: null, since: null },
     });
   });
 

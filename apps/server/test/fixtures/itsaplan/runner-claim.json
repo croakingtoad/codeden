@@ -1,6 +1,6 @@
 {
   "endpoint": "POST /agent-runs/claim",
-  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:26, modules/agents/runner/model.ts:7-20 (not called live)",
+  "source": "derived from code itsaplan apps/api/src/modules/agents/runner/index.ts:26, modules/agents/runner/model.ts:7-27, runner/service.ts:163-172 (not called live)",
   "request": {
     "method": "POST",
     "path": "/agent-runs/claim",
@@ -19,7 +19,8 @@
         "attempts": 1,
         "traceEvents": true,
         "issueId": 400,
-        "issueIdentifier": "CDEN-24"
+        "issueIdentifier": "CDEN-24",
+        "sessionId": null
       }
     }
   },
@@ -31,6 +32,14 @@
   },
   "notes": [
     "Runner endpoints need an EXTERNAL agent key (403 \"Only an agent key can drain an agent feed\" / \"Internal agents run in-process\"); 409 when the agent has an invocation URL.",
-    "trigger: mention | delegation | field | schedule | manual | status | event | api. The run is leased; heartbeat or report a result before the lease ends, or it is handed out again."
-  ]
+    "trigger: mention | delegation | field | schedule | manual | status | event | api. The run is leased; heartbeat or report a result before the lease ends, or it is handed out again.",
+    "sessionId (model.ts RunnerRunResponse) added for CDEN-57: the coding agent session to resume, null for a new one.",
+    "The 409 comes from assertRunnerDrained (service.ts:163) before any run is taken; HttpError carries no code."
+  ],
+  "conflictResponse": {
+    "status": 409,
+    "body": {
+      "error": "This agent receives its work at its invocation URL"
+    }
+  }
 }

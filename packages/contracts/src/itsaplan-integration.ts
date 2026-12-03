@@ -36,6 +36,33 @@ export const ItsaplanAccount = z.object({
 });
 export type ItsaplanAccount = z.infer<typeof ItsaplanAccount>;
 
+/**
+ * The runner claim loop (FR-R1): whether CodeDen pulls the mapped agent's runs with
+ * `POST /agent-runs/claim`.
+ * - `off`: no itsaplan project maps an agent (or itsaplan sync is off), so nothing is claimed.
+ * - `polling`: claimed on every sync tick.
+ * - `endpoint_url`: itsaplan refused the claim (409) because the agent has an endpoint
+ *   (invocation) URL, so itsaplan sends the agent's runs there instead. CodeDen stops claiming
+ *   until the itsaplan connection is saved again in Settings.
+ */
+export const ItsaplanRunnerState = z.enum(["off", "polling", "endpoint_url"]);
+export type ItsaplanRunnerState = z.infer<typeof ItsaplanRunnerState>;
+
+export const ItsaplanRunnerStatus = z.object({
+  state: ItsaplanRunnerState,
+  /** `endpoint_url`: itsaplan's refusal. `polling`: why the last claim failed, null when it worked. */
+  detail: z.string().nullable(),
+  /** When `state` began (ISO time); null for `off`. */
+  since: z.string().nullable(),
+});
+export type ItsaplanRunnerStatus = z.infer<typeof ItsaplanRunnerStatus>;
+
+export const ITSAPLAN_RUNNER_OFF: ItsaplanRunnerStatus = {
+  state: "off",
+  detail: null,
+  since: null,
+};
+
 /** `GET /api/integrations/itsaplan`. */
 export const ItsaplanIntegrationStatus = z.object({
   baseUrl: ItsaplanBaseUrl.nullable(),
@@ -43,6 +70,8 @@ export const ItsaplanIntegrationStatus = z.object({
   keySet: z.boolean(),
   /** `memory` when the OS keychain is unavailable: the key then lasts until the server stops. */
   keychain: z.enum(["keyring", "memory"]),
+  /** The runner claim loop (FR-R1). */
+  runner: ItsaplanRunnerStatus,
 });
 export type ItsaplanIntegrationStatus = z.infer<typeof ItsaplanIntegrationStatus>;
 

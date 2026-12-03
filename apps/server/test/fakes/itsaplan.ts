@@ -91,6 +91,10 @@ export class FakeItsaplan {
   readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
+  /** Runs queued for the key's agent, handed out by `POST /agent-runs/claim` (one per claim). */
+  readonly runQueue: Array<Record<string, unknown>> = [];
+  /** The agent's invocation URL: set, claims answer 409 as itsaplan's do. */
+  invocationUrl: string | null = null;
   private readonly users = new Map<string, FakeUser>();
   /** Other agents' keys (CDEN-119): each authenticates as its own agent. */
   private readonly otherKeys = new Map<string, FakeUser>();
@@ -203,6 +207,14 @@ export class FakeItsaplan {
     return this.log(this.mustIssue(issueId).id, "comment", this.user(author), body);
   }
 
+  /** Queue a run for the agent (the shape of `runner-claim.json`), with its fields overridden. */
+  queueRun(run: Record<string, unknown> = {}): Record<string, unknown> {
+    const base = fixture<{ run: Record<string, unknown> }>("runner-claim.json").run;
+    const queued = { ...base, id: this.id(), ...run };
+    this.runQueue.push(queued);
+    return queued;
+  }
+
   /** The issue by its project number. */
   byNumber(number: number): FakeIssue | undefined {
     return [...this.issues.values()].find((i) => i.sequenceNumber === number);
@@ -282,6 +294,15 @@ export class FakeItsaplan {
       case "POST /issues/:n/comments": {
         const entry = this.log(this.mustIssue(n).id, "comment", this.actor, String(body.body));
         return { status: 201, body: entryJson(entry) };
+      }
+      case "POST /agent-runs/claim": {
+        if (this.actor.kind !== "agent") {
+          throw new HttpError(403, "Only an agent key can drain an agent feed");
+        }
+        if (this.invocationUrl) {
+          throw new HttpError(409, "This agent receives its work at its invocation URL");
+        }
+        return { body: { run: this.runQueue.shift() ?? null } };
       }
       case "POST /issues/:n/links":
         return { status: 201, body: this.link(this.mustIssue(n).id, body) };

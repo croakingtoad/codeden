@@ -70,3 +70,33 @@ export const trackerSyncState = sqliteTable("tracker_sync_state", {
   lastError: text("last_error"),
   updatedAt: text("updated_at").notNull(),
 });
+
+/**
+ * itsaplan runs CodeDen claimed for a mapped agent (FR-R1, `POST /agent-runs/claim`), kept so a
+ * restart doesn't lose them: a claim hands a run out once per lease. Operational, not
+ * event-sourced: itsaplan holds the run, this is CodeDen's inbox of it. Keyed by the itsaplan
+ * URL and run id, so a run handed out again after its lease ran out is the same row.
+ */
+export const itsaplanRuns = sqliteTable(
+  "itsaplan_runs",
+  {
+    baseUrl: text("base_url").notNull(),
+    runId: integer("run_id").notNull(),
+    /** The mapped agent whose key claimed it. */
+    agentUserId: text("agent_user_id").notNull(),
+    trigger: text("trigger").notNull(),
+    prompt: text("prompt").notNull(),
+    systemPrompt: text("system_prompt").notNull(),
+    /** itsaplan's attempt number; each re-claim after a lease ran out is one more. */
+    attempts: integer("attempts").notNull(),
+    traceEvents: integer("trace_events", { mode: "boolean" }).notNull(),
+    issueId: integer("issue_id"),
+    issueIdentifier: text("issue_identifier"),
+    sessionId: text("session_id"),
+    /** `pending` until dispatched (CDEN-58). */
+    status: text("status").notNull(),
+    claimedAt: text("claimed_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.baseUrl, t.runId] })],
+);

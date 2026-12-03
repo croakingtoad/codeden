@@ -1,4 +1,8 @@
-import type { ItsaplanAccount, ItsaplanIntegrationStatus } from "@codeden/contracts";
+import {
+  ITSAPLAN_RUNNER_OFF,
+  type ItsaplanAccount,
+  type ItsaplanIntegrationStatus,
+} from "@codeden/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ItsaplanSettings } from "@/components/settings/sections-itsaplan";
@@ -114,7 +118,12 @@ describe("defaultTeamId and keychainLabel", () => {
 });
 
 function fakeItsaplan(over: Partial<ItsaplanIntegrationApi> = {}) {
-  let status: ItsaplanIntegrationStatus = { baseUrl: null, keySet: false, keychain: "keyring" };
+  let status: ItsaplanIntegrationStatus = {
+    baseUrl: null,
+    keySet: false,
+    keychain: "keyring",
+    runner: ITSAPLAN_RUNNER_OFF,
+  };
   const api: ItsaplanIntegrationApi = {
     status: vi.fn(async () => status),
     test: vi.fn(async () => person),
@@ -122,7 +131,12 @@ function fakeItsaplan(over: Partial<ItsaplanIntegrationApi> = {}) {
       { agentId: 7, userId: "user-codeden", name: "CodeDen", username: "codeden", teamId: 2 },
     ]),
     save: vi.fn(async (req) => {
-      status = { baseUrl: req.baseUrl, keySet: true, keychain: "keyring" };
+      status = {
+        baseUrl: req.baseUrl,
+        keySet: true,
+        keychain: "keyring",
+        runner: ITSAPLAN_RUNNER_OFF,
+      };
       return {
         ...status,
         account: {

@@ -65,6 +65,7 @@ export class TrackerSync {
   private timer: NodeJS.Timeout | undefined;
   private readonly schedules = new Map<string, { nextAt: number; failures: number }>();
   private readonly running = new Map<string, Promise<void>>();
+  private readonly tickListeners: Array<() => void> = [];
 
   constructor(private readonly deps: TrackerSyncDeps) {}
 
@@ -78,6 +79,11 @@ export class TrackerSync {
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  /** Run `listener` on every scheduler tick too (the itsaplan runner claim loop, FR-R1). */
+  onTick(listener: () => void): void {
+    this.tickListeners.push(listener);
   }
 
   /** Poll this project at the next scheduler tick (its tracker or source just changed). */
@@ -170,6 +176,7 @@ export class TrackerSync {
         void this.syncProject(project.id).catch(() => undefined);
       }
     }
+    for (const listener of this.tickListeners) listener();
   }
 
   /** Projects this loop polls: a readable tracker it syncs, not archived, not polled elsewhere. */

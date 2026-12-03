@@ -1,16 +1,18 @@
-import type {
-  ItsaplanAccount,
-  ItsaplanAgent,
-  ItsaplanAgentsRequest,
-  ItsaplanIdentity,
-  ItsaplanIntegrationStatus,
-  ItsaplanProjectSummary,
-  ItsaplanTeam,
-  ItsaplanTestRequest,
-  NewEvent,
-  Project,
-  SaveItsaplanRequest,
-  SaveItsaplanResponse,
+import {
+  ITSAPLAN_RUNNER_OFF,
+  type ItsaplanAccount,
+  type ItsaplanAgent,
+  type ItsaplanAgentsRequest,
+  type ItsaplanIdentity,
+  type ItsaplanIntegrationStatus,
+  type ItsaplanProjectSummary,
+  type ItsaplanRunnerStatus,
+  type ItsaplanTeam,
+  type ItsaplanTestRequest,
+  type NewEvent,
+  type Project,
+  type SaveItsaplanRequest,
+  type SaveItsaplanResponse,
 } from "@codeden/contracts";
 import { z } from "zod";
 import type { EventStore } from "../../../events/store";
@@ -39,6 +41,8 @@ export interface ItsaplanConnectionDeps {
   onKeyChanging?: () => void;
   /** The saved key changed: clients that cached the old one read it again. */
   onKeyChanged?: () => void;
+  /** The runner claim loop's state (FR-R1); default `off`. */
+  runner?: () => ItsaplanRunnerStatus;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -95,6 +99,7 @@ export class ItsaplanConnection {
       baseUrl: this.deps.settings.get().integrations.itsaplan.baseUrl,
       keySet: (await this.deps.secrets.get("itsaplan.token")) !== null,
       keychain: this.deps.secrets.backend,
+      runner: this.deps.runner?.() ?? ITSAPLAN_RUNNER_OFF,
     };
   }
 

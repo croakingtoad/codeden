@@ -203,6 +203,14 @@ export class ItsaplanTracker implements IssueTracker {
     return parseClosingRefs(text);
   }
 
+  /**
+   * `POST /agent-runs/claim` with the key of the agent `project` maps (FR-R1): `{ run }`, or
+   * `{ run: null }` when it has none. Through the same URL guard as every other request.
+   */
+  claimRun(project: Project): Promise<unknown> {
+    return this.clientOf(project).post("/agent-runs/claim");
+  }
+
   private async rememberTeam(project: Project): Promise<void> {
     const map = await this.syncOf(project).projectCache(project).get();
     this.teamRefs.set(pathKeyOf(project), map.raw.project.teamRef);

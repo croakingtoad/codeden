@@ -1,4 +1,5 @@
 import {
+  ITSAPLAN_RUNNER_OFF,
   type ItsaplanAccount,
   type ItsaplanAgent,
   type ItsaplanAgentsRequest,
@@ -60,7 +61,12 @@ const MOCK_AGENT: ItsaplanAgent = {
  * agent), `member-key` (may not list agents); anything else is rejected.
  */
 export function mockItsaplanApi(): ItsaplanIntegrationApi {
-  let status: ItsaplanIntegrationStatus = { baseUrl: null, keySet: false, keychain: "keyring" };
+  let status: ItsaplanIntegrationStatus = {
+    baseUrl: null,
+    keySet: false,
+    keychain: "keyring",
+    runner: ITSAPLAN_RUNNER_OFF,
+  };
   let savedKey: string | null = null;
   const fail = (status: number, code: string, message: string) =>
     Promise.reject(new ApiRequestError(status, code, message));
