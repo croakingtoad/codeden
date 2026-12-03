@@ -1,4 +1,4 @@
-import type { GithubPr, RawEventEnvelope, Session } from "@codeden/contracts";
+import type { GithubPr, Project, RawEventEnvelope, Session } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
@@ -122,7 +122,7 @@ export class PrFollowUp {
   ): Promise<void> {
     const keys = new Set(tracker.parseClosingRefs(prClosingText(pr)).map((k) => k.toUpperCase()));
     for (const key of keys) {
-      const ref = this.projectRef(project.id, key);
+      const ref = this.projectRef(project, key);
       if (!ref) {
         this.deps.log?.(`github follow-up for PR #${pr.number}: ${key} is not an issue here`);
         continue;
@@ -142,11 +142,32 @@ export class PrFollowUp {
     }
   }
 
-  /** The ref of this project's issue with the key (`CDEN-12`); null when the projection lacks it. */
-  private projectRef(projectId: string, key: string): TrackerRef | null {
-    const number = Number(/-(\d+)$/.exec(key)?.[1]);
-    if (!Number.isSafeInteger(number) || number <= 0) return null;
-    const found = this.deps.store.issue(projectId, number);
-    return found?.key.toUpperCase() === key ? { number, key: found.key } : null;
+  /**
+   * The ref of this project's issue with the key (`CDEN-12`). The projection's key must match, so
+   * another project's `OTHER-12` never names this one's #12. An issue the projection lacks yet
+   * (created after the last sync, CDEN-114) is still this project's when the key's prefix is the
+   * tracker's project key; null otherwise.
+   */
+  private projectRef(project: Project, key: string): TrackerRef | null {
+    const match = /^(.+)-(\d+)$/.exec(key);
+    const number = Number(match?.[2]);
+    if (!match || !Number.isSafeInteger(number) || number <= 0) return null;
+    const found = this.deps.store.issue(project.id, number);
+    if (found) return found.key.toUpperCase() === key ? { number, key: found.key } : null;
+    const own = trackerIssuePrefixes(project);
+    return own.includes(match[1] ?? "") ? { number, key } : null;
   }
+}
+
+/**
+ * The prefixes of this project's issue keys in its tracker: its project key, and the key part of
+ * its `<team>.<key>` ref; upper-cased. Empty for a tracker configured without one.
+ */
+function trackerIssuePrefixes(project: Project): string[] {
+  const tracker = project.tracker;
+  if (!tracker || !("projectKey" in tracker)) return [];
+  const prefixes = [tracker.projectKey];
+  if (tracker.projectRef)
+    prefixes.push(tracker.projectRef.slice(tracker.projectRef.lastIndexOf(".") + 1));
+  return prefixes.map((p) => p.toUpperCase());
 }

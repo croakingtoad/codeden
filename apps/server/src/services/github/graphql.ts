@@ -236,7 +236,7 @@ export function closingIssueNumbers(body: string): number[] {
 export function closingLines(body: string): string[] {
   // Non-breaking spaces (pasted from rich text) read as spaces.
   const lines = body.split(/\r?\n/).map((line) => line.replace(/ /g, " ").trim());
-  const out: string[] = [];
+  const found: string[] = [];
   for (const [index, line] of lines.entries()) {
     let match = CLOSING_ON_LINE.exec(line);
     let text = line;
@@ -247,14 +247,20 @@ export function closingLines(body: string): string[] {
       if (!match || !next) continue;
       text = `${line} ${next}`;
     }
-    out.push(
+    found.push(
       text.length <= MAX_CLOSING_LINE
         ? text
         : text.slice(match.index, match.index + MAX_CLOSING_LINE),
     );
-    if (out.length === MAX_CLOSING_LINES) break;
   }
-  return out;
+  if (found.length <= MAX_CLOSING_LINES) return found;
+  // Over the cap (a changelog full of "fixed …"): lines whose keyword names an issue reference
+  // are kept first, so prose can't push out a real one (CDEN-115); body order is kept.
+  const ranked = found.map((text, index) => ({ text, index, ref: CLOSING_REF.test(text) }));
+  return [...ranked.filter((l) => l.ref), ...ranked.filter((l) => !l.ref)]
+    .slice(0, MAX_CLOSING_LINES)
+    .sort((a, b) => a.index - b.index)
+    .map((l) => l.text);
 }
 
 /**
@@ -271,6 +277,14 @@ const CLOSING_KEYWORD = String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s
 const CLOSING_ON_LINE = new RegExp(`${CLOSING_KEYWORD}[^\\S\\r\\n]+\\S`, "i");
 /** A closing keyword that ends its line. */
 const CLOSING_AT_END = new RegExp(`${CLOSING_KEYWORD}$`, "i");
+/**
+ * A closing keyword followed by an issue-reference shape: `#12`, `owner/repo#12`, `KEY-12` (or
+ * `team.KEY-12`), or an issue URL.
+ */
+const CLOSING_REF = new RegExp(
+  `${CLOSING_KEYWORD}\\s+(?:[\\w.-]+/[\\w.-]+)?(?:#\\d+\\b|[A-Za-z][\\w.]*-\\d+\\b|https?://\\S)`,
+  "i",
+);
 /**
  * Caps on what a PR keeps (CDEN-35): a body closes a handful of issues, so 20 lines of at most
  * 200 characters (from the keyword on, for a longer line) hold every real one while a pasted
