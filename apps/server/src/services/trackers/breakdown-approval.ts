@@ -16,7 +16,13 @@ import {
   oneAtATime,
   stoppedText,
 } from "./breakdown-apply";
-import { appliedMessage, appliedRevision, breakdownRevisions, decideRevision } from "./breakdowns";
+import {
+  appliedMessage,
+  appliedRevision,
+  breakdownRevisions,
+  decideRevision,
+  resumable,
+} from "./breakdowns";
 import type { IssueTracker } from "./types";
 
 /**
@@ -205,16 +211,6 @@ export async function decideBreakdown(
 }
 
 /**
- * An approval that stopped part way: the tracker failed (`applyError`), or a restart cut it short
- * (approved, not every child recorded, no error). While an apply runs it looks the same; the
- * per-issue lock refuses a resume of that one.
- */
-function resumable(r: BreakdownRevision): boolean {
-  const d = r.decision;
-  return d?.state === "approved" && (!!d.applyError || d.createdKeys.length < r.children.length);
-}
-
-/**
  * Create an approved revision's children, or resume them; the card closes only once every child
  * exists, and a stop keeps it open saying what is missing and that it can be resumed.
  */
@@ -226,10 +222,14 @@ async function carryOut(
   approval: Pick<BreakdownDecision, "by" | "at" | "createdKeys">,
   resume: boolean,
 ): Promise<void> {
+  // The card belongs to the issue's latest revision: an older one's apply (a revision resumed at
+  // startup under a waiting extension) neither closes nor replaces it.
+  const isLatest = () =>
+    breakdownRevisions(s.db, project.id, latest.issueKey).at(-1)?.revision === latest.revision;
   try {
     await applyRevision(s, project, tracker, latest, approval, resume);
   } catch (error) {
-    if (error instanceof BreakdownApplyStopped) {
+    if (error instanceof BreakdownApplyStopped && isLatest()) {
       putInbox(s, project, tracker, latest, {
         title: `Approval stopped part way: ${latest.issueKey}`,
         body: `${error.message}\n\n${proposalText(latest)}`,
@@ -237,7 +237,7 @@ async function carryOut(
     }
     throw error;
   }
-  closeInbox(s, project, latest.issueKey, "Approved");
+  if (isLatest()) closeInbox(s, project, latest.issueKey, "Approved");
 }
 
 /**

@@ -16,13 +16,15 @@ export type BreakdownServices = Pick<
 >;
 
 /**
- * The mark on a created child's body: which epic's breakdown it comes from and its position there.
- * A resume finds a child by it even when the stored keys lag the tracker; an HTML comment, as on
- * CodeDen's own comments, so the tracker doesn't show it.
+ * The mark on a created child's body: which epic's breakdown it comes from, the revision and its
+ * position there (`EPIC#r2.1`). Positions count inside each revision, so an extension's children
+ * are told from the original's by the revision. A resume finds a child by it even when the stored
+ * keys lag the tracker; an HTML comment, as on CodeDen's own comments, so the tracker doesn't show
+ * it. A mark without a revision (`EPIC#1`, written before extensions existed) is revision 1's.
  */
-const childMark = (issueKey: string, position: number) =>
-  `<!-- codeden:breakdown ${issueKey}#${position + 1} -->`;
-const CHILD_MARK = /<!-- codeden:breakdown (\S+)#(\d+) -->/;
+const childMark = (p: Pick<BreakdownProposal, "issueKey" | "revision">, position: number) =>
+  `<!-- codeden:breakdown ${p.issueKey}#r${p.revision}.${position + 1} -->`;
+const CHILD_MARK = /<!-- codeden:breakdown ([^\s#]+)#(?:r(\d+)\.)?(\d+) -->/;
 
 /** What a stopped approval left behind, in words: which children exist and what is missing. */
 export function stoppedText(
@@ -89,8 +91,9 @@ interface Found {
 /**
  * The children of the breakdown already under the epic, by position. The stored keys can lag the
  * tracker (a restart cuts an apply before they are recorded; a create can fail after the issue
- * exists), so the tracker is read. A child is found by its mark; one whose mark a person removed
- * is found by its title. Each issue counts once, so nothing is created twice.
+ * exists), so the tracker is read. A child is found by its mark, for this revision only; one whose
+ * mark a person removed is found by its title (a child marked for another revision never is). Each
+ * issue counts once, so nothing is created twice.
  */
 async function existingChildren(
   project: Project,
@@ -108,7 +111,9 @@ async function existingChildren(
     const entry = { ref, links: issue.links ?? [] };
     const mark = CHILD_MARK.exec(issue.body ?? "");
     if (!mark) unmarked.push({ ...entry, title: issue.title.trim() });
-    else if (mark[1] === proposal.issueKey) found[Number(mark[2]) - 1] ??= entry;
+    else if (mark[1] === proposal.issueKey && Number(mark[2] ?? 1) === proposal.revision) {
+      found[Number(mark[3]) - 1] ??= entry;
+    }
   }
   proposal.children.forEach((child, i) => {
     if (found[i]) return;
@@ -163,9 +168,7 @@ export async function applyRevision(
       }
       const created = await tracker.createIssue(project, {
         title: child.title,
-        body: child.body
-          ? `${child.body}\n\n${childMark(proposal.issueKey, i)}`
-          : childMark(proposal.issueKey, i),
+        body: child.body ? `${child.body}\n\n${childMark(proposal, i)}` : childMark(proposal, i),
         labels: [],
         type: child.type ?? undefined,
         parent: proposal.issueKey,
