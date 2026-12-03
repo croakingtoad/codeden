@@ -208,6 +208,7 @@ export function toTrackerIssue(
     type: typeFor(typeName, ctx.typeOverrides),
     typeName,
     statusName: column?.name ?? null,
+    stateType: column?.stateType ?? null,
     // A list row has no links, checklists or subtasks: lifecycle fields come with a detail only.
     ...(detail ? lifecycleFields(raw, raw.identifier, project, ctx.phases ?? new Map()) : {}),
   };

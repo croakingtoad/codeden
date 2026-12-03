@@ -115,6 +115,10 @@ export function applyGithubProjection(tx: Tx, e: GithubEvent): void {
     case "issue.commented":
       upsertIssue(tx, e.payload.issue, e.ts);
       return;
+    case "issue.status_changed":
+    case "issue.unblocked":
+    case "issue.children_completed":
+      return;
     default:
       upsertPr(tx, e.payload.pr, e.ts);
   }

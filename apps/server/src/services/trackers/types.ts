@@ -7,6 +7,7 @@ import type {
   TrackerIssueType,
   TrackerKind,
   TrackerPhase,
+  TrackerStateType,
   TrackerStatus,
 } from "@codeden/contracts";
 import { ServiceError } from "../errors";
@@ -72,7 +73,7 @@ export interface TrackerCapabilities {
 }
 
 /** The kind of status column an issue sits in, whatever the tracker names the column. */
-export type TrackerStateType = "backlog" | "unstarted" | "started" | "completed" | "canceled";
+export type { TrackerStateType };
 
 /** How `setStatus` moves an issue. */
 export interface SetStatusOptions {

@@ -28,6 +28,9 @@ export const EVENT_LABEL: Record<AutomationEventName, string> = {
   "issue.opened": "An issue is opened",
   "issue.labeled": "An issue is labelled",
   "issue.commented": "Someone comments on an issue",
+  "issue.status_changed": "An issue changes status",
+  "issue.unblocked": "An issue's last blocker closes",
+  "issue.children_completed": "An issue's last open subtask closes",
 };
 
 /** A `{{placeholder}}` the prompt can use, with what it becomes. */

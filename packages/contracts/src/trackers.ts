@@ -31,6 +31,16 @@ export type TrackerPhase = z.infer<typeof TrackerPhase>;
 export const TrackerIssueStateReason = z.enum(["completed", "not_planned", "duplicate"]);
 export type TrackerIssueStateReason = z.infer<typeof TrackerIssueStateReason>;
 
+/** The kind of a tracker's status column; CodeDen picks columns by this, never by name. */
+export const TrackerStateType = z.enum([
+  "backlog",
+  "unstarted",
+  "started",
+  "completed",
+  "canceled",
+]);
+export type TrackerStateType = z.infer<typeof TrackerStateType>;
+
 /** The normalised issue type; `typeName` on the issue keeps the tracker's own name. */
 export const TrackerIssueType = z.enum(["feature", "bug", "task", "chore", "docs"]);
 export type TrackerIssueType = z.infer<typeof TrackerIssueType>;
@@ -97,6 +107,11 @@ const trackerIssueFields = {
   delegate: z.string().nullable().optional(),
   /** The tracker's own name for the issue's status column (e.g. `In review`). */
   statusName: z.string().nullable().optional(),
+  /**
+   * The kind of status column the issue sits in, as the tracker reported it on this event. Carried
+   * by issue events (it feeds `issue.status_changed`); not stored in the issues projection.
+   */
+  stateType: TrackerStateType.nullable().optional(),
   checklist: z
     .object({ done: z.int().nonnegative(), total: z.int().nonnegative() })
     .nullable()
