@@ -110,9 +110,9 @@ Agents see only the tools for their role; everything else isn't listed at all. T
 | Orchestrator | `get_overview`, `list_projects`, `create_project`, `update_project`, `message_pm`, `ask_pm`, `list_inbox`, `schedule_wakeup`, `list_wakeups`, `cancel_wakeup` |
 | PM: sessions and status | `get_project_status`, `list_sessions`, `get_session`, `start_session`, `message_session`, `stop_session`, `answer_question` |
 | PM: automations | `list_automations`, `run_automation`, `list_scheduled_runs`, `skip_next_run`, `pause_automation`, `resume_automation`, `cancel_queued_run` |
-| PM: issues and PRs | `list_issues`, `get_issue`, `triage_issue`, `create_issue`, `report_triage`, `comment_on_issue`, `get_pr_status` |
+| PM: issues and PRs | `list_issues`, `get_issue`, `triage_issue`, `create_issue`, `report_triage`, `comment_on_issue`, `get_pr_status`, `update_checklist` (trackers with checklists) |
 | PM: other | `message_orchestrator`, `read_project_notes`, `update_project_notes` (`.codeden/notes.md`), `ask_user`, `schedule_wakeup`, `list_wakeups`, `cancel_wakeup` |
-| Agent | `report_progress`, `ask_user`, `share_to_chat`, `suggest_followups`, `finish`, `create_pull_request`, `attach_evidence`, `list_issues`, `get_issue`, `create_issue`, `comment_on_issue`, `get_pr_status`, the `browser_*` tools |
+| Agent | `report_progress`, `ask_user`, `share_to_chat`, `suggest_followups`, `finish`, `create_pull_request`, `attach_evidence`, `list_issues`, `get_issue`, `create_issue`, `comment_on_issue`, `update_checklist` (trackers with checklists: tick the criteria the work satisfies before finishing), `get_pr_status`, the `browser_*` tools |
 | Everyone | `generate_image` (when an image engine is available) |
 
 Factory projects add a few more (see [The software factory and the dark factory](software-factory.md)).
