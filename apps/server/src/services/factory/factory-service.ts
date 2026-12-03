@@ -590,6 +590,14 @@ export class FactoryService {
   ): Promise<FactoryItem> {
     const item = await this.serialize(projectId, "queue issue", () => {
       const known = this.ctx.store.items(projectId).find((i) => i.issue?.number === issue.number);
+      // An item the factory took in by itself has no key: record it, so the run finds it by key.
+      if (known?.issue && !known.issue.key) {
+        return this.ctx.store.updateItem(
+          known.id,
+          (i) => ({ ...i, issue: i.issue && { ...i.issue, key: issue.key } }),
+          { touch: false },
+        );
+      }
       return (
         known ??
         this.ctx.store.createItem({

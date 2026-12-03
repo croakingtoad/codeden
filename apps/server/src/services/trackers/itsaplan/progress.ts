@@ -10,7 +10,7 @@ import {
   turns,
 } from "../../../db/schema";
 import { finalAssistantMessage } from "../../orchestration/asks";
-import { issueProject } from "./run-rows";
+import { issueOf, issueProject } from "./run-rows";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunEvent, ItsaplanRunResult } from "./tracker";
 
@@ -109,12 +109,16 @@ const FACTORY_FAILED = new Set<FactoryItemStage>([
 export function runWork(db: Db, run: ItsaplanClaimedRun, projectId: string): RunWork | null {
   const key = run.issueIdentifier;
   if (!key) return null;
+  // An item the factory took in by itself has no key yet: match it by number (same project).
+  const number = issueOf(key)?.number;
   const item = db
     .select()
     .from(factoryItems)
     .where(eq(factoryItems.projectId, projectId))
     .all()
-    .find((row) => row.item.issue?.key === key)?.item;
+    .find(
+      ({ item: { issue } }) => !!issue && (issue.key ? issue.key === key : issue.number === number),
+    )?.item;
   if (item) {
     const ended = item.stage === "merged" || FACTORY_FAILED.has(item.stage);
     const summary = `${item.title}: ${item.stage}.${item.reason ? ` ${item.reason}` : ""}`;

@@ -1,7 +1,7 @@
-import type { RawEventEnvelope } from "@codeden/contracts";
+import type { Project, RawEventEnvelope } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { itsaplanRuns, queuedMessages } from "../src/db/schema";
+import { factoryItems, itsaplanRuns, queuedMessages } from "../src/db/schema";
 import {
   GIVE_UP_AT,
   LOST_AFTER_MS,
@@ -256,6 +256,35 @@ describe("finishing an itsaplan run whose work never appears (CDEN-198)", () => 
         error: expect.stringContaining(`no session or factory item for ${lost}`),
       }),
     ]);
+  });
+
+  it("keeps a run whose factory item the factory took in by itself, with no key (CDEN-235)", async () => {
+    env.projects = [{ ...project(), autonomyMode: "software_factory" } as Project];
+    const key = await delegate(65);
+    const number = Number(key.split("-").at(-1));
+    env.database.db
+      .insert(factoryItems)
+      .values({
+        id: "f-65",
+        projectId: project().id,
+        stage: "building",
+        workKey: `issue:${number}`,
+        item: {
+          title: "Fix the login",
+          stage: "building",
+          reason: null,
+          issue: { number, url: `https://x.test/${number}`, title: "Fix the login" },
+          pr: null,
+          builderSessionId: "b-65",
+        } as never,
+        createdAt: at(),
+        updatedAt: at(),
+      })
+      .run();
+    aged(65, LOST_AFTER_MS);
+    await env.dispatch.tick();
+    expect(row(65)?.status).toBe("dispatched");
+    expect(env.fake.runResults).toEqual([]);
   });
 
   it("ages a heartbeated run even when a failed heartbeat was followed by a good one", async () => {
