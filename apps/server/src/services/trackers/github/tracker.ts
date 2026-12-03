@@ -12,10 +12,12 @@ import type {
   IssueTracker,
   LabelChange,
   LabelResult,
+  SetStatusOptions,
   TrackerCapabilities,
   TrackerCursor,
   TrackerIssueFull,
   TrackerRef,
+  TrackerStateType,
   TrackerSyncResult,
 } from "../types";
 import type { RestIssue } from "./diff";
@@ -183,19 +185,33 @@ export class GithubIssuesTracker implements IssueTracker {
     return { added: add, removed: change.remove, skipped };
   }
 
-  async setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void> {
+  /**
+   * Open (`unstarted`, `started`) or close (completed, or not planned) the issue. GitHub has no
+   * columns: an open issue counts as any of backlog, unstarted and started for `onlyFrom`.
+   */
+  async setStatus(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts: SetStatusOptions = {},
+  ): Promise<boolean> {
     const repo = repoOf(project);
+    const before = await issues.readIssue(this.deps, repo, ref.number);
+    const open = status === "unstarted" || status === "started";
+    const reason = status === "completed" ? "completed" : "not_planned";
+    const current: TrackerStateType[] =
+      before.state === "open"
+        ? ["backlog", "unstarted", "started"]
+        : [before.state_reason === "completed" ? "completed" : "canceled"];
+    const already = open ? before.state === "open" : current.includes(status as TrackerStateType);
+    if (already) return false;
+    if (opts.onlyFrom && !current.some((t) => opts.onlyFrom?.includes(t))) return false;
     await this.deps.client.run((o) =>
       o.rest.issues.update({
         owner: repo.owner,
         repo: repo.repo,
         issue_number: ref.number,
-        ...(status === "started"
-          ? { state: "open" as const }
-          : {
-              state: "closed" as const,
-              state_reason: status === "completed" ? "completed" : "not_planned",
-            }),
+        ...(open ? { state: "open" as const } : { state: "closed" as const, state_reason: reason }),
       }),
     );
     await issues.project(
@@ -204,6 +220,7 @@ export class GithubIssuesTracker implements IssueTracker {
       repo,
       await issues.readIssue(this.deps, repo, ref.number),
     );
+    return true;
   }
 
   issueUrl(project: Project, ref: TrackerRef): string {

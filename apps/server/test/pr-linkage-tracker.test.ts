@@ -96,9 +96,9 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
   const keys = new Map(refs.map((r) => [r.number, r.key]));
   const statusCalls: string[] = [];
   const setStatus = tracker.setStatus.bind(tracker);
-  tracker.setStatus = async (p, ref, status) => {
+  tracker.setStatus = async (p, ref, status, opts) => {
     statusCalls.push(`${ref.key} ${status}`);
-    await setStatus(p, ref, status);
+    return setStatus(p, ref, status, opts);
   };
   // Running, so the merge closes no process: only the link back is under test.
   const current: Session = { ...sampleSession, id: "s1", status: "running", ...session };
@@ -226,9 +226,9 @@ describe("merged PR follow-up by the tracker's <team>.<key> ref (CDEN-120)", () 
     const synced = issues.seed(onRef, { title: "Issue 1" });
     const statusCalls: string[] = [];
     const setStatus = issues.setStatus.bind(issues);
-    issues.setStatus = async (p, ref, status) => {
+    issues.setStatus = async (p, ref, status, opts) => {
       statusCalls.push(`${ref.key} ${status}`);
-      await setStatus(p, ref, status);
+      return setStatus(p, ref, status, opts);
     };
     const current: Session = { ...sampleSession, id: "s1", status: "running" };
     const logs: string[] = [];

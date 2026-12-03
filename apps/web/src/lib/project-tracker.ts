@@ -262,6 +262,7 @@ const REASON_TITLES: Record<string, string> = {
   adapter_missing: "Tracker not available in this CodeDen",
   itsaplan_not_connected: "itsaplan is not connected",
   itsaplan_url_mismatch: "itsaplan URL doesn't match",
+  itsaplan_unreadable: "itsaplan's answer couldn't be read",
 };
 
 export interface AvailabilityView {

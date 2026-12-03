@@ -2,11 +2,11 @@ import {
   type ItsaplanProjectSummary,
   type Project,
   type ProjectTracker,
-  type TrackerAvailability,
   trackerOptions,
 } from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
 import { ApiRequestError } from "../http";
+import { mockTrackerAvailability } from "./tracker-issues";
 import type { MockWorld } from "./world";
 
 const MOCK_URL = "https://plan.example.com/api";
@@ -29,9 +29,7 @@ function sourceOf(tracker: ProjectTracker): string | null {
     : tracker.kind;
 }
 
-function availability(tracker: ProjectTracker): TrackerAvailability {
-  return tracker ? { state: "ready" } : { state: "none" };
-}
+const availability = mockTrackerAvailability;
 
 /** The mock client's project tracker settings: itsaplan counts as connected at a fixed URL. */
 export function mockProjectTrackerApi(world: MockWorld): Pick<CodeDenClient, "projectTrackers"> {

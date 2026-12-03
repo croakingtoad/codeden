@@ -389,6 +389,11 @@ export const TriageIssueRequest = z.object({
   comment: z.string().min(1).max(65_000).optional(),
   /** Close the issue (as "not planned" unless the decision is `ready`). */
   close: z.boolean().default(false),
+  /**
+   * For `duplicate`: the number of the issue this one duplicates. A tracker that moves issues
+   * through status columns links the two (`duplicates`) before canceling this one.
+   */
+  duplicateOf: z.int().positive().optional(),
 });
 export type TriageIssueRequest = z.infer<typeof TriageIssueRequest>;
 
