@@ -120,10 +120,10 @@ describe("issue keys", () => {
 });
 
 describe("project Issues and Pull requests tabs", () => {
-  it("lists an itsaplan project's issues by key, with its source and no GitHub sync", async () => {
+  it("lists an itsaplan project's issues by key, with its source and its own sync", async () => {
     const client = createMockClient();
     const issues = vi.fn(async () =>
-      issuesResponse([trackerIssue(12, "CDEN-12", "Export to PDF")], false),
+      issuesResponse([trackerIssue(12, "CDEN-12", "Export to PDF")]),
     );
     client.github.issues = issues;
     renderWithClient(<ProjectIssues project={localItsaplan} />, client, { withRouter: true });
@@ -132,10 +132,10 @@ describe("project Issues and Pull requests tabs", () => {
     const row = await within(list).findByTestId("project-issue-row");
     expect(within(row).getByTestId("issue-key").textContent).toBe("CDEN-12");
     expect(within(list).getByText("itsaplan · CDEN")).toBeTruthy();
-    // GitHub's connection and sync don't describe itsaplan issues: no banner, no sync line or button.
+    // The response describes itsaplan (CDEN-121): no GitHub banner; a local folder can sync it.
     expect(screen.queryByTestId("github-unavailable")).toBeNull();
-    expect(screen.queryByTestId("sync-line")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Sync/ })).toBeNull();
+    expect(screen.getByTestId("sync-line").textContent).toBe("Not synced yet");
+    expect(screen.getByRole("button", { name: /Sync/ })).toBeTruthy();
     expect(issues).toHaveBeenCalledWith(localItsaplan.id, "open");
   });
 
@@ -187,14 +187,23 @@ describe("project Issues and Pull requests tabs", () => {
     expect(within(tab).queryByText(/^Issues/)).toBeNull();
   });
 
-  it("hides GitHub's sync on a GitHub project whose issues live in itsaplan", async () => {
+  it("shows itsaplan's own sync on a GitHub project whose issues live in itsaplan", async () => {
     const client = createMockClient();
-    client.github.issues = async () => issuesResponse([trackerIssue(12, "CDEN-12", "Export")]);
+    client.github.issues = async () => ({
+      ...issuesResponse([trackerIssue(12, "CDEN-12", "Export")]),
+      sync: {
+        projectId: githubItsaplan.id,
+        lastSyncAt: null,
+        lastError: "itsaplan answered 503",
+        intervalMs: 60_000,
+        nextSyncAt: null,
+      },
+    });
     renderWithClient(<ProjectIssues project={githubItsaplan} />, client, { withRouter: true });
 
     expect(await screen.findByTestId("project-issue-row")).toBeTruthy();
-    expect(screen.queryByTestId("sync-line")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Sync/ })).toBeNull();
+    expect(screen.getByTestId("sync-line").textContent).toBe("Sync error: itsaplan answered 503");
+    expect(screen.getByRole("button", { name: /Sync/ })).toBeTruthy();
   });
 
   it("shows the error and a retry, not an empty list, when the issues request fails", async () => {

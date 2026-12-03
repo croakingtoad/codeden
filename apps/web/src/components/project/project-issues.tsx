@@ -1,5 +1,6 @@
 import {
   type GithubIssue,
+  type GithubIssuesResponse,
   hasIssueTracker,
   type Project,
   type ProjectTracker,
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import { SectionLabel } from "@/components/common/bits";
 import { GithubUnavailable, LabelChip } from "@/components/github/github-bits";
 import { ListBox, ListError, ListToolbar, TabEmptyState } from "@/components/github/list-bits";
+import { TrackerNoticeView } from "@/components/project/project-tracker-parts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
@@ -20,6 +22,7 @@ import type { GithubState } from "@/lib/api/feature-apis";
 import { ago } from "@/lib/format";
 import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
+import { availabilityView, describeTrackerError, type TrackerNotice } from "@/lib/project-tracker";
 import { cn } from "@/lib/utils";
 
 function IssueRow({ issue }: { issue: GithubIssue }) {
@@ -77,6 +80,28 @@ export function trackerSource(tracker: ProjectTracker): string | null {
 }
 
 /**
+ * Why a tracker that isn't on the code host isn't ready, from the issues response: its
+ * availability (as the tracker settings show it), or the connection an older server sends.
+ */
+export function trackerUnavailable(data: GithubIssuesResponse | undefined): TrackerNotice | null {
+  if (!data) return null;
+  if (data.availability) return availabilityView(data.availability).notice;
+  if (data.connection.connected) return null;
+  return {
+    code: "tracker_unavailable",
+    title: "Tracker unavailable",
+    detail: data.connection.message ?? "The issue tracker isn't ready.",
+    link: null,
+  };
+}
+
+/** A failed Sync now, with what went wrong (e.g. itsaplan not connected) and where to fix it. */
+function SyncFailed({ error }: { error: Error }) {
+  const notice = describeTrackerError(error);
+  return <TrackerNoticeView notice={{ ...notice, title: `Sync failed: ${notice.title}` }} />;
+}
+
+/**
  * Project "Issues" tab (FR-U2): the issues of the project's tracker, whatever its kind, named by
  * their tracker key. A project without a tracker says so and points at Settings.
  */
@@ -97,13 +122,15 @@ export function ProjectIssues({
     queryFn: () => client.github.issues(project.id, state),
     enabled: tracked,
   });
-  // Sync now and its status line are GitHub's sync: they only cover issues that live on GitHub
-  // (an itsaplan tracker's own sync status is CDEN-121).
+  // The response describes the project's own tracker (CDEN-121): GitHub's connection and sync for
+  // GitHub Issues, the tracker's readiness and its own poll otherwise. Sync now syncs that tracker.
   const onCodeHost = trackerOnCodeHost(project.tracker);
   const sync = useMutation({
     mutationFn: () => client.github.sync(project.id),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["github"] }),
     onError: (e) => toast.error("Sync failed", { description: e.message }),
+    // Settles the list too: a failed sync records its error, which the sync line shows.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["github", "issues"] }),
   });
 
   if (!tracked) {
@@ -123,11 +150,12 @@ export function ProjectIssues({
       />
     );
   }
-  // The connection is GitHub's: it only matters when the issues live on GitHub.
   const connection = issues.data?.connection;
   if (onCodeHost && connection && !connection.connected) {
     return <GithubUnavailable connection={connection} />;
   }
+  // Any other tracker that isn't ready says why above its (empty) list, and can still be synced.
+  const unavailable = onCodeHost ? null : trackerUnavailable(issues.data);
   const list = issues.data?.issues ?? [];
 
   return (
@@ -136,11 +164,12 @@ export function ProjectIssues({
         state={state}
         onState={setState}
         sync={issues.data?.sync}
-        syncLine={onCodeHost}
-        onSync={onCodeHost ? () => sync.mutate() : undefined}
+        onSync={() => sync.mutate()}
         syncing={sync.isPending}
         source={trackerSource(project.tracker)}
       />
+      {sync.isError && <SyncFailed error={sync.error} />}
+      {unavailable && <TrackerNoticeView notice={unavailable} tone="warning" />}
       <section>
         <SectionLabel className="mb-2">
           {issues.isError ? "Issues" : `Issues · ${list.length}`}
