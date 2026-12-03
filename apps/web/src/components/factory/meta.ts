@@ -48,8 +48,11 @@ export function modesFor(tracker: ProjectTracker): ModeInfo[] {
   );
 }
 
-/** The autonomy ladder (§10.1), climbed one step at a time. Copy for a GitHub-tracked project. */
-const MODES: ModeInfo[] = [
+/**
+ * The autonomy ladder (§10.1), climbed one step at a time. The Software factory card's summary and
+ * finds name where the project's issues live, so `modesFor` writes them.
+ */
+const MODES: (ModeInfo | (Omit<ModeInfo, "summary" | "finds"> & { id: "software_factory" }))[] = [
   {
     id: "manual",
     label: "Manual",
@@ -69,9 +72,6 @@ const MODES: ModeInfo[] = [
   {
     id: "software_factory",
     label: "Software factory",
-    summary:
-      "Issues filed on GitHub by you or trusted people are classified as a bug, feature or docs change and built by a pool of agents. Each ends in a PR with test results and screenshots.",
-    finds: "You and trusted authors, on GitHub",
     merges: "You (or CodeDen, with auto-merge)",
     experimental: true,
   },
