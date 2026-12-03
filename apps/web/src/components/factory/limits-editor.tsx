@@ -1,5 +1,5 @@
-import type { FactoryLimits, FactoryTuning, MergePolicy } from "@codeden/contracts";
-import { useId, useState } from "react";
+import type { FactoryLimits, FactoryTuning, MergePolicy, ProjectTracker } from "@codeden/contracts";
+import { useId } from "react";
 import { Field } from "@/components/automations/form-bits";
 import { NumberField } from "@/components/common/number-field";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { BudgetFields } from "./budget-fields";
 import { WIP_HELP } from "./meta";
 import { type ScoutDraft, ScoutTuning } from "./scout-tuning";
 import { SpotCheckField } from "./spot-check-tuning";
+import { TrustedAuthorsField } from "./trusted-authors";
 
 /**
  * The tuning knobs the editor exposes. It saves them as a patch, so the rest (review areas, the
@@ -60,18 +61,6 @@ export function tuningDraft(t: FactoryTuning): TuningDraft {
   };
 }
 
-/** One GitHub login per line (a leading @ is fine), as the limits store them. */
-export function parseLogins(text: string): string[] {
-  return [
-    ...new Set(
-      text
-        .split(/[\s,]+/)
-        .map((l) => l.trim().replace(/^@/, ""))
-        .filter((l) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/.test(l)),
-    ),
-  ];
-}
-
 const SELECT =
   "h-9 w-full rounded-md border border-border bg-background px-2.5 text-[13px] disabled:opacity-60";
 
@@ -103,6 +92,7 @@ export function LimitsEditor({
   tuning,
   onTuningChange,
   githubLogin,
+  tracker = null,
   dark = false,
 }: {
   limits: FactoryLimits;
@@ -111,11 +101,12 @@ export function LimitsEditor({
   onTuningChange?: (t: TuningDraft) => void;
   /** The account CodeDen uses on GitHub (always trusted), when known. */
   githubLogin?: string | null;
+  /** The project's issue tracker, which the trusted authors help names. */
+  tracker?: ProjectTracker;
   /** Show the dark factory's scout limits. */
   dark?: boolean;
 }) {
   const id = useId();
-  const [authors, setAuthors] = useState(() => limits.trustedAuthors.join("\n"));
   return (
     <div className="space-y-4" data-testid="limits-editor">
       <div className="flex items-start gap-2.5 text-xs">
@@ -176,22 +167,12 @@ export function LimitsEditor({
           </span>
         </div>
       )}
-      <Field
-        label="Trusted authors"
-        htmlFor={`${id}-authors`}
-        help={`GitHub logins, one per line. The factory only takes on issues they open${githubLogin ? `, plus @${githubLogin} (the account CodeDen uses)` : " and the account CodeDen uses"}. On a public repository anyone can open an issue: everyone else's are ignored until you let one in.`}
-      >
-        <Textarea
-          id={`${id}-authors`}
-          value={authors}
-          placeholder={"octocat\nmy-teammate"}
-          onChange={(e) => {
-            setAuthors(e.target.value);
-            onChange({ ...limits, trustedAuthors: parseLogins(e.target.value) });
-          }}
-          className="min-h-16 font-mono text-[12.5px]"
-        />
-      </Field>
+      <TrustedAuthorsField
+        limits={limits}
+        onChange={onChange}
+        githubLogin={githubLogin}
+        tracker={tracker}
+      />
       <BudgetFields limits={limits} onChange={onChange} />
       <div className="grid gap-3 sm:grid-cols-3">
         <Field
