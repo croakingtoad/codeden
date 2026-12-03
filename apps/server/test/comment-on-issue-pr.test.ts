@@ -163,10 +163,11 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
 
   it("comments a tracker issue the projection lacks on the issue, not on the PR sharing its number (CDEN-122)", async () => {
     setupTracker();
-    // TT-1 exists on the tracker but is not synced yet; PR #1 is in the projection.
-    const issue = tt.seed(project, { title: "Not synced yet" });
+    // TT-1 exists on the tracker but is not synced yet; PR #1 is in the projection. `syncNow`
+    // also syncs the project's own tracker (CDEN-121), so the issue is filed after it.
     const pr = env.gh.addPr("codeden/other");
     await services.github.syncNow(project.id);
+    const issue = tt.seed(project, { title: "Not synced yet" });
     expect(pr.number).toBe(issue.number);
     expect(services.github.data.issue(project.id, issue.number)).toBeUndefined();
 
