@@ -10,6 +10,7 @@ import { MemorySecretStore } from "../../src/services/secrets";
 import { ItsaplanRunDispatch } from "../../src/services/trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "../../src/services/trackers/itsaplan/runner";
 import { ItsaplanTracker } from "../../src/services/trackers/itsaplan/tracker";
+import { TrackerRegistry } from "../../src/services/trackers/registry";
 import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "../fakes/itsaplan";
 import { removeTree } from "./remove-tree";
 
@@ -90,6 +91,7 @@ export function useRunEnv(): void {
       db: env.database.db,
       projects: () => env.projects,
       claim: (project) => env.tracker.claimRun(project),
+      trackers: new TrackerRegistry([env.tracker]),
       enabled: () => true,
     });
     env.failNext = { finishRun: 0, heartbeatRun: 0, runEvents: 0 };
