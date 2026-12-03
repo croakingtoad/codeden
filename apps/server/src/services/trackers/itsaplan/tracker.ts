@@ -10,9 +10,11 @@ import { ServiceError } from "../../errors";
 import type { SecretStore } from "../../secrets";
 import type {
   CreateTrackerIssue,
+  IssueLinks,
   IssueTracker,
   LabelChange,
   LabelResult,
+  SetStatusOptions,
   TrackerCapabilities,
   TrackerCursor,
   TrackerIssueFull,
@@ -43,6 +45,8 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   conditionalPolling: true,
   nativePrLinking: false,
   runnerClaim: false,
+  statusColumns: true,
+  relations: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
@@ -166,8 +170,18 @@ export class ItsaplanTracker implements IssueTracker {
     return this.writerOf(project).setLabels(ref, change, opts);
   }
 
-  setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void> {
-    return this.writerOf(project).setStatus(ref, status);
+  setStatus(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts?: SetStatusOptions,
+  ): Promise<boolean> {
+    return this.writerOf(project).setStatus(ref, status, opts);
+  }
+
+  /** `relates` and `duplicates` links (and `blocks`, read back with PR D). */
+  link(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void> {
+    return this.writerOf(project).link(ref, links);
   }
 
   /**

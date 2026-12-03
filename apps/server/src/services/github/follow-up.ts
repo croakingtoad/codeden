@@ -4,7 +4,9 @@ import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import { type IssueKeys, issueRef } from "../trackers/refs";
+import { checklistStillOpen } from "../trackers/status-moves";
 import type { TrackerRef } from "../trackers/types";
+import { TrackerChecklistOpenError } from "../trackers/types";
 import { prClosingText } from "./graphql";
 import type { PrIssueTracker } from "./pull-requests";
 
@@ -129,7 +131,17 @@ export class PrFollowUp {
       }
       try {
         const current = await tracker.getIssue(project, ref);
-        if (current.state !== "closed") await tracker.setStatus(project, ref, "completed");
+        if (current.state !== "closed") {
+          try {
+            await tracker.setStatus(project, ref, "completed");
+          } catch (error) {
+            if (!(error instanceof TrackerChecklistOpenError)) throw error;
+            // Never forced (FR-W2): it stays started, with a comment and an inbox item.
+            const reason = `[#${pr.number}](${pr.url}) was merged`;
+            await checklistStillOpen(this.deps.inbox, project, tracker, ref, reason);
+            continue;
+          }
+        }
         if (current.recentComments.some((c) => c.body.includes(pr.url))) continue;
         await tracker.comment(
           project,

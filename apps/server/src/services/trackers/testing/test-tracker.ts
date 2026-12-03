@@ -16,14 +16,17 @@ import type {
   IssueTracker,
   LabelChange,
   LabelResult,
+  SetStatusOptions,
   TrackerCapabilities,
   TrackerChecklistItem,
   TrackerCursor,
   TrackerIssueFull,
   TrackerLink,
   TrackerRef,
+  TrackerStateType,
   TrackerSyncResult,
 } from "../types";
+import { TrackerChecklistOpenError } from "../types";
 
 /** Every lifecycle capability: what a full tracker (itsaplan) offers. */
 export const TEST_TRACKER_CAPABILITIES: TrackerCapabilities = {
@@ -39,6 +42,8 @@ export const TEST_TRACKER_CAPABILITIES: TrackerCapabilities = {
   conditionalPolling: true,
   nativePrLinking: false,
   runnerClaim: false,
+  statusColumns: true,
+  relations: true,
 };
 
 export interface TestTrackerOptions {
@@ -49,6 +54,8 @@ export interface TestTrackerOptions {
   capabilities?: Partial<TrackerCapabilities>;
   /** The account CodeDen writes as. */
   login?: string;
+  /** Refuse to complete an issue with open checklist items, as itsaplan does (FR-W2). */
+  refuseOpenChecklist?: boolean;
 }
 
 interface Person {
@@ -62,6 +69,8 @@ interface StoredIssue {
   comments: Array<TrackerComment & { by: Person }>;
   checklistItems: TrackerChecklistItem[];
   links: TrackerLink[];
+  /** The kind of status column it sits in. */
+  stateType: TrackerStateType;
   /** The revision of the last change, for `sync`. */
   rev: number;
 }
@@ -83,6 +92,7 @@ export class TestTracker implements IssueTracker {
   readonly capabilities: TrackerCapabilities;
   private readonly prefix: string;
   private readonly me: Person;
+  private readonly refuseOpenChecklist: boolean;
   private readonly projects = new Map<string, ProjectState>();
   private rev = 0;
   private nextCommentId = 1;
@@ -93,6 +103,7 @@ export class TestTracker implements IssueTracker {
     this.prefix = opts.prefix ?? "TT";
     this.capabilities = { ...TEST_TRACKER_CAPABILITIES, ...opts.capabilities };
     this.me = { login: opts.login ?? "codeden", association: "member" };
+    this.refuseOpenChecklist = opts.refuseOpenChecklist ?? false;
     // A capability that is off has no method, as the tracker contract expects.
     const optional = this as Partial<
       Pick<IssueTracker, "listPhases" | "setChecklistItem" | "link">
@@ -107,15 +118,39 @@ export class TestTracker implements IssueTracker {
   /** An issue someone opened in the tracker. */
   seed(
     project: Pick<Project, "id">,
-    issue: { title: string; body?: string; labels?: string[]; author?: string },
+    issue: {
+      title: string;
+      body?: string;
+      labels?: string[];
+      author?: string;
+      /** The column it starts in; default `unstarted` (Todo). */
+      stateType?: TrackerStateType;
+      /** Its open checklist items. */
+      checklist?: string[];
+    },
   ): TrackerRef {
     const author = { login: issue.author ?? "octo", association: "contributor" as const };
-    const { number, key } = this.insert(project.id, author, {
+    const stored = this.insert(project.id, author, {
       title: issue.title,
       body: issue.body ?? "",
       labels: issue.labels ?? [],
-    }).issue;
-    return { number, key };
+    });
+    const ref = { number: stored.issue.number, key: stored.issue.key };
+    if (!issue.stateType && !issue.checklist) return ref;
+    this.change(project.id, ref, (s) => {
+      setState(s, issue.stateType ?? "unstarted", this.tick());
+      s.checklistItems = (issue.checklist ?? []).map((text, i) => ({
+        id: String(i + 1),
+        text,
+        done: false,
+      }));
+    });
+    return ref;
+  }
+
+  /** The kind of status column the issue sits in. */
+  stateTypeOf(project: Pick<Project, "id">, ref: TrackerRef): TrackerStateType {
+    return this.stored(project.id, ref).stateType;
   }
 
   /** Someone edits an issue's title (any change that `sync` should report). */
@@ -247,16 +282,24 @@ export class TestTracker implements IssueTracker {
     return { added, removed: change.remove, skipped };
   }
 
-  async setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void> {
-    this.change(project.id, ref, (s) => {
-      const open = status === "started";
-      s.issue.state = open ? "open" : "closed";
-      s.issue.closedAt = open ? null : this.tick();
-      s.issue.stateReason = open ? null : status === "completed" ? "completed" : "not_planned";
-      s.issue.statusName = { started: "In progress", completed: "Done", canceled: "Canceled" }[
-        status
-      ];
-    });
+  async setStatus(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts: SetStatusOptions = {},
+  ): Promise<boolean> {
+    const s = this.stored(project.id, ref);
+    if (s.stateType === status) return false;
+    if (opts.onlyFrom && !opts.onlyFrom.includes(s.stateType)) return false;
+    if (
+      status === "completed" &&
+      this.refuseOpenChecklist &&
+      s.checklistItems.some((i) => !i.done)
+    ) {
+      throw new TrackerChecklistOpenError(ref.key, `${ref.key} has open checklist items`);
+    }
+    this.change(project.id, ref, (stored) => setState(stored, status, this.tick()));
+    return true;
   }
 
   async setChecklistItem(project: Project, ref: TrackerRef, itemId: string, done: boolean) {
@@ -351,6 +394,7 @@ export class TestTracker implements IssueTracker {
       comments: [],
       checklistItems: [],
       links: [],
+      stateType: "unstarted",
       rev: ++this.rev,
     };
     state.issues.set(number, stored);
@@ -400,4 +444,22 @@ export class TestTracker implements IssueTracker {
     this.clock += 1000;
     return new Date(this.clock).toISOString();
   }
+}
+
+const STATUS_NAMES: Record<TrackerStateType, string> = {
+  backlog: "Backlog",
+  unstarted: "Todo",
+  started: "In progress",
+  completed: "Done",
+  canceled: "Canceled",
+};
+
+/** Put the issue in a column of the stateType, with the open/closed state that goes with it. */
+function setState(s: StoredIssue, stateType: TrackerStateType, at: string): void {
+  const open = stateType !== "completed" && stateType !== "canceled";
+  s.stateType = stateType;
+  s.issue.state = open ? "open" : "closed";
+  s.issue.closedAt = open ? null : at;
+  s.issue.stateReason = open ? null : stateType === "completed" ? "completed" : "not_planned";
+  s.issue.statusName = STATUS_NAMES[stateType];
 }

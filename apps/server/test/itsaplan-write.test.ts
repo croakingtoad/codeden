@@ -289,8 +289,23 @@ describe("itsaplan setStatus", () => {
 
   it("moves to the first started column from the backlog", async () => {
     const { writer, sent } = setup(routes(51));
-    await writer.setStatus(REF, "started");
+    expect(await writer.setStatus(REF, "started")).toBe(true);
     expect(sent("PATCH /issues/400")).toEqual([{ columnId: 48 }]);
+  });
+
+  it("moves a Triage (backlog) issue to unstarted, but never one out of another stateType", async () => {
+    const triage = setup(routes(51));
+    expect(await triage.writer.setStatus(REF, "unstarted", { onlyFrom: ["backlog"] })).toBe(true);
+    expect(triage.sent("PATCH /issues/400")).toEqual([{ columnId: 47 }]);
+
+    const started = setup(routes(48));
+    expect(await started.writer.setStatus(REF, "unstarted", { onlyFrom: ["backlog"] })).toBe(false);
+    expect(started.sent("PATCH /issues/400")).toEqual([]);
+  });
+
+  it("reports no move when the issue already has the status", async () => {
+    const { writer } = setup(routes(49));
+    expect(await writer.setStatus(REF, "completed")).toBe(false);
   });
 
   it("surfaces a 409 for open checklist items as ItsaplanChecklistOpenError", async () => {

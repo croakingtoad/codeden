@@ -96,9 +96,9 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
   const keys = new Map(refs.map((r) => [r.number, r.key]));
   const statusCalls: string[] = [];
   const setStatus = tracker.setStatus.bind(tracker);
-  tracker.setStatus = async (p, ref, status) => {
+  tracker.setStatus = async (p, ref, status, opts) => {
     statusCalls.push(`${ref.key} ${status}`);
-    await setStatus(p, ref, status);
+    return setStatus(p, ref, status, opts);
   };
   // Running, so the merge closes no process: only the link back is under test.
   const current: Session = { ...sampleSession, id: "s1", status: "running", ...session };

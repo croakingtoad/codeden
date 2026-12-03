@@ -40,7 +40,7 @@ export const getIssue = defineTool({
 export const triageIssue = defineTool({
   name: "triage_issue",
   description:
-    "Record a triage decision on an issue: ready, needs_info, unsafe, out_of_scope or duplicate, with labels to add or remove and an optional comment (close: true for out of scope or duplicates). Follow the project's policy. When you can't decide, choose needs_info (ask the author the specific questions in the comment) or unsafe (it needs a human decision); don't wait on the user.",
+    "Record a triage decision on an issue: ready, needs_info, unsafe, out_of_scope or duplicate, with labels to add or remove and an optional comment (close: true for out of scope or duplicates; duplicateOf: the number of the issue it duplicates). Where the tracker has status columns, the issue moves with the decision by itself. Follow the project's policy. When you can't decide, choose needs_info (ask the author the specific questions in the comment) or unsafe (it needs a human decision); don't wait on the user.",
   roles: ["pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -51,6 +51,7 @@ export const triageIssue = defineTool({
     removeLabels: z.array(z.string()).optional(),
     comment: z.string().min(1).max(10_000).optional(),
     close: z.boolean().optional(),
+    duplicateOf: z.int().positive().optional(),
   }),
   handler: async ({ number, ...triage }, { services, projectId }) =>
     services.orchestration.issues.triageIssue(trackerProject(services, projectId), number, triage),

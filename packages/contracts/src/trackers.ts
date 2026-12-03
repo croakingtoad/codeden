@@ -8,8 +8,11 @@ import { Id, Timestamp, TrackerKind } from "./common";
  * before (all GitHub) still parse, as GitHub issues keyed `#<number>`.
  */
 
-/** Where a tracker issue moves when CodeDen starts, finishes or drops work on it. */
-export const TrackerStatus = z.enum(["started", "completed", "canceled"]);
+/**
+ * Where a tracker issue moves when CodeDen accepts, starts, finishes or drops work on it
+ * (plan §5.2): `unstarted` is accepted and waiting (triage ready, a factory give-up).
+ */
+export const TrackerStatus = z.enum(["unstarted", "started", "completed", "canceled"]);
 export type TrackerStatus = z.infer<typeof TrackerStatus>;
 
 /** A time-boxed phase of a project (an itsaplan cycle). */

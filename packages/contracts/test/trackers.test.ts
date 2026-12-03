@@ -164,7 +164,7 @@ describe("tracker contracts", () => {
     expect(TrackerPhase.parse({ id: "1", name: "Q1", startsAt: null, endsAt: null }).name).toBe(
       "Q1",
     );
-    expect(TrackerStatus.options).toEqual(["started", "completed", "canceled"]);
+    expect(TrackerStatus.options).toEqual(["unstarted", "started", "completed", "canceled"]);
   });
 
   it("keeps the GitHub names as aliases", () => {

@@ -65,6 +65,7 @@ import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsa
 import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
 import { ProjectTrackerService } from "./trackers/project-tracker";
 import type { TrackerRegistry } from "./trackers/registry";
+import { TrackerStatusMoves } from "./trackers/status-moves";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
@@ -210,6 +211,8 @@ export interface AppServices {
   worktreeCleanup: WorktreeCleanup;
   /** Denies approvals nobody is there to answer, so unattended work never waits forever. */
   unwatchedApprovals: UnwatchedApprovals;
+  /** Tracker issues moved as work is accepted, started, finished or dropped (plan §5.2). */
+  statusMoves: TrackerStatusMoves;
   /** Images made with a provider's own tools: stored as artifacts and shown inline. */
   generatedImages: GeneratedImages;
   /** CI failures, requested changes and conflicts sent to user-started sessions' agents (§9). */
@@ -365,6 +368,14 @@ export function createServices(opts: ServicesOptions): AppServices {
   // Issue polling (`TrackerSync`) and the PM issue tools use it; GithubService builds it, so
   // both poll and act through the same tracker instances.
   const trackers = github.trackers;
+  const statusMoves = new TrackerStatusMoves({
+    events: opts.store,
+    trackers,
+    projects,
+    store: github.data,
+    inbox,
+    log: opts.log,
+  });
   // The factory and issue triage share the issues port, so both trust the same issue authors.
   const factoryIssues =
     opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
@@ -420,7 +431,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     settings: opts.settings,
     runner: opts.runner,
     artifacts,
-    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data),
+    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data, statusMoves),
     trustedAuthors,
     automation: opts.orchestration?.automation ?? automations,
     timezone: () => usage.timezone(),
@@ -563,6 +574,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     factory,
     worktreeCleanup,
     unwatchedApprovals,
+    statusMoves,
     generatedImages: new GeneratedImages({
       db: opts.db,
       store: opts.store,

@@ -10,8 +10,13 @@ import { conflict } from "../errors";
 import type { GithubStore } from "../github/store";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
+import type { TrackerStatusMoves } from "../trackers/status-moves";
 import type { IssueTracker, TrackerRef } from "../trackers/types";
 import type { IssueQuery, IssuesPort, NewIssue, TriageRequest } from "./ports";
+
+/** Asked of the author when triage says `needs_info` without saying what is missing. */
+const NEEDS_INFO_COMMENT =
+  "CodeDen needs more information before this issue can be worked on. Please add the details that are missing: what should happen, where, and how to tell it is done.";
 
 /** The orchestration `IssuesPort` over each project's tracker (§8.3 PM issue tools, FR-W4). */
 export class TrackerIssuesPort implements IssuesPort {
@@ -19,6 +24,8 @@ export class TrackerIssuesPort implements IssuesPort {
     private readonly trackers: TrackerRegistry,
     /** The issue projection (`tracker_issues`), whichever tracker fills it. */
     private readonly store: Pick<GithubStore, "issues" | "issue">,
+    /** The §5.2 status moves, for trackers with status columns. */
+    private readonly moves?: TrackerStatusMoves,
   ) {}
 
   /** Issues from the projection (synced in the background); `labels` must all match. */
@@ -39,7 +46,10 @@ export class TrackerIssuesPort implements IssuesPort {
     return this.tracker(project).getIssue(project, this.ref(project, number));
   }
 
-  /** Apply a triage decision (§10): labels, comment, and optionally close. */
+  /**
+   * Apply a triage decision (§10): labels and comment, then the status. A tracker with status
+   * columns moves by the decision (plan §5.2, `triageMove`); any other closes when `close` asks.
+   */
   async triageIssue(
     project: Project,
     number: number,
@@ -56,8 +66,13 @@ export class TrackerIssuesPort implements IssuesPort {
         { missing: "create" },
       );
     }
-    const comment = req.comment ? await tracker.comment(project, ref, req.comment) : null;
-    if (req.close) {
+    const columns = this.moves?.columnsTracker(project) ?? null;
+    const text =
+      req.comment ?? (columns && req.decision === "needs_info" ? NEEDS_INFO_COMMENT : undefined);
+    const comment = text ? await tracker.comment(project, ref, text) : null;
+    if (columns && this.moves) {
+      await this.triageMove(project, columns, ref, req);
+    } else if (req.close) {
       await tracker.setStatus(project, ref, req.decision === "ready" ? "completed" : "canceled");
     }
     // Re-read so the result (and the projection) carry the comment and the new state.
@@ -68,6 +83,36 @@ export class TrackerIssuesPort implements IssuesPort {
       commentUrl: comment?.url ?? null,
       closed: issue.state === "closed",
     };
+  }
+
+  /**
+   * The plan §5.2 move for a decision: `ready` → unstarted, only out of the backlog (a Triage
+   * column is a backlog one); `needs_info` stays where it is (with its comment); `unsafe` and
+   * `out_of_scope` → canceled; `duplicate` → a `duplicates` link to `duplicateOf`, then canceled.
+   */
+  private async triageMove(
+    project: Project,
+    tracker: IssueTracker,
+    ref: TrackerRef,
+    req: TriageIssueRequest,
+  ): Promise<void> {
+    const moves = this.moves;
+    if (!moves) return;
+    switch (req.decision) {
+      case "ready":
+        await moves.move(project, ref, "unstarted", { onlyFrom: ["backlog"] });
+        return;
+      case "needs_info":
+        return;
+      case "duplicate":
+        if (req.duplicateOf && tracker.link) {
+          await tracker.link(project, ref, { duplicates: this.ref(project, req.duplicateOf) });
+        }
+        await moves.move(project, ref, "canceled");
+        return;
+      default:
+        await moves.move(project, ref, "canceled");
+    }
   }
 
   createIssue(project: Project, issue: NewIssue): Promise<TrackerIssue> {
