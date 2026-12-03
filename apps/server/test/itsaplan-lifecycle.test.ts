@@ -276,4 +276,36 @@ describe("lifecycle projection (CDEN-39)", () => {
     expect(cycleReads()).toBe(2);
     expect(github.phases(projectId()).map((p) => p.name)).toEqual(["Cycle 1", "Cycle 2"]);
   });
+
+  it("reads an issue's cycle name and dates from tracker_phases, not its stale copy (CDEN-158)", async () => {
+    const cycle = fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14");
+    const one = fake.addIssue({ title: "One" });
+    fake.touch(one.id, (i) => (i.cycleId = cycle));
+    await sync.syncProject(projectId());
+    expect(issue(one.sequenceNumber)?.phase?.name).toBe("Cycle 1");
+
+    // The cycle is renamed and moved; the issue itself does not change. Only the phases refresh.
+    const stored = fake.cycles.find((c) => c.id === cycle);
+    if (!stored) throw new Error("no cycle");
+    Object.assign(stored, { name: "Sprint A", startDate: "2026-12-08", endDate: "2026-12-21" });
+    now += 15 * 60_000;
+    await sync.syncProject(projectId());
+    const moved = {
+      id: String(cycle),
+      name: "Sprint A",
+      startsAt: "2026-12-08T00:00:00.000Z",
+      endsAt: "2026-12-21T00:00:00.000Z",
+    };
+    expect(issue(one.sequenceNumber)?.phase).toEqual(moved);
+    expect(github.issues(projectId()).find((i) => i.number === one.sequenceNumber)?.phase).toEqual(
+      moved,
+    );
+
+    // A cycle no longer listed: the row's own copy stands.
+    fake.cycles.splice(0);
+    now += 15 * 60_000;
+    await sync.syncProject(projectId());
+    expect(github.phases(projectId())).toEqual([]);
+    expect(issue(one.sequenceNumber)?.phase?.id).toBe(String(cycle));
+  });
 });

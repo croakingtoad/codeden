@@ -52,7 +52,8 @@ export class GithubStore {
       .limit(limit)
       .all();
     const bySession = this.sessionsByIssue(projectId);
-    return rows.map((r) => rowToIssue(r, bySession.get(r.number) ?? []));
+    const phases = this.phaseMap(projectId, rows);
+    return rows.map((r) => withPhase(rowToIssue(r, bySession.get(r.number) ?? []), phases));
   }
 
   issue(projectId: string, number: number): GithubIssue | undefined {
@@ -62,7 +63,10 @@ export class GithubStore {
       .where(and(eq(trackerIssues.projectId, projectId), eq(trackerIssues.number, number)))
       .get();
     if (!row) return undefined;
-    const issue = rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []);
+    const issue = withPhase(
+      rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []),
+      this.phaseMap(projectId, [row]),
+    );
     // An issue with lifecycle fields carries its links, as its events do, so a diff sees a change.
     return row.blockedBy === null
       ? issue
@@ -94,6 +98,12 @@ export class GithubStore {
       .orderBy(asc(trackerPhases.startsAt), asc(trackerPhases.id))
       .all()
       .map((r) => ({ id: r.id, name: r.name, startsAt: r.startsAt, endsAt: r.endsAt }));
+  }
+
+  /** The project's phases by id, read only when one of `rows` names a phase. */
+  private phaseMap(projectId: string, rows: Array<{ phase: TrackerPhase | null }>) {
+    if (!rows.some((r) => r.phase)) return new Map<string, TrackerPhase>();
+    return new Map(this.phases(projectId).map((p) => [p.id, p]));
   }
 
   /** Replace the project's phases with the tracker's current list (operational, not an event). */
@@ -202,4 +212,14 @@ export class GithubStore {
     }
     return map;
   }
+}
+
+/**
+ * The issue with its phase's current name and dates from `tracker_phases` (CDEN-158): the row's
+ * copy is from the issue's last change, so a renamed or moved cycle would read stale. The copy
+ * stands when the phase is not listed (not read yet, or no longer listed).
+ */
+function withPhase(issue: GithubIssue, phases: Map<string, TrackerPhase>): GithubIssue {
+  const current = issue.phase ? phases.get(issue.phase.id) : undefined;
+  return current ? { ...issue, phase: current } : issue;
 }
