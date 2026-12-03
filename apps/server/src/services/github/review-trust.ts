@@ -27,7 +27,8 @@ export function isTrustedReview(
 
 /**
  * Whether the review a `review.submitted` event carries is trusted, counting the account it
- * was read with (`viewer`) and the project's trusted authors.
+ * was read with (`viewer`) and the project's GitHub trusted authors (bare or `github:`; an
+ * `itsaplan:` entry is someone else's login, FR-ID4).
  */
 export function isTrustedReviewEvent(
   payload: { review: Pick<GithubReview, "author" | "authorAssociation">; viewer?: string | null },
@@ -35,7 +36,7 @@ export function isTrustedReviewEvent(
 ): boolean {
   return isTrustedReview(
     payload.review,
-    trustedLogins({ trustedAuthors: [...trustedAuthors] }, payload.viewer ?? null),
+    trustedLogins({ trustedAuthors: [...trustedAuthors] }, payload.viewer ?? null, "github"),
   );
 }
 

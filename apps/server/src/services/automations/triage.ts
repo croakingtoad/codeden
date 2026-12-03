@@ -250,8 +250,8 @@ export class TriageService {
   }
 
   /**
-   * Whether the issue's author is trusted: a trusted author of the project, the account
-   * CodeDen uses on GitHub, or someone with write access to the repository. Unknown authors,
+   * Whether the issue's author is trusted: a trusted author of the project on its tracker
+   * (FR-ID4), the account CodeDen uses there, or someone with write access to the repository. Unknown authors,
    * and authors whose access GitHub can't confirm right now, are not.
    */
   private async authorTrust(
@@ -260,7 +260,7 @@ export class TriageService {
     synced: string | null,
   ): Promise<AuthorTrust> {
     const viewer = await this.deps.github.viewerLogin(project.id).catch(() => null);
-    const logins = trustedLogins(project.factoryLimits, viewer);
+    const logins = trustedLogins(project.factoryLimits, viewer, project.tracker?.kind ?? null);
     if (isTrustedAuthor(synced, logins)) return { trusted: true, author: synced, checked: true };
     const live = await this.deps.github.issueAuthor(project.id, number).catch(() => null);
     const author = live?.login ?? synced;

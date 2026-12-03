@@ -13,6 +13,7 @@ import {
 } from "./entities/automation";
 import { InboxItem } from "./entities/inbox";
 import { hasIssueTracker, type Project } from "./entities/project";
+import { isTrackerLogin } from "./factory";
 import { TriageDecision } from "./github";
 import { ConflictDecision, OverlapPolicy, ScheduledRun, WorkSummary } from "./work";
 
@@ -152,6 +153,24 @@ export const AutomationListResponse = z.object({
 export type AutomationListResponse = z.infer<typeof AutomationListResponse>;
 
 /**
+ * An event trigger from a request: each `filter.authors` entry is a login, tracker-qualified
+ * like trusted authors (`github:octocat`, `itsaplan:qwenny`) or bare. A bare entry is a login on
+ * the project's tracker when the trigger is matched, so here it only has to be a login on some
+ * tracker; a qualified one has to be a login on the tracker it names.
+ */
+const RequestTrigger = AutomationTrigger.refine(
+  (t) =>
+    t.type !== "event" ||
+    (t.filter?.authors ?? []).every(
+      (a) => isTrackerLogin(a, "github") || isTrackerLogin(a, "itsaplan"),
+    ),
+  {
+    message: "Each author is a login: octocat, github:octocat or itsaplan:qwenny",
+    path: ["filter", "authors"],
+  },
+);
+
+/**
  * `POST /api/automations`: from a template (`templateId`, fields override it) or from scratch
  * (`name`, `trigger`, `action`). `projectId` targets one project; omitted, all projects.
  * Created disabled unless `enabled` is true.
@@ -162,7 +181,7 @@ export const CreateAutomationRequest = z
     projectId: Id.optional(),
     name: z.string().trim().min(1).max(200).optional(),
     description: z.string().nullable().optional(),
-    trigger: AutomationTrigger.optional(),
+    trigger: RequestTrigger.optional(),
     action: AutomationAction.optional(),
     guards: AutomationGuardsPatch.optional(),
     workKey: z.string().min(1).max(200).optional(),
@@ -177,7 +196,7 @@ export type CreateAutomationRequest = z.infer<typeof CreateAutomationRequest>;
 export const UpdateAutomationRequest = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   description: z.string().nullable().optional(),
-  trigger: AutomationTrigger.optional(),
+  trigger: RequestTrigger.optional(),
   action: AutomationAction.optional(),
   target: AutomationTarget.optional(),
   guards: AutomationGuardsPatch.optional(),

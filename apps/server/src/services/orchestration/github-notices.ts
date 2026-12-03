@@ -38,7 +38,7 @@ function failedChecks(pr: GithubPr): string[] {
  * while check results and merges only show up in its next digest. New issues always wake it,
  * so it can triage them. Ids derive from the event source, so a repeated sync adds nothing.
  * A review from someone without write access (neither the account it was read with nor one of
- * the project's `trustedAuthors`) carries no body and doesn't wake the PM: on a public
+ * the project's GitHub `trustedAuthors`) carries no body and doesn't wake the PM: on a public
  * repository anyone can review.
  */
 export function deriveGithubNotices(
