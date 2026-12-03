@@ -81,6 +81,11 @@ export const BreakdownDecision = z.object({
   feedback: z.string().nullable().default(null),
   /** Keys of the children created in the tracker, in proposal order (`approved`). */
   createdKeys: z.array(z.string().min(1)).default([]),
+  /**
+   * Why creating the children stopped (`approved`): the tracker's error. The children after
+   * `createdKeys` were not created, and the approval can't be resumed yet. Absent when it finished.
+   */
+  applyError: z.string().min(1).nullable().optional(),
 });
 export type BreakdownDecision = z.infer<typeof BreakdownDecision>;
 

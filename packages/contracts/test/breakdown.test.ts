@@ -90,6 +90,26 @@ describe("breakdown proposals (FR-L7)", () => {
     ).toBe(false);
   });
 
+  it("round-trips an approval that stopped part way, with the tracker's error (CDEN-246)", () => {
+    const decision = {
+      state: "approved",
+      by: "factory",
+      at: "2026-12-03T11:00:00.000Z",
+      feedback: null,
+      createdKeys: ["CDEN-13"],
+      applyError: "itsaplan answered 503",
+    };
+    const payload = { projectId: "p1", issueKey: "CDEN-12", revision: 2, decision };
+    const parsed = EventEnvelope.parse({
+      seq: 3,
+      sessionId: null,
+      ts: decision.at,
+      type: "breakdown.decided",
+      payload,
+    });
+    expect(parsed.payload).toEqual(payload);
+  });
+
   it("has an inbox kind that waits on the user", () => {
     expect(InboxItemKind.parse("breakdown_approval")).toBe("breakdown_approval");
     expect(

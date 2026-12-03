@@ -174,6 +174,36 @@ describe("the breakdown card", () => {
     expect(screen.queryByTestId("breakdown-decision")).toBeNull();
   });
 
+  it("shows an approval that stopped part way: what was created and that the rest wasn't (CDEN-246)", async () => {
+    setup(async () =>
+      decided({
+        state: "approved",
+        by: "user",
+        at,
+        feedback: null,
+        createdKeys: ["NOTES-13"],
+        applyError: "itsaplan answered 503",
+      }),
+    );
+    const shown = text(await screen.findByTestId("breakdown-decided"));
+    expect(shown).toMatch(/it created 1 of \d+ children \(NOTES-13\), then the tracker failed/);
+    expect(shown).toContain("itsaplan answered 503");
+    expect(shown).toContain("can't resume a stopped approval yet");
+    expect(screen.queryByTestId("breakdown-decision")).toBeNull();
+  });
+
+  it("on 502 breakdown_apply_failed says the approval stopped, with the server's account", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "t");
+    const { client } = setup();
+    const message = "The approval created 1 of 2 children (NOTES-13), then the tracker failed";
+    client.breakdowns.decide = () =>
+      Promise.reject(new ApiRequestError(502, "breakdown_apply_failed", message));
+    fireEvent.click(await findButton(/^Approve$/));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("The approval stopped part way", { description: message }),
+    );
+  });
+
   it("disables every action while a decision is posting", async () => {
     const { client } = setup();
     let finish: (r: BreakdownResponse) => void = () => {};

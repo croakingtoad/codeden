@@ -40,6 +40,12 @@ function refusal(e: Error): { title: string; description: string } {
       description: "The card now shows where the breakdown is.",
     };
   }
+  if (e instanceof ApiRequestError && e.code === "breakdown_apply_failed") {
+    return { title: "The approval stopped part way", description: e.message };
+  }
+  if (e instanceof ApiRequestError && e.code === "pm_unreachable") {
+    return { title: "Couldn't reach the project manager", description: e.message };
+  }
   return { title: "Couldn't record your decision", description: e.message };
 }
 

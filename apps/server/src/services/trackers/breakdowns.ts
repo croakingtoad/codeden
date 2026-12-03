@@ -108,7 +108,10 @@ export function appliedMessage(applied: BreakdownRevision): string {
   const keys = applied.decision?.createdKeys ?? [];
   const created =
     keys.length > 0 ? `created ${keys.join(", ")}` : "created none of its children yet";
-  return `Revision ${applied.revision} of ${applied.issueKey}'s breakdown was approved and ${created}: an issue's breakdown is applied once. Change its children in the tracker instead of proposing it again.`;
+  const stopped = applied.decision?.applyError
+    ? `, then stopped (${applied.decision.applyError}) before creating the other ${applied.children.length - keys.length}`
+    : "";
+  return `Revision ${applied.revision} of ${applied.issueKey}'s breakdown was approved and ${created}${stopped}: an issue's breakdown is applied once. Change its children in the tracker instead of proposing it again.`;
 }
 
 /**

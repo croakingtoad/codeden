@@ -65,6 +65,14 @@ function decidedText(revision: BreakdownRevision): string | null {
   const when = ago(d.at);
   switch (d.state) {
     case "approved":
+      if (d.applyError) {
+        const total = revision.children.length;
+        const made =
+          d.createdKeys.length > 0
+            ? `created ${d.createdKeys.length} of ${total} children (${d.createdKeys.join(", ")})`
+            : `created none of its ${total} children`;
+        return `Approved ${when}, but it stopped: it ${made}, then the tracker failed (${d.applyError}). The other ${total - d.createdKeys.length} were not created and CodeDen can't resume a stopped approval yet: create them in the tracker.`;
+      }
       return d.by === "factory"
         ? `Approved by the dark factory ${when}.`
         : `Approved ${when}${d.createdKeys.length > 0 ? `: created ${d.createdKeys.join(", ")}` : ""}.`;
@@ -131,7 +139,7 @@ function Proposal({
         />
       ) : (
         <p className="flex items-start gap-2 text-2xs text-muted-foreground">
-          {latest.decision?.state === "approved" ? (
+          {latest.decision?.state === "approved" && !latest.decision.applyError ? (
             <Check className="mt-px size-3.5 shrink-0 text-status-done" />
           ) : (
             <MessageSquareWarning className="mt-px size-3.5 shrink-0 text-status-waiting" />
