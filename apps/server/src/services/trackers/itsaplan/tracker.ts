@@ -6,6 +6,7 @@ import {
   TrackerIssueDetails,
   type TrackerStatus,
 } from "@codeden/contracts";
+import { z } from "zod";
 import { ServiceError } from "../../errors";
 import type { SecretStore } from "../../secrets";
 import type {
@@ -22,6 +23,7 @@ import type {
   TrackerSyncResult,
 } from "../types";
 import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
+import { ItsaplanUnreadableError } from "./connection";
 import { type ItsaplanIssue, issueUrl, toTrackerIssue } from "./map";
 import { ItsaplanSync } from "./sync";
 import { closingKeywordFor, ItsaplanWriter, parseClosingRefs } from "./write";
@@ -48,6 +50,18 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   statusColumns: true,
   relations: true,
 };
+
+/** A run or chat ack: whether someone stopped it in itsaplan (CDEN-237). */
+const CanceledAck = z.object({ canceled: z.boolean() });
+/** A run's events ack: where its trace goes on, and whether it was stopped. */
+const EventsAck = CanceledAck.extend({ nextOffset: z.number().int().nonnegative() });
+
+/** An ack read through `schema`; one it doesn't match is an error, never "not canceled". */
+async function ack<T>(schema: z.ZodType<T>, body: Promise<unknown>, path: string): Promise<T> {
+  const parsed = schema.safeParse(await body);
+  if (!parsed.success) throw new ItsaplanUnreadableError(path);
+  return parsed.data;
+}
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
 const RECENT_COMMENTS = 20;
@@ -251,7 +265,8 @@ export class ItsaplanTracker implements IssueTracker {
     runId: number,
     attempt: number,
   ): Promise<{ canceled: boolean }> {
-    return this.clientOf(project).post(`/agent-runs/${runId}/heartbeat`, { attempt });
+    const path = `/agent-runs/${runId}/heartbeat`;
+    return ack(CanceledAck, this.clientOf(project).post(path, { attempt }), path);
   }
 
   /**
@@ -263,7 +278,8 @@ export class ItsaplanTracker implements IssueTracker {
     runId: number,
     body: ItsaplanRunEvents,
   ): Promise<{ nextOffset: number; canceled: boolean }> {
-    return this.clientOf(project).post(`/agent-runs/${runId}/events`, body);
+    const path = `/agent-runs/${runId}/events`;
+    return ack(EventsAck, this.clientOf(project).post(path, body), path);
   }
 
   /**
@@ -300,12 +316,14 @@ export class ItsaplanTracker implements IssueTracker {
     messageId: number,
     events: ItsaplanChatEvent[],
   ): Promise<{ canceled: boolean }> {
-    return this.clientOf(project).post(`/agent-chats/${messageId}/events`, { events });
+    const path = `/agent-chats/${messageId}/events`;
+    return ack(CanceledAck, this.clientOf(project).post(path, { events }), path);
   }
 
   /** `POST /agent-chats/:id/heartbeat` (FR-R4): keep the answer leased; `canceled` once stopped. */
   chatHeartbeat(project: Project, messageId: number): Promise<{ canceled: boolean }> {
-    return this.clientOf(project).post(`/agent-chats/${messageId}/heartbeat`);
+    const path = `/agent-chats/${messageId}/heartbeat`;
+    return ack(CanceledAck, this.clientOf(project).post(path), path);
   }
 
   /** `POST /agent-chats/:id/result` (FR-R4): close the answer; a failure is not retried. */
