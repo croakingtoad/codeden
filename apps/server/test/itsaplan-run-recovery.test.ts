@@ -1,6 +1,6 @@
 import type { Project, RawEventEnvelope } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { factoryItems, itsaplanRuns, queuedMessages } from "../src/db/schema";
 import {
   GIVE_UP_AT,
@@ -14,6 +14,7 @@ import {
   env,
   makeDispatch,
   project,
+  RETRY_AFTER_S,
   row,
   session,
   useRunEnv,
@@ -299,5 +300,55 @@ describe("finishing an itsaplan run whose work never appears (CDEN-198)", () => 
     env.dispatch = makeDispatch();
     await env.dispatch.tick();
     expect(row(64)?.status).toBe("finished");
+  });
+});
+
+describe("waiting out an itsaplan rate limit (CDEN-234)", () => {
+  let clock = 0;
+  const RESET_MS = RETRY_AFTER_S * 1000;
+  beforeEach(() => {
+    clock = Date.now();
+    env.dispatch = makeDispatch({ now: () => clock });
+    env.failStatus = 429;
+  });
+
+  it("sends no heartbeat until retry-after has passed, then sends it", async () => {
+    const key = await delegate(60);
+    session("s-60", key);
+    env.failNext.heartbeatRun = 1;
+    await env.dispatch.tick();
+    expect(row(60)?.lastError).toContain("rate limit");
+    const calls = env.fake.requests.length;
+
+    clock += RESET_MS - 1000;
+    await env.dispatch.tick();
+    await env.dispatch.tick();
+    expect(env.fake.requests).toHaveLength(calls);
+    expect(env.fake.heartbeats).toEqual([]);
+
+    clock += 2000;
+    await env.dispatch.tick();
+    expect(env.fake.heartbeats).toEqual([{ runId: 60, attempt: 1 }]);
+    expect(row(60)).toMatchObject({ status: "dispatched", failures: 0 });
+  });
+
+  it("keeps an answer whose report was rate-limited, and reports it after the wait", async () => {
+    const text = await schedule(61);
+    env.failNext.finishRun = 1;
+    endTurn("pm-1", "turn-61", text, "All done.");
+    env.dispatch.onEvents(turnEnded("pm-1", "turn-61"));
+    await waitFor(() => (row(61)?.failures ?? 0) > 0);
+    const calls = env.fake.requests.length;
+
+    await env.dispatch.tick();
+    expect(env.fake.requests).toHaveLength(calls);
+    expect(row(61)?.status).toBe("answering");
+
+    clock += RESET_MS + 1000;
+    await env.dispatch.tick();
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({ runId: 61, status: "success", output: "All done." }),
+    ]);
+    expect(row(61)?.status).toBe("finished");
   });
 });
