@@ -47,6 +47,7 @@ import {
   UpdateStatus,
 } from "@codeden/contracts";
 import { httpAutomationsApi } from "./automations-api";
+import { httpBreakdownsApi } from "./breakdowns-api";
 import type { CodeDenClient, SendMode } from "./client";
 import { httpFactoryApi } from "./factory-api";
 import { createFetcher } from "./http";
@@ -206,6 +207,7 @@ export function createHttpClient(origin: string, opts: HttpClientOptions = {}): 
     network: httpNetworkApi(http),
     itsaplan: httpItsaplanApi(http),
     projectTrackers: httpProjectTrackerApi(http),
+    breakdowns: httpBreakdownsApi(http),
     auth: httpAuthApi(origin),
 
     getSetupStatus: (o) =>

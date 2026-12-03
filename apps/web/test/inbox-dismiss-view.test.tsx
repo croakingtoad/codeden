@@ -61,7 +61,7 @@ describe("dismiss the inbox view (#407)", () => {
       const dialog = await screen.findByRole("alertdialog");
       expect(within(dialog).getByText("Dismiss 6 notices?")).toBeTruthy();
       expect(dialog.textContent).toContain(
-        "6 notices will be dismissed; 6 items that wait on you stay.",
+        "6 notices will be dismissed; 7 items that wait on you stay.",
       );
       const staying = within(dialog).getByTestId("dismiss-staying");
       for (const title of [
@@ -69,11 +69,12 @@ describe("dismiss the inbox view (#407)", () => {
         "Force push to codeden/fix-checkout-flake",
         "How should failed webhooks be retried?",
         "Approve the spec: Gift cards at checkout",
-        "Setup commands changed in #57: run them?",
+        // A breakdown to approve (CDEN-66) waits on the user, so it stays too.
+        "Approve the breakdown of NOTES-12 Tags and search",
       ]) {
         expect(within(staying).getByText(title)).toBeTruthy();
       }
-      expect(within(staying).getByText("and 1 more")).toBeTruthy();
+      expect(within(staying).getByText("and 2 more")).toBeTruthy();
       expect(dismiss).not.toHaveBeenCalled();
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss 6" }));

@@ -66,6 +66,7 @@ import type {
   UserInputInit,
 } from "@codeden/contracts";
 import type { AutomationsApi } from "./automations-api";
+import type { BreakdownsApi } from "./breakdowns-api";
 import type { FactoryApi } from "./factory-api";
 import type {
   AgentConfigApi,
@@ -272,6 +273,8 @@ export interface CodeDenClient {
   readonly itsaplan: ItsaplanIntegrationApi;
   /** Project settings → Issue tracker (FR-U1): read and set a project's tracker. */
   readonly projectTrackers: ProjectTrackerApi;
+  /** An epic's breakdown revisions and the decision on the latest (FR-L8). */
+  readonly breakdowns: BreakdownsApi;
   /** Sign-in for remote devices (§15.1). */
   readonly auth: AuthApi;
 
