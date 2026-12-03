@@ -285,6 +285,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   services.unwatchedApprovals.start();
   services.statusMoves.start();
   services.itsaplanDispatch.start();
+  services.itsaplanChat.start();
   // Also shows the images of tool calls stored while the server stopped mid-copy.
   void services.generatedImages.start();
   services.prFeedback.start();
@@ -454,6 +455,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       services.unwatchedApprovals.stop();
       services.statusMoves.stop();
       services.itsaplanDispatch.stop();
+      services.itsaplanChat.stop();
       services.generatedImages.stop();
       services.prFeedback.stop();
       services.autoRetry.stop();

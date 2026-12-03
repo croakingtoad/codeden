@@ -101,6 +101,16 @@ export class FakeItsaplan {
   readonly traces = new Map<string, Array<Record<string, unknown>>>();
   /** Runs someone stopped: heartbeats and events answer `canceled`. */
   readonly canceledRuns = new Set<number>();
+  /** Chat messages queued for the key's agent, handed out by `POST /agent-chats/claim`. */
+  readonly chatQueue: Array<Record<string, unknown>> = [];
+  /** Each chat answer's events (`POST /agent-chats/:id/events`), keyed by message id. */
+  readonly chatEvents = new Map<number, Array<Record<string, unknown>>>();
+  /** Chat results (`POST /agent-chats/:id/result`), in order. */
+  readonly chatResults: Array<Record<string, unknown>> = [];
+  /** Chat heartbeats (`POST /agent-chats/:id/heartbeat`): message ids, in order. */
+  readonly chatHeartbeats: number[] = [];
+  /** Chat answers someone stopped: heartbeats and events answer `canceled`. */
+  readonly canceledChats = new Set<number>();
   /** The agent's invocation URL: set, claims answer 409 as itsaplan's do. */
   invocationUrl: string | null = null;
   private readonly users = new Map<string, FakeUser>();
@@ -311,6 +321,32 @@ export class FakeItsaplan {
           throw new HttpError(409, "This agent receives its work at its invocation URL");
         }
         return { body: { run: this.runQueue.shift() ?? null } };
+      }
+      case "POST /agent-chats/claim": {
+        if (this.actor.kind !== "agent") {
+          throw new HttpError(403, "Only an agent key can drain an agent feed");
+        }
+        if (this.invocationUrl) {
+          throw new HttpError(409, "This agent receives its work at its invocation URL");
+        }
+        return { body: { message: this.chatQueue.shift() ?? null } };
+      }
+      case "POST /agent-chats/:n/events": {
+        if (this.canceledChats.has(n)) return { body: { canceled: true } };
+        const events = this.chatEvents.get(n) ?? [];
+        events.push(...(body.events as Array<Record<string, unknown>>));
+        this.chatEvents.set(n, events);
+        return { body: { canceled: false } };
+      }
+      case "POST /agent-chats/:n/heartbeat":
+        this.chatHeartbeats.push(n);
+        return { body: { canceled: this.canceledChats.has(n) } };
+      case "POST /agent-chats/:n/result": {
+        if (this.chatResults.some((r) => r.messageId === n)) {
+          throw new HttpError(404, "Message not found");
+        }
+        this.chatResults.push({ messageId: n, ...body });
+        return { status: 204, body: null };
       }
       case "POST /agent-runs/:n/result": {
         if (this.runResults.some((r) => r.runId === n)) throw new HttpError(404, "Run not found");
