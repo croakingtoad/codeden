@@ -199,6 +199,44 @@ function openBlockers(tx: Tx, projectId: string, key: string): number {
   return from.filter((l) => row(tx, projectId, l.from)?.state !== "closed").length;
 }
 
+/**
+ * One sync's events in the order to append them (CDEN-165): an issue's events before those of
+ * the issues that block it, by the links stored and the links the events carry. `issue.unblocked`
+ * reads the blocked issue's row when its blocker's event is projected, so a blocker and its
+ * target that both close in one sync now always find the target closed and derive nothing,
+ * whatever order the tracker listed them in. The rest keeps its order; a cycle of blocks links
+ * keeps the first-listed issue's events after its blockers'. Without blocks links nothing moves.
+ */
+export function blockedFirst(
+  events: NewEvent[],
+  storedLinks: (projectId: string, key: string) => TrackerIssueLink[],
+): NewEvent[] {
+  const issueOf = (e: NewEvent) =>
+    e.type.startsWith("issue.") ? (e.payload as { issue?: TrackerIssue }).issue : undefined;
+  const byKey = new Map<string, NewEvent[]>();
+  for (const e of events) {
+    const issue = issueOf(e);
+    if (issue) byKey.set(issue.key, [...(byKey.get(issue.key) ?? []), e]);
+  }
+  const out: NewEvent[] = [];
+  const seen = new Set<string>();
+  const visit = (issue: TrackerIssue) => {
+    if (seen.has(issue.key)) return;
+    seen.add(issue.key);
+    for (const l of [...storedLinks(issue.projectId, issue.key), ...(issue.issueLinks ?? [])]) {
+      const target = l.kind === "blocks" && l.from === issue.key && byKey.get(l.to)?.[0];
+      if (target) visit(issueOf(target) as TrackerIssue);
+    }
+    out.push(...(byKey.get(issue.key) ?? []));
+  };
+  for (const e of events) {
+    const issue = issueOf(e);
+    if (issue) visit(issue);
+    else out.push(e);
+  }
+  return out;
+}
+
 /** Issue keys in a stable order (`CDEN-9` before `CDEN-10`). */
 export function sortKeys(keys: string[]): string[] {
   return [...new Set(keys)].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));

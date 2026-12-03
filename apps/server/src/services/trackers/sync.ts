@@ -12,6 +12,7 @@ import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
 import { diffIssue, lifecycleChanges } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
+import { blockedFirst } from "./lifecycle-projection";
 import type { TrackerRegistry } from "./registry";
 import { projectResetKey } from "./source";
 import type { IssueTracker } from "./types";
@@ -222,7 +223,9 @@ export class TrackerSync {
               payload: { projectId: project.id, issues: poll.issues },
             },
           ]
-        : unapplied(this.deps.store, poll.events);
+        : blockedFirst(unapplied(this.deps.store, poll.events), (p, k) =>
+            this.deps.store.links(p, k),
+          );
       // No await between the check and the append: a source change can't slip in between.
       if (poll.stale()) return;
       if (events.length > 0) this.deps.events.append(events);

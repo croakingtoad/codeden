@@ -82,6 +82,8 @@ describe("lifecycle events (CDEN-40)", () => {
   });
 
   afterEach(async () => {
+    rebuilt?.close();
+    rebuilt = undefined;
     database.close();
     await removeTree(dir);
   });
@@ -98,6 +100,29 @@ describe("lifecycle events (CDEN-40)", () => {
       });
   const close = (id: number) => fake.touch(id, (i) => (i.columnId = fake.column("completed")));
   const syncNow = () => sync.syncProject(projectId());
+
+  /** Replay into an empty database: each source event derives what was stored right after it. */
+  let rebuilt: Database | undefined;
+  const replayDb = () => {
+    if (!rebuilt) throw new Error("expectReplay() first");
+    return rebuilt.db;
+  };
+  const expectReplay = () => {
+    const log = events.listAfter(0, 100_000);
+    const stored = log.filter((e) => DERIVED.has(e.type));
+    rebuilt?.close();
+    rebuilt = openDatabase(join(dir, `rebuilt-${log.length}.db`));
+    const replayed: Array<{ type: string; payload: unknown }> = [];
+    replayDb().transaction((tx) => {
+      for (const raw of log) {
+        const out = applyProjection(tx, EventEnvelope.parse(raw));
+        // The stored derived events project nothing and derive nothing.
+        if (DERIVED.has(raw.type)) expect(out).toEqual([]);
+        else replayed.push(...out.map((e) => ({ type: e.type, payload: e.payload })));
+      }
+    });
+    expect(replayed).toEqual(stored.map((e) => ({ type: e.type, payload: e.payload })));
+  };
 
   it("derives status_changed, unblocked and children_completed once each", async () => {
     const epic = fake.addIssue({ title: "Epic" });
@@ -166,35 +191,74 @@ describe("lifecycle events (CDEN-40)", () => {
     close(child.id);
     await syncNow();
 
-    const log = events.listAfter(0, 100_000);
-    const stored = log.filter((e) => DERIVED.has(e.type));
-    expect(stored.map((e) => e.type).sort()).toEqual([
+    expect(
+      events
+        .listAfter(0, 100_000)
+        .filter((e) => DERIVED.has(e.type))
+        .map((e) => e.type)
+        .sort(),
+    ).toEqual([
       "issue.children_completed",
       "issue.status_changed", // child started
       "issue.status_changed", // blocker done
       "issue.status_changed", // child done
       "issue.unblocked",
     ]);
+    expectReplay();
+    expect(new GithubStore(replayDb()).issue(projectId(), epic.sequenceNumber)).toEqual(
+      new GithubStore(database.db).issue(projectId(), epic.sequenceNumber),
+    );
+  });
 
-    // Replay into an empty database: each source event derives what was stored right after it,
-    // and the stored derived events project nothing and derive nothing.
-    const rebuilt = openDatabase(join(dir, "rebuilt.db"));
-    try {
-      const replayed: Array<{ type: string; payload: unknown }> = [];
-      rebuilt.db.transaction((tx) => {
-        for (const raw of log) {
-          const out = applyProjection(tx, EventEnvelope.parse(raw));
-          if (DERIVED.has(raw.type)) expect(out).toEqual([]);
-          else replayed.push(...out.map((e) => ({ type: e.type, payload: e.payload })));
-        }
-      });
-      expect(replayed).toEqual(stored.map((e) => ({ type: e.type, payload: e.payload })));
-      expect(new GithubStore(rebuilt.db).issue(projectId(), epic.sequenceNumber)).toEqual(
-        new GithubStore(database.db).issue(projectId(), epic.sequenceNumber),
-      );
-    } finally {
-      rebuilt.close();
-    }
+  // CDEN-165: whichever of the two the tracker lists first, the target is closed when its
+  // blocker's event is projected, so nothing is unblocked.
+  it.each([
+    ["the blocker", "the target"],
+    ["the target", "the blocker"],
+  ])("derives no unblocked when %s and then %s close in one sync", async (first) => {
+    const a = fake.addIssue({ title: "Blocker" });
+    const t = fake.addIssue({ title: "Target" });
+    fake.linkIssues(a.id, t.id, "blocks");
+    await syncNow();
+    const [x, y] = first === "the blocker" ? [a, t] : [t, a];
+    close(x.id);
+    close(y.id);
+    await syncNow();
+    // The target's event is appended before its blocker's, whatever order they were listed in.
+    expect(derived()).toEqual([
+      ["issue.status_changed", key(t.sequenceNumber), "Done"],
+      ["issue.status_changed", key(a.sequenceNumber), "Done"],
+    ]);
+    expectReplay();
+  });
+
+  // CDEN-171: the partner rows a link or parent change rewrites without an event of their own.
+  it("completes the old parent when its last open child moves to another parent", async () => {
+    const old = fake.addIssue({ title: "Old epic" });
+    const next = fake.addIssue({ title: "New epic" });
+    const child = fake.addIssue({ title: "Moving child" });
+    const done = fake.addIssue({ title: "Done child" });
+    fake.touch(child.id, (i) => (i.parentId = old.id));
+    fake.touch(done.id, (i) => (i.parentId = old.id));
+    close(done.id);
+    await syncNow();
+    fake.touch(child.id, (i) => (i.parentId = next.id));
+    await syncNow();
+    expect(derived()).toEqual([
+      ["issue.children_completed", key(old.sequenceNumber), key(child.sequenceNumber)],
+    ]);
+    expectReplay();
+  });
+
+  it("unblocks an issue when its open blocker's blocks link is removed", async () => {
+    const a = fake.addIssue({ title: "Blocker" });
+    const t = fake.addIssue({ title: "Target" });
+    fake.linkIssues(a.id, t.id, "blocks");
+    await syncNow();
+    fake.unlinkIssues(a.id, t.id);
+    await syncNow();
+    expect(derived()).toEqual([["issue.unblocked", key(t.sequenceNumber), key(a.sequenceNumber)]]);
+    expectReplay();
   });
 });
 
