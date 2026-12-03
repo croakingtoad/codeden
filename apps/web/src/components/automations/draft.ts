@@ -12,6 +12,7 @@ import type { CreateAutomationInput } from "@/lib/api/automations-api";
 import { cronError } from "@/lib/cron";
 import { actionText } from "./action-editor";
 import { type AuthorsBare, invalidAuthors } from "./authors-filter";
+import { filtersFor } from "./meta";
 
 /** What the automation editor edits: everything but the id, switch and history. */
 export interface AutomationDraft {
@@ -110,8 +111,10 @@ export function draftProblems(
 ): string[] {
   const out: string[] = [];
   if (!d.name.trim()) out.push("Give it a name.");
+  // Only a filter the event shows can hold it back: there is no field to fix a hidden one.
   if (
     d.trigger.type === "event" &&
+    filtersFor(d.trigger.event).includes("authors") &&
     invalidAuthors(d.trigger.filter?.authors ?? [], authorsBare).length > 0
   ) {
     out.push("Fix the authors filter.");

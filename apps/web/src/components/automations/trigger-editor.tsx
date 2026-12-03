@@ -17,7 +17,7 @@ import {
   invalidAuthors,
 } from "./authors-filter";
 import { Field } from "./form-bits";
-import { EVENT_LABEL } from "./meta";
+import { EVENT_LABEL, filtersFor } from "./meta";
 import { SchedulePicker } from "./schedule-picker";
 
 type EventTrigger = Extract<AutomationTrigger, { type: "event" }>;
@@ -30,11 +30,17 @@ const parseList = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** Which filters make sense for an event (labels for issues, branches for PRs, ...). */
-function filtersFor(event: AutomationEventName): (keyof Filter)[] {
-  if (event.startsWith("issue.")) return ["labels", "authors"];
-  if (event.startsWith("pr.")) return ["branches", "authors", "labels"];
-  return [];
+/**
+ * An event trigger switched to `event`, keeping only the filters that event offers: a filter it
+ * doesn't show could neither be seen nor fixed, yet would still hold the automation back
+ * (CDEN-149).
+ */
+function withEvent(trigger: EventTrigger, event: AutomationEventName): EventTrigger {
+  const offered = filtersFor(event);
+  const kept = Object.fromEntries(
+    Object.entries(trigger.filter ?? {}).filter(([key]) => offered.includes(key as keyof Filter)),
+  ) as Filter;
+  return { type: "event", event, ...(Object.keys(kept).length ? { filter: kept } : {}) };
 }
 
 const FILTER_HELP: Record<keyof Filter, string> = {
@@ -66,9 +72,7 @@ function EventFields({
         <Select
           value={trigger.event}
           disabled={disabled}
-          onValueChange={(event) =>
-            onChange({ type: "event", event: event as AutomationEventName, filter: trigger.filter })
-          }
+          onValueChange={(event) => onChange(withEvent(trigger, event as AutomationEventName))}
         >
           <SelectTrigger className="w-80" aria-label="Event">
             <SelectValue />

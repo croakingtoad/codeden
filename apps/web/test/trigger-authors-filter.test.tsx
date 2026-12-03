@@ -1,5 +1,5 @@
 import type { AutomationTrigger, Project } from "@codeden/contracts";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -94,6 +94,65 @@ describe("the trigger editor's authors filter (CDEN-37)", () => {
     );
     expect(authorsInput().getAttribute("aria-invalid")).toBe("true");
     expect(draftProblems(draft, "UTC", "github")).toContain("Fix the authors filter.");
+  });
+
+  it("drops a hidden authors filter when When moves to an event without one (CDEN-149)", async () => {
+    const onDraft = vi.fn();
+    renderWithClient(
+      <Harness tracker={{ kind: "github" }} initial={issueDraft()} onDraft={onDraft} />,
+    );
+    // When an issue is opened → an authors entry that isn't a login: the error shows.
+    fireEvent.blur(authorsInput(), { target: { value: "not a login" } });
+    expect(screen.getByTestId("authors-filter-error")).toBeTruthy();
+    expect(draftProblems(onDraft.mock.lastCall?.[0], "UTC", "github")).toContain(
+      "Fix the authors filter.",
+    );
+
+    // Change When to a session event, which has no filters.
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Event" }), { key: "Enter" });
+    const option = await screen.findByRole("option", { name: "When a session fails" });
+    fireEvent.keyDown(option, { key: "Enter" });
+
+    await waitFor(() => expect(onDraft.mock.lastCall?.[0].trigger.event).toBe("session.failed"));
+    const draft: AutomationDraft = onDraft.mock.lastCall?.[0];
+    expect(draft.trigger).toEqual({ type: "event", event: "session.failed" });
+    expect(screen.queryByLabelText("Filter: authors")).toBeNull();
+    expect(draftProblems(draft, "UTC", "github")).not.toContain("Fix the authors filter.");
+  });
+
+  it("keeps the filters an issue or PR event still offers", async () => {
+    const onDraft = vi.fn();
+    renderWithClient(
+      <Harness
+        tracker={{ kind: "github" }}
+        initial={{
+          ...issueDraft(),
+          trigger: {
+            type: "event",
+            event: "pr.opened",
+            filter: { branches: ["main"], authors: ["octocat"], labels: ["bug"] },
+          },
+        }}
+        onDraft={onDraft}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Event" }), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("option", { name: "When an issue is opened" }), {
+      key: "Enter",
+    });
+    await waitFor(() => expect(onDraft.mock.lastCall?.[0].trigger.event).toBe("issue.opened"));
+    expect(onDraft.mock.lastCall?.[0].trigger.filter).toEqual({
+      authors: ["octocat"],
+      labels: ["bug"],
+    });
+  });
+
+  it("never blocks Save on an authors filter its event doesn't show", () => {
+    const hidden: AutomationDraft = {
+      ...issueDraft(),
+      trigger: { type: "event", event: "session.failed", filter: { authors: ["not a login"] } },
+    };
+    expect(draftProblems(hidden, "UTC", "github")).not.toContain("Fix the authors filter.");
   });
 
   it("reads a bare entry on the project's tracker, or on each project's for all projects", () => {
