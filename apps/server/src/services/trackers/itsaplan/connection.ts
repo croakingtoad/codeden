@@ -2,6 +2,7 @@ import type {
   ItsaplanAccount,
   ItsaplanAgent,
   ItsaplanAgentsRequest,
+  ItsaplanIdentity,
   ItsaplanIntegrationStatus,
   ItsaplanProjectSummary,
   ItsaplanTeam,
@@ -30,7 +31,8 @@ export interface ItsaplanConnectionDeps {
   /**
    * Every project, archived ones included. When the saved URL changes, the itsaplan projects
    * move to it in the same append (their tracker URL is never set per project), which resets
-   * their synced issues (FR-S11): the old URL's rows may be another server's.
+   * their synced issues (FR-S11): the old URL's rows may be another server's. When the saved key
+   * belongs to another account, their identity moves to it in that append too (CDEN-119).
    */
   projects?: () => Project[];
   /** The saved key and URL are about to change: project trackers hold their requests. */
@@ -162,7 +164,7 @@ export class ItsaplanConnection {
       // Project trackers hold their requests until the key and the URL are both the new ones, so
       // neither key ever reaches the other URL (CDEN-108).
       this.deps.onKeyChanging?.();
-      await this.replace(req.key, req.baseUrl);
+      await this.replace(req.key, req.baseUrl, identityOf(account));
       this.deps.onKeyChanged?.();
       return { ...(await this.status()), account };
     });
@@ -181,6 +183,14 @@ export class ItsaplanConnection {
   }
 
   /**
+   * Run `work` between key saves, never during one: a project tracker save reads the saved key's
+   * account and URL, then appends, so a key save in between would be undone (CDEN-119).
+   */
+  serialized<T>(work: () => Promise<T>): Promise<T> {
+    return this.exclusive(work);
+  }
+
+  /**
    * Saves and disconnects run one at a time, so the hold of one never ends inside another and the
    * keychain never pairs one save's key with another's URL (CDEN-109).
    */
@@ -192,22 +202,27 @@ export class ItsaplanConnection {
   }
 
   /**
-   * Write the key, then the URL. If the URL step fails, the previous key (and URL) go back before
-   * the hold ends, so the new key never goes to the old URL. If putting them back fails too, the
-   * hold stays: trackers send nothing until the next save or disconnect.
+   * Write the key, then the URL and the projects' URL and identity in one append. If a step fails,
+   * the previous key (and URL) go back before the hold ends, so the new key never goes to the old
+   * URL and no project names the new account with the old key, or the reverse. If putting them
+   * back fails too, the hold stays: trackers send nothing until the next save or disconnect.
    */
-  private async replace(key: string, baseUrl: string): Promise<void> {
+  private async replace(
+    key: string,
+    baseUrl: string,
+    identity: Omit<ItsaplanIdentity, "actsAs">,
+  ): Promise<void> {
     const previousKey = await this.deps.secrets.get("itsaplan.token");
     const previousUrl = this.deps.settings.get().integrations.itsaplan.baseUrl;
     try {
       await this.deps.secrets.set("itsaplan.token", key);
+      const events: NewEvent[] = [];
       if (previousUrl !== baseUrl) {
         const settings = this.deps.settings.update({ integrations: { itsaplan: { baseUrl } } });
-        this.deps.store.append([
-          { type: "settings.updated", sessionId: null, payload: { settings } },
-          ...this.followUrl(baseUrl),
-        ]);
+        events.push({ type: "settings.updated", sessionId: null, payload: { settings } });
       }
+      events.push(...this.follow(baseUrl, identity));
+      if (events.length > 0) this.deps.store.append(events);
     } catch (error) {
       if (previousKey === null) await this.deps.secrets.delete("itsaplan.token");
       else await this.deps.secrets.set("itsaplan.token", previousKey);
@@ -220,13 +235,29 @@ export class ItsaplanConnection {
     }
   }
 
-  /** `project.updated` for each itsaplan project not on `baseUrl`, moving it there. */
-  private followUrl(baseUrl: string): NewEvent[] {
+  /**
+   * `project.updated` for each itsaplan project not on `baseUrl` or not under the saved key's
+   * account, moving it there. Every write goes out with the saved key, so the account CodeDen
+   * recognises as itself (FR-ID3) is always the key's; each project keeps its `actsAs`.
+   */
+  private follow(baseUrl: string, identity: Omit<ItsaplanIdentity, "actsAs">): NewEvent[] {
     const updatedAt = new Date().toISOString();
     return (this.deps.projects?.() ?? []).flatMap((project): NewEvent[] => {
       const tracker = project.tracker;
-      if (tracker?.kind !== "itsaplan" || sameUrl(tracker.baseUrl, baseUrl)) return [];
-      const moved = { ...project, tracker: { ...tracker, baseUrl }, updatedAt };
+      if (tracker?.kind !== "itsaplan") return [];
+      const sameAccount =
+        tracker.identity.itsaplanUserId === identity.itsaplanUserId &&
+        tracker.identity.username === identity.username;
+      if (sameUrl(tracker.baseUrl, baseUrl) && sameAccount) return [];
+      const moved = {
+        ...project,
+        tracker: {
+          ...tracker,
+          ...(!sameUrl(tracker.baseUrl, baseUrl) && { baseUrl }),
+          identity: { ...identity, actsAs: tracker.identity.actsAs },
+        },
+        updatedAt,
+      };
       return [{ type: "project.updated", sessionId: null, payload: { project: moved } }];
     });
   }
@@ -254,6 +285,11 @@ export class ItsaplanConnection {
       timeoutMs: this.deps.timeoutMs ?? TEST_TIMEOUT_MS,
     });
   }
+}
+
+/** The tracker identity of an account: who CodeDen writes as, and recognises as itself. */
+export function identityOf(account: ItsaplanAccount): Omit<ItsaplanIdentity, "actsAs"> {
+  return { itsaplanUserId: account.userId, username: account.username ?? account.name };
 }
 
 function unauthorized(): ServiceError {
