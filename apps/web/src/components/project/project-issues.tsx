@@ -12,7 +12,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { SectionLabel } from "@/components/common/bits";
 import { GithubUnavailable, LabelChip } from "@/components/github/github-bits";
-import { ListBox, ListToolbar, TabEmptyState } from "@/components/github/list-bits";
+import { ListBox, ListError, ListToolbar, TabEmptyState } from "@/components/github/list-bits";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
@@ -142,9 +142,18 @@ export function ProjectIssues({
         source={trackerSource(project.tracker)}
       />
       <section>
-        <SectionLabel className="mb-2">Issues · {list.length}</SectionLabel>
+        <SectionLabel className="mb-2">
+          {issues.isError ? "Issues" : `Issues · ${list.length}`}
+        </SectionLabel>
         {issues.isLoading ? (
           <Skeleton className="h-24 rounded-xl" />
+        ) : issues.isError ? (
+          <ListError
+            what="issues"
+            error={issues.error}
+            onRetry={() => void issues.refetch()}
+            retrying={issues.isFetching}
+          />
         ) : (
           <ListBox empty="No issues.">
             {list.map((issue) => (

@@ -9,7 +9,7 @@ import { useClient } from "@/lib/api";
 import type { GithubState } from "@/lib/api/feature-apis";
 import { ago } from "@/lib/format";
 import { ChecksBadge, GithubUnavailable, ReviewDecisionBadge } from "./github-bits";
-import { ListBox, ListToolbar } from "./list-bits";
+import { ListBox, ListError, ListToolbar } from "./list-bits";
 import { PrDetailsView } from "./pr-details";
 import { CheckRemoteButton, RemoteWarningBanner } from "./remote-check";
 
@@ -85,9 +85,18 @@ export function ProjectPullRequests({ project }: { project: Project }) {
         syncing={sync.isPending}
       />
       <section>
-        <SectionLabel className="mb-2">Pull requests · {list.length}</SectionLabel>
+        <SectionLabel className="mb-2">
+          {prs.isError ? "Pull requests" : `Pull requests · ${list.length}`}
+        </SectionLabel>
         {prs.isLoading ? (
           <Skeleton className="h-24 rounded-xl" />
+        ) : prs.isError ? (
+          <ListError
+            what="pull requests"
+            error={prs.error}
+            onRetry={() => void prs.refetch()}
+            retrying={prs.isFetching}
+          />
         ) : (
           <ListBox empty="No pull requests.">
             {list.map((pr) => (
