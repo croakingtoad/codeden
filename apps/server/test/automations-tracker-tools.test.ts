@@ -131,6 +131,29 @@ describe("issue tools for agent sessions", () => {
     expect(listed(session)).toEqual(expect.arrayContaining(ISSUE_TOOLS));
   });
 
+  it("gives agents only these: triage stays the PM's, and the orchestrator gets none", async () => {
+    setup();
+    const session = agentSession(project.id);
+    for (const name of ["triage_issue", "report_triage"]) {
+      expect(listed(session)).not.toContain(name);
+      const res = await call(name, { number: 1 }, session);
+      expect(res.isError).toBe(true);
+    }
+    // No caller context: only the role filters, so a tracker check can't hide a role mistake.
+    const pmOnly = services.tools.list("pm").map((t) => t.name);
+    expect(pmOnly).toEqual(
+      expect.arrayContaining(["triage_issue", "report_triage", ...ISSUE_TOOLS]),
+    );
+    const orchestrator = services.tools.list("orchestrator").map((t) => t.name);
+    for (const name of ["list_issues", "get_issue", "create_issue", "triage_issue"]) {
+      expect(orchestrator).not.toContain(name);
+    }
+    const agentAll = services.tools.list("agent").map((t) => t.name);
+    expect(agentAll).toEqual(expect.arrayContaining(ISSUE_TOOLS));
+    expect(agentAll).not.toContain("triage_issue");
+    expect(agentAll).not.toContain("report_triage");
+  });
+
   it("hides them from an agent in a project without a tracker", () => {
     setup();
     const session = agentSession(env.localProject.id);
