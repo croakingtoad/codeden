@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "2ba68258-64bb-4eb2-beec-4241d10a310e",
+  "id": "5f1bb822-7b21-47a1-a5ce-490f2f17a1b3",
   "prevIds": [
-    "e7b7862b-7dc5-42d2-be36-2c3252cc142c"
+    "4002a81a-749d-4e8d-b7fb-35f27905324f"
   ],
   "ddl": [
     {
@@ -3339,6 +3339,16 @@
     {
       "table": "tracker_issues",
       "name": "status_name",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_issues",
+      "name": "state_type",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
