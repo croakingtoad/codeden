@@ -494,6 +494,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     trackers,
     itsaplan,
     db: opts.db,
+    log: opts.log,
   });
   const services: AppServices = {
     db: opts.db,

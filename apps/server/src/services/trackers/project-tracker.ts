@@ -13,9 +13,13 @@ import {
 } from "@codeden/contracts";
 import type { Tx } from "../../events/projection-db";
 import type { EventStore } from "../../events/store";
-import { badRequest, conflict, ServiceError } from "../errors";
+import { badRequest, conflict, errorMessage, ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
-import { type ItsaplanConnection, identityOf } from "./itsaplan/connection";
+import {
+  type ItsaplanConnection,
+  ItsaplanUnreadableError,
+  identityOf,
+} from "./itsaplan/connection";
 import { sameUrl } from "./itsaplan/tracker";
 import type { TrackerRegistry } from "./registry";
 import { projectSourceChanged, syncedItsaplanTeams } from "./source";
@@ -27,6 +31,7 @@ export interface ProjectTrackerDeps {
   itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects" | "serialized">;
   /** The projection database, to read which team a bare key's synced issues came from. */
   db: Pick<Tx, "select">;
+  log?: (message: string) => void;
 }
 
 /**
@@ -102,6 +107,7 @@ export class ProjectTrackerService {
       }
       if (!tracker.projectRef) {
         const refs = await this.sharedKeyRefs(tracker.projectKey);
+        if (!Array.isArray(refs)) return refs;
         if (refs.length > 1) {
           return unavailable(
             "itsaplan_project_ambiguous",
@@ -114,15 +120,18 @@ export class ProjectTrackerService {
   }
 
   /**
-   * The refs of the visible projects with this key. A failed request reads as none: whether
-   * itsaplan answers is the sync's to report, not the saved settings'.
+   * The refs of the visible projects with this key. An outage (unreachable, 5xx, rate limit)
+   * reads as none, not proven ambiguous: whether itsaplan answers is the sync's to report. A key
+   * itsaplan rejects or an answer CodeDen can't read is not a check that passed, so it comes back
+   * as the tracker's unavailability (CDEN-125). Every failure is logged.
    */
-  private async sharedKeyRefs(key: string): Promise<string[]> {
+  private async sharedKeyRefs(key: string): Promise<string[] | TrackerAvailability> {
     try {
       const visible = await this.deps.itsaplan.projects();
       return visible.filter((p) => p.key === key).map((p) => p.ref);
-    } catch {
-      return [];
+    } catch (error) {
+      this.deps.log?.(`itsaplan: checking who uses project key ${key}: ${errorMessage(error)}`);
+      return unusableKey(error) ?? [];
     }
   }
 
@@ -198,6 +207,33 @@ export class ProjectTrackerService {
   private async savedIdentity(): Promise<Omit<ItsaplanIdentity, "actsAs">> {
     return identityOf(await this.deps.itsaplan.test({}));
   }
+}
+
+/**
+ * The tracker's unavailability when the project list failed because of the saved key (401, 403)
+ * or an answer that doesn't parse; null for an outage, which proves nothing about the project.
+ */
+function unusableKey(error: unknown): TrackerAvailability | null {
+  if (error instanceof ItsaplanUnreadableError) {
+    return unavailable(
+      "itsaplan_unreadable",
+      "itsaplan's project list answer was not understood, so CodeDen couldn't check this project",
+    );
+  }
+  if (!(error instanceof ServiceError)) return null;
+  if (error.code === "itsaplan_unauthorized" || error.code === "itsaplan_not_connected") {
+    return unavailable(
+      "itsaplan_not_connected",
+      "itsaplan rejected the saved API key: it is wrong or was revoked. Reconnect itsaplan in Settings → Integrations.",
+    );
+  }
+  if (error.code === "itsaplan_forbidden") {
+    return unavailable(
+      "itsaplan_not_connected",
+      "itsaplan refused the saved API key access to its projects. Reconnect itsaplan in Settings → Integrations with a key that can read them.",
+    );
+  }
+  return null;
 }
 
 function unavailable(reason: TrackerUnavailableReason, message: string): TrackerAvailability {

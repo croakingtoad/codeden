@@ -52,7 +52,10 @@ export type SetProjectTrackerRequest = z.infer<typeof SetProjectTrackerRequest>;
 export const TrackerUnavailableReason = z.enum([
   /** This CodeDen has no adapter for the tracker kind. */
   "adapter_missing",
-  /** Settings → Integrations → itsaplan has no URL or no key. */
+  /**
+   * Settings → Integrations → itsaplan has no URL or no key, or itsaplan rejected the saved key
+   * (wrong, revoked, or refused access to the projects) when CodeDen checked the project.
+   */
   "itsaplan_not_connected",
   /** The project's itsaplan URL isn't the connected one, so no key is sent to it. */
   "itsaplan_url_mismatch",
@@ -61,6 +64,11 @@ export const TrackerUnavailableReason = z.enum([
    * itsaplan can't tell which project is meant: pick it again by its ref (`<team>.<key>`).
    */
   "itsaplan_project_ambiguous",
+  /**
+   * itsaplan answered the check of the project (its project list) with something CodeDen can't
+   * read, so it couldn't confirm the project is usable (CDEN-125).
+   */
+  "itsaplan_unreadable",
 ]);
 export type TrackerUnavailableReason = z.infer<typeof TrackerUnavailableReason>;
 
