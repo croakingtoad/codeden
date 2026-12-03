@@ -31,8 +31,10 @@ let fake: FakeItsaplan;
 let service: ProjectTrackerService;
 let projects: ProjectService;
 let connection: ItsaplanConnection;
-/** Extra project keys `GET /projects` lists besides the fake's own. */
-let extraKeys: string[];
+/** Extra projects `GET /projects` lists besides the fake's own (ref `team.<key>`). */
+let extraProjects: Array<{ key: string; ref: string }>;
+/** Paths of every itsaplan request, as sent. */
+let sentPaths: string[];
 let realFetch: typeof fetch;
 
 function settings(): Settings {
@@ -46,17 +48,24 @@ const fakeFetch: typeof fetch = async (input, init) => {
   if (url.origin !== FAKE_ITSAPLAN_URL && url.origin !== OTHER_URL) {
     return new Response("{}", { status: 404 });
   }
-  const response = await fake.fetch(input, init);
+  sentPaths.push(url.pathname);
+  // itsaplan names a project by its key or its ref in `/projects/{projectKey}` routes.
+  url.pathname = url.pathname.replace(
+    `/projects/team.${fake.projectKey}`,
+    `/projects/${fake.projectKey}`,
+  );
+  const response = await fake.fetch(url.toString(), init);
   if (url.pathname !== "/projects" || !response.ok) return response;
   const listed = (await response.json()) as Array<Record<string, unknown>>;
-  const extra = extraKeys.map((key) => ({ ...listed[0], key, ref: `team.${key}`, name: key }));
+  const extra = extraProjects.map((p) => ({ ...listed[0], ...p, name: p.key }));
   return Response.json([...listed, ...extra]);
 };
 
 beforeEach(async () => {
   env = createGithubEnv();
   fake = new FakeItsaplan();
-  extraKeys = [];
+  extraProjects = [];
+  sentPaths = [];
   realFetch = globalThis.fetch;
   globalThis.fetch = fakeFetch;
   await env.secrets.set("itsaplan.token", fake.key);
@@ -149,7 +158,7 @@ describe("PUT /api/projects/:id/tracker (CDEN-31)", () => {
 
   it("changing the itsaplan project key resets; other options save without a reset", async () => {
     fake.addIssue({ title: "From the first project", author: "ann" });
-    extraKeys = ["OTHER"];
+    extraProjects = [{ key: "OTHER", ref: "team.OTHER" }];
     const id = env.localProject.id;
     await service.set(id, {
       tracker: { kind: "itsaplan", projectKey: fake.projectKey },
@@ -297,6 +306,56 @@ describe("the itsaplan URL comes from Settings → Integrations (CDEN-108 rule)"
     const before = projects.get(id);
     await connection.save({ baseUrl: `${FAKE_ITSAPLAN_URL}/`, key: fake.key });
     expect(projects.get(id)).toEqual(before);
+  });
+});
+
+describe("a project key several teams use (CDEN-31)", () => {
+  it("refuses the bare key, takes the ref, and the adapter sends the ref", async () => {
+    fake.addIssue({ title: "Team's issue", author: "ann" });
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    const id = env.localProject.id;
+
+    await expect(
+      service.set(id, { tracker: { kind: "itsaplan", projectKey: key }, confirmReset: true }),
+    ).rejects.toMatchObject({ status: 409, code: "itsaplan_project_ambiguous" });
+    expect(projects.get(id).tracker).toBeNull();
+
+    const saved = await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: true,
+    });
+    expect(saved.tracker).toMatchObject({ projectKey: key, projectRef: `team.${key}` });
+
+    sentPaths = [];
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+    // Issue keys stay `KEY-n`; every project request names the team's project.
+    expect(env.service.data.issues(id, "all").map((i) => i.key)).toEqual([`${key}-1`]);
+    const projectPaths = sentPaths.filter((p) => p.startsWith("/projects/"));
+    expect(projectPaths.length).toBeGreaterThan(0);
+    expect(projectPaths.every((p) => p.startsWith(`/projects/team.${key}`))).toBe(true);
+
+    // The other team's project with the same key is another source: confirmed reset.
+    await expect(
+      service.set(id, {
+        tracker: { kind: "itsaplan", projectKey: `ops.${key}` },
+        confirmReset: false,
+      }),
+    ).rejects.toMatchObject({ code: "tracker_reset_required" });
+  });
+
+  it("a unique key stays bare, so re-saving a tracker saved before refs needs no reset", async () => {
+    const id = env.localProject.id;
+    const old = { ...env.localProject, tracker: itsaplanTracker(fake), updatedAt: ts };
+    env.store.append([{ type: "project.updated", sessionId: null, payload: { project: old } }]);
+
+    const saved = await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${fake.projectKey}`, missingLabels: "skip" },
+      confirmReset: false,
+    });
+    expect(saved.reset).toBe(false);
+    expect(saved.tracker).not.toHaveProperty("projectRef");
   });
 });
 

@@ -313,12 +313,15 @@ export class ItsaplanSync {
   }
 }
 
-/** The itsaplan project key (`CDEN`) a CodeDen project tracks. */
+/**
+ * How requests name the itsaplan project a CodeDen project tracks: its ref (`team.CDEN`) when
+ * several teams use the key, else its key (`CDEN`).
+ */
 function projectKeyOf(project: Project): string {
   if (project.tracker?.kind !== "itsaplan") {
     throw new ServiceError(409, "itsaplan_not_configured", `${project.name} doesn't use itsaplan`);
   }
-  return project.tracker.projectKey;
+  return project.tracker.projectRef ?? project.tracker.projectKey;
 }
 
 /** Whether the cached project data knows every id the issue (and its creator) points at. */

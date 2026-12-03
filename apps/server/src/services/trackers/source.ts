@@ -16,7 +16,8 @@ function trackerSourceKey(
       return github ? `github ${github.owner}/${github.repo}`.toLowerCase() : null;
     case "itsaplan": {
       const url = new URL(tracker.baseUrl);
-      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${tracker.projectKey}`;
+      const project = tracker.projectRef ?? tracker.projectKey;
+      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${project}`;
     }
   }
 }

@@ -141,6 +141,12 @@ export const ProjectTracker = z
       kind: z.literal("itsaplan"),
       baseUrl: z.url(),
       projectKey: z.string().min(1),
+      /**
+       * `<teamRef>.<key>` (itsaplan's project `ref`), set when several of the account's teams
+       * use `projectKey`, so requests name the right project. Requests use it when present; issue
+       * keys (`KEY-12`) keep using `projectKey`. Absent on trackers saved before it existed.
+       */
+      projectRef: z.string().min(1).optional(),
       identity: ItsaplanIdentity,
       missingLabels: z.enum(["create", "skip"]),
       typeOverrides: TrackerTypeOverrides.optional(),

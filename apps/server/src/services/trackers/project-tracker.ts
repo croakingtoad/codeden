@@ -105,21 +105,13 @@ export class ProjectTrackerService {
       );
     }
     const before = current.tracker?.kind === "itsaplan" ? current.tracker : null;
-    if (before?.projectKey !== choice.projectKey || !sameUrl(before.baseUrl, baseUrl)) {
-      const projects = await this.deps.itsaplan.projects();
-      if (!projects.some((p) => p.key === choice.projectKey)) {
-        throw new ServiceError(
-          422,
-          "itsaplan_project_not_found",
-          `The connected itsaplan account can't see a project ${choice.projectKey}`,
-        );
-      }
-    }
+    const picked = await this.resolve(choice.projectKey);
     const options = trackerOptions(current.tracker);
     return {
       kind: "itsaplan",
       baseUrl,
-      projectKey: choice.projectKey,
+      projectKey: picked.projectKey,
+      ...(picked.projectRef && { projectRef: picked.projectRef }),
       identity: before?.identity ?? (await this.savedIdentity()),
       missingLabels: choice.missingLabels ?? options.missingLabels,
       typeOverrides: choice.typeOverrides ?? options.typeOverrides,
@@ -127,6 +119,32 @@ export class ProjectTrackerService {
       advancePhasesAutomatically:
         choice.advancePhasesAutomatically ?? options.advancePhasesAutomatically,
     };
+  }
+
+  /**
+   * The itsaplan project a key or ref names, among those the saved key can see (checked on every
+   * save, so a key that became shared is caught). The ref is kept only when several teams use
+   * the key: a unique key stays bare, so trackers saved before refs keep their source (FR-S11).
+   */
+  private async resolve(keyOrRef: string): Promise<{ projectKey: string; projectRef?: string }> {
+    const visible = await this.deps.itsaplan.projects();
+    const matches = visible.filter((p) => p.ref === keyOrRef || p.key === keyOrRef);
+    const [picked] = matches;
+    if (!picked) {
+      throw new ServiceError(
+        422,
+        "itsaplan_project_not_found",
+        `The connected itsaplan account can't see a project ${keyOrRef}`,
+      );
+    }
+    if (matches.length > 1) {
+      throw conflict(
+        `Several itsaplan teams have a project ${keyOrRef}: pick one of ${matches.map((p) => p.ref).join(", ")}`,
+        "itsaplan_project_ambiguous",
+      );
+    }
+    const shared = visible.filter((p) => p.key === picked.key).length > 1;
+    return shared ? { projectKey: picked.key, projectRef: picked.ref } : { projectKey: picked.key };
   }
 
   /** The account of the saved key: CodeDen writes as it until CDEN-32's identity picker. */

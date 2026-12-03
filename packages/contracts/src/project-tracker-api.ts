@@ -15,8 +15,12 @@ export const ProjectTrackerChoice = z
     z.object({ kind: z.literal("github") }),
     z.object({
       kind: z.literal("itsaplan"),
-      /** From `GET /api/integrations/itsaplan/projects`. */
-      projectKey: z.string().trim().min(1).max(100),
+      /**
+       * A project from `GET /api/integrations/itsaplan/projects`: its `key`, or its `ref`
+       * (`<teamRef>.<key>`). A key that several teams use is refused (409
+       * `itsaplan_project_ambiguous`): send the ref instead.
+       */
+      projectKey: z.string().trim().min(1).max(200),
       missingLabels: z.enum(["create", "skip"]).optional(),
       typeOverrides: TrackerTypeOverrides.optional(),
       workAheadOfPhase: z.boolean().optional(),
