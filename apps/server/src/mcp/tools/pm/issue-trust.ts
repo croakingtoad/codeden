@@ -31,7 +31,7 @@ export function issuesNamed(input: { issueNumber?: number; workKey?: string }): 
 
 /**
  * Refuse to start a session on issues whose author isn't trusted (the rule triage uses), unless
- * the user asked for it in this turn. Projects without GitHub issues have no outside authors.
+ * the user asked for it in this turn. Projects without an issue tracker have no outside authors.
  */
 export async function assertMayStartOnIssues(
   services: AppServices,
@@ -39,7 +39,7 @@ export async function assertMayStartOnIssues(
   project: Project,
   numbers: number[],
 ): Promise<void> {
-  if (project.kind !== "github" || numbers.length === 0) return;
+  if (numbers.length === 0 || !services.trackers.forProject(project)) return;
   if (userAskedThisTurn(services, caller)) return;
   for (const number of numbers) {
     const trust = await services.automations.triage.issueAuthorTrust(project, number);

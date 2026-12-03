@@ -1,8 +1,8 @@
 import type {
-  GithubIssue,
-  GithubIssueDetails,
   Project,
   ScheduledRun,
+  TrackerIssue,
+  TrackerIssueDetails,
   TriageIssueRequest,
   TriageIssueResult,
 } from "@codeden/contracts";
@@ -10,26 +10,34 @@ import type { z } from "zod";
 import { ServiceError } from "../errors";
 
 /**
- * Seams the orchestration tools call for work owned elsewhere: GitHub issues (backed by
- * `GithubService` through `GithubServicePort`) and automations (schedules, runs). The stubs
- * keep the PM tools honest where no implementation is wired into `createServices`.
+ * Seams the orchestration tools call for work owned elsewhere: issues (backed by each project's
+ * tracker through `TrackerIssuesPort`) and automations (schedules, runs). The stubs keep the PM
+ * tools honest where no implementation is wired into `createServices`.
  */
 
 /** Issue triage input (the PM's `triage_issue`); defaults are applied by the contract. */
 export type TriageRequest = z.input<typeof TriageIssueRequest>;
 
-/** GitHub issue operations the PM tools need. Only called for `github` projects. */
-export interface GithubPort {
-  listIssues(
-    project: Project,
-    query: { state?: "open" | "closed" | "all"; labels?: string[]; limit?: number },
-  ): Promise<GithubIssue[]>;
-  getIssue(project: Project, number: number): Promise<GithubIssueDetails>;
+export interface IssueQuery {
+  state?: "open" | "closed" | "all";
+  labels?: string[];
+  limit?: number;
+}
+
+export interface NewIssue {
+  title: string;
+  body: string;
+  labels?: string[];
+}
+
+/** Issue operations the PM and agent tools need, for any tracker. */
+export interface IssuesPort {
+  listIssues(project: Project, query: IssueQuery): Promise<TrackerIssue[]>;
+  getIssue(project: Project, number: number): Promise<TrackerIssueDetails>;
   triageIssue(project: Project, number: number, triage: TriageRequest): Promise<TriageIssueResult>;
-  createIssue(
-    project: Project,
-    issue: { title: string; body: string; labels?: string[] },
-  ): Promise<GithubIssue>;
+  createIssue(project: Project, issue: NewIssue): Promise<TrackerIssue>;
+  /** A comment on an issue (or a GitHub PR conversation); `key` names it (`#12`, `PROJ-12`). */
+  comment(project: Project, number: number, body: string): Promise<{ key: string; url: string }>;
 }
 
 /** Automation scheduling the PM tools and the status digest need (§8.4, §10). */
@@ -46,19 +54,22 @@ export interface AutomationPort {
 const unavailable = (what: string, code: string) =>
   new ServiceError(503, code, `${what} is not available in this CodeDen build yet.`);
 
-/** GitHub stub: every call fails with `github_unavailable`. */
-export class UnavailableGithubPort implements GithubPort {
-  async listIssues(): Promise<GithubIssue[]> {
-    throw unavailable("GitHub sync", "github_unavailable");
+/** Issues stub: every call fails with `issues_unavailable`. */
+export class UnavailableIssuesPort implements IssuesPort {
+  async listIssues(): Promise<TrackerIssue[]> {
+    throw unavailable("Issue tracking", "issues_unavailable");
   }
-  async getIssue(): Promise<GithubIssueDetails> {
-    throw unavailable("GitHub sync", "github_unavailable");
+  async getIssue(): Promise<TrackerIssueDetails> {
+    throw unavailable("Issue tracking", "issues_unavailable");
   }
   async triageIssue(): Promise<TriageIssueResult> {
-    throw unavailable("GitHub sync", "github_unavailable");
+    throw unavailable("Issue tracking", "issues_unavailable");
   }
-  async createIssue(): Promise<GithubIssue> {
-    throw unavailable("GitHub sync", "github_unavailable");
+  async createIssue(): Promise<TrackerIssue> {
+    throw unavailable("Issue tracking", "issues_unavailable");
+  }
+  async comment(): Promise<{ key: string; url: string }> {
+    throw unavailable("Issue tracking", "issues_unavailable");
   }
 }
 

@@ -1,0 +1,1717 @@
+{
+  "description": "Event log recorded on CodeDen v0.7.12 (caebbedd) against a throwaway private GitHub repo. Logins, repo names and local paths are replaced.",
+  "events": [
+    {
+      "seq": 7,
+      "type": "project.created",
+      "sessionId": null,
+      "ts": "2026-12-01T16:38:02.966Z",
+      "payload": {
+        "project": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "name": "parity-sandbox",
+          "slug": "parity-sandbox",
+          "path": "/workspace/parity-sandbox",
+          "isGitRepo": true,
+          "defaultBranch": "main",
+          "defaultProvider": "fake",
+          "defaultModel": null,
+          "defaultEffort": null,
+          "autonomy": null,
+          "autonomyMode": "assisted",
+          "visionPath": ".codeden/VISION.md",
+          "factoryLimits": {
+            "maxConcurrentSessions": 2,
+            "maxMergesPerDay": 5,
+            "dailyBudget": {},
+            "itemBudget": {},
+            "budgetScope": "factory",
+            "pauseAfterConsecutiveFailures": 3,
+            "protectedPaths": [],
+            "allowDeploys": false,
+            "autoMerge": false,
+            "mergePolicy": "fast",
+            "trustedAuthors": []
+          },
+          "killSwitch": false,
+          "timezone": null,
+          "agentCiEnv": true,
+          "execution": {
+            "backend": "local"
+          },
+          "pinned": false,
+          "sortOrder": 1,
+          "createdAt": "2026-12-01T16:38:02.966Z",
+          "updatedAt": "2026-12-01T16:38:02.966Z",
+          "archivedAt": null,
+          "kind": "github",
+          "github": {
+            "owner": "parity-owner",
+            "repo": "parity-sandbox",
+            "remoteUrl": "https://github.com/parity-owner/parity-sandbox.git",
+            "defaultBranch": "main"
+          }
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "type": "github.synced",
+      "sessionId": null,
+      "ts": "2026-12-01T16:38:07.906Z",
+      "payload": {
+        "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+        "issues": [
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 2,
+            "title": "Pre-import issue B",
+            "state": "open",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+            "labels": [],
+            "author": "parity-owner",
+            "body": "Also exists before the first import.",
+            "comments": 0,
+            "createdAt": "2026-12-01T16:36:18Z",
+            "updatedAt": "2026-12-01T16:36:18Z",
+            "closedAt": null,
+            "stateReason": null,
+            "sessionIds": []
+          },
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 1,
+            "title": "Pre-import issue A",
+            "state": "open",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/1",
+            "labels": ["parity-bug"],
+            "author": "parity-owner",
+            "body": "Exists before CodeDen's first import.",
+            "comments": 0,
+            "createdAt": "2026-12-01T16:36:17Z",
+            "updatedAt": "2026-12-01T16:36:17Z",
+            "closedAt": null,
+            "stateReason": null,
+            "sessionIds": []
+          }
+        ],
+        "prs": []
+      }
+    },
+    {
+      "seq": 19,
+      "type": "issue.opened",
+      "sessionId": null,
+      "ts": "2026-12-01T16:39:07.793Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 3,
+          "title": "Parity: new bug with label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Opened after import, labelled parity-bug.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:38:57Z",
+          "updatedAt": "2026-12-01T16:38:57Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        }
+      }
+    },
+    {
+      "seq": 20,
+      "type": "issue.opened",
+      "sessionId": null,
+      "ts": "2026-12-01T16:39:07.793Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 4,
+          "title": "Parity: new issue without label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/4",
+          "labels": [],
+          "author": "parity-owner",
+          "body": "Opened after import, no label.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:38:58Z",
+          "updatedAt": "2026-12-01T16:38:58Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        }
+      }
+    },
+    {
+      "seq": 21,
+      "type": "issue.labeled",
+      "sessionId": null,
+      "ts": "2026-12-01T16:39:07.793Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 2,
+          "title": "Pre-import issue B (renamed)",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+          "labels": ["needs-triage"],
+          "author": "parity-owner",
+          "body": "Also exists before the first import.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:36:18Z",
+          "updatedAt": "2026-12-01T16:39:03Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "added": ["needs-triage"]
+      }
+    },
+    {
+      "seq": 22,
+      "type": "issue.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:39:07.793Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 2,
+          "title": "Pre-import issue B (renamed)",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+          "labels": ["needs-triage"],
+          "author": "parity-owner",
+          "body": "Also exists before the first import.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:36:18Z",
+          "updatedAt": "2026-12-01T16:39:03Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "changes": ["title"]
+      }
+    },
+    {
+      "seq": 26,
+      "type": "session.created",
+      "sessionId": "d51896ed-aae3-4280-b4be-a1f9f31369ff",
+      "ts": "2026-12-01T16:39:07.818Z",
+      "payload": {
+        "session": {
+          "id": "d51896ed-aae3-4280-b4be-a1f9f31369ff",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "automation",
+            "id": "d5f05c9c-c3f9-4009-965d-c2ff758a0a49"
+          },
+          "purpose": "P-opened-labelfilter #3",
+          "workKey": "automation:p-opened:3",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "P-opened-labelfilter",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 3,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+            "title": "Parity: new bug with label"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:39:07.818Z",
+          "updatedAt": "2026-12-01T16:39:07.818Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 27,
+      "type": "session.created",
+      "sessionId": "77cc2f75-eae6-48a8-8552-8a50dac5d391",
+      "ts": "2026-12-01T16:39:07.821Z",
+      "payload": {
+        "session": {
+          "id": "77cc2f75-eae6-48a8-8552-8a50dac5d391",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "automation",
+            "id": "897087e2-8049-495e-b4c3-203438e7961c"
+          },
+          "purpose": "P-labeled-needs-triage #2",
+          "workKey": "automation:p-labeled:2",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "P-labeled-needs-triage",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 2,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+            "title": "Pre-import issue B (renamed)"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:39:07.820Z",
+          "updatedAt": "2026-12-01T16:39:07.820Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 344,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:41:17.922Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 4,
+          "title": "Parity: new issue without label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/4",
+          "labels": [],
+          "author": "parity-owner",
+          "body": "Opened after import, no label.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:38:58Z",
+          "updatedAt": "2026-12-01T16:40:59Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318026988,
+            "author": "parity-owner",
+            "body": "Second human comment, isolated test.",
+            "createdAt": "2026-12-01T16:40:59Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/4#issuecomment-7318026988",
+            "fromCodeden": false
+          }
+        ]
+      }
+    },
+    {
+      "seq": 345,
+      "type": "session.created",
+      "sessionId": "cc2723f2-23a7-4691-ad72-b7b76cf9730a",
+      "ts": "2026-12-01T16:41:17.927Z",
+      "payload": {
+        "session": {
+          "id": "cc2723f2-23a7-4691-ad72-b7b76cf9730a",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "automation",
+            "id": "5d072f37-1050-4010-8f3e-c6a3a6a4c6c7"
+          },
+          "purpose": "P-commented-author-parity-owner #4",
+          "workKey": "automation:p-commented:4",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "P-commented-author-parity-owner",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 4,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/4",
+            "title": "Parity: new issue without label"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:41:17.927Z",
+          "updatedAt": "2026-12-01T16:41:17.927Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 438,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:01.233Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 3,
+          "title": "Parity: new bug with label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Opened after import, labelled parity-bug.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:38:57Z",
+          "updatedAt": "2026-12-01T16:43:00Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": []
+      }
+    },
+    {
+      "seq": 439,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:02.002Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 4,
+          "title": "Parity: new issue without label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/4",
+          "labels": [],
+          "author": "parity-owner",
+          "body": "Opened after import, no label.",
+          "comments": 2,
+          "createdAt": "2026-12-01T16:38:58Z",
+          "updatedAt": "2026-12-01T16:43:01Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": []
+      }
+    },
+    {
+      "seq": 440,
+      "type": "issue.opened",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:02.758Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 5,
+          "title": "Parity: created by PM tool",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Created through create_issue.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:43:02Z",
+          "updatedAt": "2026-12-01T16:43:02Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        }
+      }
+    },
+    {
+      "seq": 442,
+      "type": "session.created",
+      "sessionId": "e4a8912f-12ef-4010-94fc-3aa9deb82ae5",
+      "ts": "2026-12-01T16:43:02.764Z",
+      "payload": {
+        "session": {
+          "id": "e4a8912f-12ef-4010-94fc-3aa9deb82ae5",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "automation",
+            "id": "d5f05c9c-c3f9-4009-965d-c2ff758a0a49"
+          },
+          "purpose": "P-opened-labelfilter #5",
+          "workKey": "automation:p-opened:5",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "P-opened-labelfilter",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 5,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+            "title": "Parity: created by PM tool"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:43:02.764Z",
+          "updatedAt": "2026-12-01T16:43:02.764Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 656,
+      "type": "issue.labeled",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:25.118Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 5,
+          "title": "Parity: created by PM tool",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+          "labels": ["parity-bug", "out-of-scope"],
+          "author": "parity-owner",
+          "body": "Created through create_issue.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:43:02Z",
+          "updatedAt": "2026-12-01T16:43:24Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "added": ["out-of-scope"]
+      }
+    },
+    {
+      "seq": 657,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:27.352Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 5,
+          "title": "Parity: created by PM tool",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+          "labels": ["parity-bug", "out-of-scope"],
+          "author": "parity-owner",
+          "body": "Created through create_issue.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:43:02Z",
+          "updatedAt": "2026-12-01T16:43:26Z",
+          "closedAt": "2026-12-01T16:43:26Z",
+          "stateReason": "not_planned",
+          "sessionIds": []
+        },
+        "comments": []
+      }
+    },
+    {
+      "seq": 658,
+      "type": "issue.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:27.352Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 5,
+          "title": "Parity: created by PM tool",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+          "labels": ["parity-bug", "out-of-scope"],
+          "author": "parity-owner",
+          "body": "Created through create_issue.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:43:02Z",
+          "updatedAt": "2026-12-01T16:43:26Z",
+          "closedAt": "2026-12-01T16:43:26Z",
+          "stateReason": "not_planned",
+          "sessionIds": []
+        },
+        "changes": ["state"]
+      }
+    },
+    {
+      "seq": 660,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:43:27.953Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 1,
+          "title": "Pre-import issue A",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/1",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Exists before CodeDen's first import.",
+          "comments": 2,
+          "createdAt": "2026-12-01T16:36:17Z",
+          "updatedAt": "2026-12-01T16:43:03Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7317963080,
+            "author": "parity-owner",
+            "body": "A human comment from the repo owner.",
+            "createdAt": "2026-12-01T16:39:01Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/1#issuecomment-7317963080",
+            "fromCodeden": false
+          },
+          {
+            "id": 7318094468,
+            "author": "parity-owner",
+            "body": "Comment from CodeDen PM via comment_on_issue.",
+            "createdAt": "2026-12-01T16:43:03Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/1#issuecomment-7318094468",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 661,
+      "type": "session.created",
+      "sessionId": "09a5ace4-12ff-49de-82b5-20f58fa9ebec",
+      "ts": "2026-12-01T16:43:27.957Z",
+      "payload": {
+        "session": {
+          "id": "09a5ace4-12ff-49de-82b5-20f58fa9ebec",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "automation",
+            "id": "5d072f37-1050-4010-8f3e-c6a3a6a4c6c7"
+          },
+          "purpose": "P-commented-author-parity-owner #1",
+          "workKey": "automation:p-commented:1",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "P-commented-author-parity-owner",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 1,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/1",
+            "title": "Pre-import issue A"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:43:27.957Z",
+          "updatedAt": "2026-12-01T16:43:27.957Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 768,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:45:37.970Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 2,
+          "title": "Pre-import issue B (renamed)",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+          "labels": ["needs-triage"],
+          "author": "parity-owner",
+          "body": "Also exists before the first import.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:36:18Z",
+          "updatedAt": "2026-12-01T16:44:51Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318151034,
+            "author": "parity-owner",
+            "body": "Isolated CodeDen comment (parity own-comment check).",
+            "createdAt": "2026-12-01T16:44:51Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/2#issuecomment-7318151034",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 769,
+      "type": "session.created",
+      "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+      "ts": "2026-12-01T16:46:17.610Z",
+      "payload": {
+        "session": {
+          "id": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "user"
+          },
+          "purpose": "Resolve #3: Parity: new bug with label",
+          "workKey": "issue:3",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "#3 Parity: new bug with label",
+          "provider": "fake",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 3,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+            "title": "Parity: new bug with label"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:46:17.610Z",
+          "updatedAt": "2026-12-01T16:46:17.610Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 833,
+      "type": "pr.opened",
+      "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+      "ts": "2026-12-01T16:46:43.421Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:6",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 6,
+          "title": "Parity: fix #3",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/6",
+          "author": "parity-owner",
+          "headBranch": "codeden/3-parity-new-bug-with-7841",
+          "baseBranch": "main",
+          "headSha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "mergeable",
+          "linkedIssues": [3],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+              "message": "Parity fix for #3"
+            }
+          ],
+          "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+          "createdAt": "2026-12-01T16:46:35Z",
+          "updatedAt": "2026-12-01T16:46:35Z",
+          "mergedAt": null,
+          "closedAt": null
+        }
+      }
+    },
+    {
+      "seq": 837,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:47:03.565Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 3,
+          "title": "Parity: new bug with label",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Opened after import, labelled parity-bug.",
+          "comments": 2,
+          "createdAt": "2026-12-01T16:38:57Z",
+          "updatedAt": "2026-12-01T16:46:46Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318215692,
+            "author": "parity-owner",
+            "body": "### Evidence from CodeDen\n\nParity check of attach_evidence.\n\n- [parity-fix-3.txt](https://github.com/parity-owner/parity-sandbox/blob/83862863fc174a8ceb6d4644d0d557d48eaef82f/issue-3/784171ce-21dc-46f6-a230-5f3fcd07c9c0/parity-fix-3.txt?raw=true): parity file\n\n<details><summary>Test output</summary>\n\n```text\n1 passed\n```\n\n</details>\n\n<sub>Posted by CodeDen session #3 Parity: new bug with label (`784171ce-21dc-46f6-a230-5f3fcd07c9c0`)</sub>",
+            "createdAt": "2026-12-01T16:46:46Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/3#issuecomment-7318215692",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 838,
+      "type": "pr.merged",
+      "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+      "ts": "2026-12-01T16:48:08.751Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:6",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 6,
+          "title": "Parity: fix #3",
+          "state": "merged",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/6",
+          "author": "parity-owner",
+          "headBranch": "codeden/3-parity-new-bug-with-7841",
+          "baseBranch": "main",
+          "headSha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [3],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+              "message": "Parity fix for #3"
+            }
+          ],
+          "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+          "createdAt": "2026-12-01T16:46:35Z",
+          "updatedAt": "2026-12-01T16:48:07Z",
+          "mergedAt": "2026-12-01T16:48:07Z",
+          "closedAt": "2026-12-01T16:48:07Z"
+        }
+      }
+    },
+    {
+      "seq": 839,
+      "type": "pr.updated",
+      "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+      "ts": "2026-12-01T16:48:08.751Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:6",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 6,
+          "title": "Parity: fix #3",
+          "state": "merged",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/6",
+          "author": "parity-owner",
+          "headBranch": "codeden/3-parity-new-bug-with-7841",
+          "baseBranch": "main",
+          "headSha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [3],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+              "message": "Parity fix for #3"
+            }
+          ],
+          "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+          "createdAt": "2026-12-01T16:46:35Z",
+          "updatedAt": "2026-12-01T16:48:07Z",
+          "mergedAt": "2026-12-01T16:48:07Z",
+          "closedAt": "2026-12-01T16:48:07Z"
+        },
+        "changes": ["mergeable"]
+      }
+    },
+    {
+      "seq": 845,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:48:23.866Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 3,
+          "title": "Parity: new bug with label",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Opened after import, labelled parity-bug.",
+          "comments": 3,
+          "createdAt": "2026-12-01T16:38:57Z",
+          "updatedAt": "2026-12-01T16:48:09Z",
+          "closedAt": "2026-12-01T16:48:08Z",
+          "stateReason": "completed",
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318255922,
+            "author": "parity-owner",
+            "body": "Resolved by #6, merged at 2026-12-01T16:48:07Z.\n\n<sub>CodeDen session #3 Parity: new bug with label (`784171ce-21dc-46f6-a230-5f3fcd07c9c0`)</sub>",
+            "createdAt": "2026-12-01T16:48:09Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/3#issuecomment-7318255922",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 846,
+      "type": "issue.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:48:23.866Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 3,
+          "title": "Parity: new bug with label",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+          "labels": ["parity-bug"],
+          "author": "parity-owner",
+          "body": "Opened after import, labelled parity-bug.",
+          "comments": 3,
+          "createdAt": "2026-12-01T16:38:57Z",
+          "updatedAt": "2026-12-01T16:48:09Z",
+          "closedAt": "2026-12-01T16:48:08Z",
+          "stateReason": "completed",
+          "sessionIds": []
+        },
+        "changes": ["state"]
+      }
+    },
+    {
+      "seq": 847,
+      "type": "project.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:49:14.272Z",
+      "payload": {
+        "project": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "name": "parity-sandbox",
+          "slug": "parity-sandbox",
+          "path": "/workspace/parity-sandbox",
+          "isGitRepo": true,
+          "defaultBranch": "main",
+          "defaultProvider": "fake",
+          "defaultModel": null,
+          "defaultEffort": null,
+          "autonomy": null,
+          "autonomyMode": "assisted",
+          "visionPath": ".codeden/VISION.md",
+          "factoryLimits": {
+            "maxConcurrentSessions": 2,
+            "maxMergesPerDay": 5,
+            "dailyBudget": {},
+            "itemBudget": {},
+            "budgetScope": "factory",
+            "pauseAfterConsecutiveFailures": 3,
+            "protectedPaths": [],
+            "allowDeploys": false,
+            "autoMerge": false,
+            "mergePolicy": "fast",
+            "trustedAuthors": []
+          },
+          "killSwitch": false,
+          "timezone": null,
+          "agentCiEnv": true,
+          "execution": {
+            "backend": "local"
+          },
+          "pinned": false,
+          "sortOrder": 1,
+          "createdAt": "2026-12-01T16:38:02.966Z",
+          "updatedAt": "2026-12-01T16:49:14.272Z",
+          "archivedAt": null,
+          "kind": "github",
+          "github": {
+            "owner": "parity-owner",
+            "repo": "parity-sandbox",
+            "remoteUrl": "https://github.com/parity-owner/parity-sandbox.git",
+            "defaultBranch": "main"
+          }
+        }
+      }
+    },
+    {
+      "seq": 848,
+      "type": "github.synced",
+      "sessionId": null,
+      "ts": "2026-12-01T16:49:15.552Z",
+      "payload": {
+        "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+        "issues": [
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 4,
+            "title": "Parity: new issue without label",
+            "state": "open",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/4",
+            "labels": [],
+            "author": "parity-owner",
+            "body": "Opened after import, no label.",
+            "comments": 2,
+            "createdAt": "2026-12-01T16:38:58Z",
+            "updatedAt": "2026-12-01T16:43:01Z",
+            "closedAt": null,
+            "stateReason": null,
+            "sessionIds": []
+          },
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 2,
+            "title": "Pre-import issue B (renamed)",
+            "state": "open",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/2",
+            "labels": ["needs-triage"],
+            "author": "parity-owner",
+            "body": "Also exists before the first import.",
+            "comments": 1,
+            "createdAt": "2026-12-01T16:36:18Z",
+            "updatedAt": "2026-12-01T16:44:51Z",
+            "closedAt": null,
+            "stateReason": null,
+            "sessionIds": []
+          },
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 1,
+            "title": "Pre-import issue A",
+            "state": "open",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/1",
+            "labels": ["parity-bug"],
+            "author": "parity-owner",
+            "body": "Exists before CodeDen's first import.",
+            "comments": 2,
+            "createdAt": "2026-12-01T16:36:17Z",
+            "updatedAt": "2026-12-01T16:43:03Z",
+            "closedAt": null,
+            "stateReason": null,
+            "sessionIds": []
+          },
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 3,
+            "title": "Parity: new bug with label",
+            "state": "closed",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/3",
+            "labels": ["parity-bug"],
+            "author": "parity-owner",
+            "body": "Opened after import, labelled parity-bug.",
+            "comments": 3,
+            "createdAt": "2026-12-01T16:38:57Z",
+            "updatedAt": "2026-12-01T16:48:09Z",
+            "closedAt": "2026-12-01T16:48:08Z",
+            "stateReason": "completed",
+            "sessionIds": []
+          },
+          {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 5,
+            "title": "Parity: created by PM tool",
+            "state": "closed",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/5",
+            "labels": ["parity-bug", "out-of-scope"],
+            "author": "parity-owner",
+            "body": "Created through create_issue.",
+            "comments": 1,
+            "createdAt": "2026-12-01T16:43:02Z",
+            "updatedAt": "2026-12-01T16:43:26Z",
+            "closedAt": "2026-12-01T16:43:26Z",
+            "stateReason": "not_planned",
+            "sessionIds": []
+          }
+        ],
+        "prs": [
+          {
+            "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:6",
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+            "number": 6,
+            "title": "Parity: fix #3",
+            "state": "merged",
+            "url": "https://github.com/parity-owner/parity-sandbox/pull/6",
+            "author": "parity-owner",
+            "headBranch": "codeden/3-parity-new-bug-with-7841",
+            "baseBranch": "main",
+            "headSha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+            "checks": {
+              "state": "none",
+              "total": 0,
+              "passed": 0,
+              "failed": 0,
+              "pending": 0,
+              "checks": []
+            },
+            "reviewDecision": "none",
+            "reviews": [],
+            "mergeable": "unknown",
+            "linkedIssues": [3],
+            "requestedReviewers": [],
+            "commits": [
+              {
+                "sha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+                "message": "Parity fix for #3"
+              }
+            ],
+            "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+            "createdAt": "2026-12-01T16:46:35Z",
+            "updatedAt": "2026-12-01T16:48:07Z",
+            "mergedAt": "2026-12-01T16:48:07Z",
+            "closedAt": "2026-12-01T16:48:07Z"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 849,
+      "type": "pr.updated",
+      "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+      "ts": "2026-12-01T16:49:15.552Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:6",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 6,
+          "title": "Parity: fix #3",
+          "state": "merged",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/6",
+          "author": "parity-owner",
+          "headBranch": "codeden/3-parity-new-bug-with-7841",
+          "baseBranch": "main",
+          "headSha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [3],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "9f8be422933a769f20566fb8e40ecc48bbe4e947",
+              "message": "Parity fix for #3"
+            }
+          ],
+          "sessionId": "784171ce-21dc-46f6-a230-5f3fcd07c9c0",
+          "createdAt": "2026-12-01T16:46:35Z",
+          "updatedAt": "2026-12-01T16:48:07Z",
+          "mergedAt": "2026-12-01T16:48:07Z",
+          "closedAt": "2026-12-01T16:48:07Z"
+        },
+        "changes": ["sessionId"]
+      }
+    },
+    {
+      "seq": 851,
+      "type": "issue.opened",
+      "sessionId": null,
+      "ts": "2026-12-01T16:50:17.942Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": [],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:49:56Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        }
+      }
+    },
+    {
+      "seq": 937,
+      "type": "issue.labeled",
+      "sessionId": null,
+      "ts": "2026-12-01T16:52:28.024Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": ["codeden-factory"],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:51:22Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "added": ["codeden-factory"]
+      }
+    },
+    {
+      "seq": 938,
+      "type": "project.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:52:38.599Z",
+      "payload": {
+        "project": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "name": "parity-sandbox",
+          "slug": "parity-sandbox",
+          "path": "/workspace/parity-sandbox",
+          "isGitRepo": true,
+          "defaultBranch": "main",
+          "defaultProvider": "fake",
+          "defaultModel": null,
+          "defaultEffort": null,
+          "autonomy": null,
+          "autonomyMode": "software_factory",
+          "visionPath": ".codeden/VISION.md",
+          "factoryLimits": {
+            "maxConcurrentSessions": 2,
+            "maxMergesPerDay": 5,
+            "dailyBudget": {
+              "usd": 1
+            },
+            "itemBudget": {},
+            "budgetScope": "factory",
+            "pauseAfterConsecutiveFailures": 3,
+            "protectedPaths": [],
+            "allowDeploys": false,
+            "autoMerge": true,
+            "mergePolicy": "fast",
+            "trustedAuthors": ["parity-owner"]
+          },
+          "killSwitch": false,
+          "timezone": null,
+          "agentCiEnv": true,
+          "execution": {
+            "backend": "local"
+          },
+          "pinned": false,
+          "sortOrder": 1,
+          "createdAt": "2026-12-01T16:38:02.966Z",
+          "updatedAt": "2026-12-01T16:52:38.599Z",
+          "archivedAt": null,
+          "kind": "github",
+          "github": {
+            "owner": "parity-owner",
+            "repo": "parity-sandbox",
+            "remoteUrl": "https://github.com/parity-owner/parity-sandbox.git",
+            "defaultBranch": "main"
+          }
+        }
+      }
+    },
+    {
+      "seq": 942,
+      "type": "issue.labeled",
+      "sessionId": null,
+      "ts": "2026-12-01T16:52:42.477Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": ["codeden-factory", "factory:docs"],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 0,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:52:41Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "added": ["factory:docs"]
+      }
+    },
+    {
+      "seq": 943,
+      "type": "session.created",
+      "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+      "ts": "2026-12-01T16:52:43.122Z",
+      "payload": {
+        "session": {
+          "id": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "role": "agent",
+          "parentSessionId": null,
+          "startedBy": {
+            "kind": "pm",
+            "id": "factory"
+          },
+          "purpose": "Factory (docs): Factory: fix typo in README",
+          "workKey": "issue:7",
+          "scope": {
+            "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d"
+          },
+          "progress": null,
+          "title": "Factory: fix typo in README",
+          "provider": "claude",
+          "model": null,
+          "effort": null,
+          "autonomy": "auto",
+          "planMode": false,
+          "checks": null,
+          "status": "starting",
+          "cwd": "/workspace/parity-sandbox",
+          "worktreePath": null,
+          "branch": null,
+          "baseBranch": null,
+          "issue": {
+            "number": 7,
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+            "title": "Factory: fix typo in README"
+          },
+          "pr": null,
+          "resumeToken": null,
+          "runnerId": null,
+          "automationRunId": null,
+          "rootThreadId": null,
+          "createdAt": "2026-12-01T16:52:43.121Z",
+          "updatedAt": "2026-12-01T16:52:43.121Z",
+          "endedAt": null
+        }
+      }
+    },
+    {
+      "seq": 1136,
+      "type": "pr.opened",
+      "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+      "ts": "2026-12-01T16:52:59.533Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:8",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 8,
+          "title": "docs: add 'Parity sandbox.' line to README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/8",
+          "author": "parity-owner",
+          "headBranch": "codeden/factory-fix-typo-in-readme-52a0",
+          "baseBranch": "main",
+          "headSha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [7],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+              "message": "docs: add 'Parity sandbox.' line to README"
+            }
+          ],
+          "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+          "createdAt": "2026-12-01T16:52:58Z",
+          "updatedAt": "2026-12-01T16:52:58Z",
+          "mergedAt": null,
+          "closedAt": null
+        }
+      }
+    },
+    {
+      "seq": 1216,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:53:03.397Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": ["codeden-factory", "factory:docs"],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 1,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:52:59Z",
+          "closedAt": null,
+          "stateReason": null,
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318385526,
+            "author": "parity-owner",
+            "body": "**CodeDen software factory**: classified as a **docs** (high confidence). The issue asks only to fix a README typo and append a line to the README, which is a documentation-only change.\n\nNext: Implement docs change → Merge.",
+            "createdAt": "2026-12-01T16:52:42Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/7#issuecomment-7318385526",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 1217,
+      "type": "pr.updated",
+      "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+      "ts": "2026-12-01T16:53:03.397Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:8",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 8,
+          "title": "docs: add 'Parity sandbox.' line to README",
+          "state": "open",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/8",
+          "author": "parity-owner",
+          "headBranch": "codeden/factory-fix-typo-in-readme-52a0",
+          "baseBranch": "main",
+          "headSha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "mergeable",
+          "linkedIssues": [7],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+              "message": "docs: add 'Parity sandbox.' line to README"
+            }
+          ],
+          "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+          "createdAt": "2026-12-01T16:52:58Z",
+          "updatedAt": "2026-12-01T16:53:02Z",
+          "mergedAt": null,
+          "closedAt": null
+        },
+        "changes": ["mergeable"]
+      }
+    },
+    {
+      "seq": 1359,
+      "type": "pr.merged",
+      "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+      "ts": "2026-12-01T16:53:12.678Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:8",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 8,
+          "title": "docs: add 'Parity sandbox.' line to README",
+          "state": "merged",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/8",
+          "author": "parity-owner",
+          "headBranch": "codeden/factory-fix-typo-in-readme-52a0",
+          "baseBranch": "main",
+          "headSha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [7],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+              "message": "docs: add 'Parity sandbox.' line to README"
+            }
+          ],
+          "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+          "createdAt": "2026-12-01T16:52:58Z",
+          "updatedAt": "2026-12-01T16:53:11Z",
+          "mergedAt": "2026-12-01T16:53:11Z",
+          "closedAt": "2026-12-01T16:53:11Z"
+        }
+      }
+    },
+    {
+      "seq": 1360,
+      "type": "pr.updated",
+      "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+      "ts": "2026-12-01T16:53:12.678Z",
+      "payload": {
+        "pr": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d:8",
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 8,
+          "title": "docs: add 'Parity sandbox.' line to README",
+          "state": "merged",
+          "url": "https://github.com/parity-owner/parity-sandbox/pull/8",
+          "author": "parity-owner",
+          "headBranch": "codeden/factory-fix-typo-in-readme-52a0",
+          "baseBranch": "main",
+          "headSha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+          "checks": {
+            "state": "none",
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "checks": []
+          },
+          "reviewDecision": "none",
+          "reviews": [],
+          "mergeable": "unknown",
+          "linkedIssues": [7],
+          "requestedReviewers": [],
+          "commits": [
+            {
+              "sha": "68580d0c855a8afd6066ad32fadf12e9b4baadc9",
+              "message": "docs: add 'Parity sandbox.' line to README"
+            }
+          ],
+          "sessionId": "52a0dc14-4a80-4685-bfed-bc58d8910b40",
+          "createdAt": "2026-12-01T16:52:58Z",
+          "updatedAt": "2026-12-01T16:53:11Z",
+          "mergedAt": "2026-12-01T16:53:11Z",
+          "closedAt": "2026-12-01T16:53:11Z"
+        },
+        "changes": ["mergeable"]
+      }
+    },
+    {
+      "seq": 1486,
+      "type": "issue.commented",
+      "sessionId": null,
+      "ts": "2026-12-01T16:53:23.633Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": ["codeden-factory", "factory:docs"],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 3,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:53:13Z",
+          "closedAt": "2026-12-01T16:53:12Z",
+          "stateReason": "completed",
+          "sessionIds": []
+        },
+        "comments": [
+          {
+            "id": 7318399336,
+            "author": "parity-owner",
+            "body": "Merged automatically by the CodeDen factory in #8 after every merge check passed (protected_paths, size, tests, test_results, security).",
+            "createdAt": "2026-12-01T16:53:13Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/7#issuecomment-7318399336",
+            "fromCodeden": true
+          },
+          {
+            "id": 7318399565,
+            "author": "parity-owner",
+            "body": "Resolved by #8, merged at 2026-12-01T16:53:11Z.\n\n<sub>CodeDen session Factory: fix typo in README (`52a0dc14-4a80-4685-bfed-bc58d8910b40`)</sub>",
+            "createdAt": "2026-12-01T16:53:13Z",
+            "url": "https://github.com/parity-owner/parity-sandbox/issues/7#issuecomment-7318399565",
+            "fromCodeden": true
+          }
+        ]
+      }
+    },
+    {
+      "seq": 1487,
+      "type": "issue.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:53:23.633Z",
+      "payload": {
+        "issue": {
+          "projectId": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "number": 7,
+          "title": "Factory: fix typo in README",
+          "state": "closed",
+          "url": "https://github.com/parity-owner/parity-sandbox/issues/7",
+          "labels": ["codeden-factory", "factory:docs"],
+          "author": "parity-owner",
+          "body": "The README says 'parity-sandbox'; add a line 'Parity sandbox.' at the end. Docs change only.",
+          "comments": 3,
+          "createdAt": "2026-12-01T16:49:56Z",
+          "updatedAt": "2026-12-01T16:53:13Z",
+          "closedAt": "2026-12-01T16:53:12Z",
+          "stateReason": "completed",
+          "sessionIds": []
+        },
+        "changes": ["state"]
+      }
+    },
+    {
+      "seq": 1488,
+      "type": "project.updated",
+      "sessionId": null,
+      "ts": "2026-12-01T16:54:26.379Z",
+      "payload": {
+        "project": {
+          "id": "641d4831-154c-4444-8aae-be7aa6f3bf0d",
+          "name": "parity-sandbox",
+          "slug": "parity-sandbox",
+          "path": "/workspace/parity-sandbox",
+          "isGitRepo": true,
+          "defaultBranch": "main",
+          "defaultProvider": "fake",
+          "defaultModel": null,
+          "defaultEffort": null,
+          "autonomy": null,
+          "autonomyMode": "assisted",
+          "visionPath": ".codeden/VISION.md",
+          "factoryLimits": {
+            "maxConcurrentSessions": 2,
+            "maxMergesPerDay": 5,
+            "dailyBudget": {
+              "usd": 1
+            },
+            "itemBudget": {},
+            "budgetScope": "factory",
+            "pauseAfterConsecutiveFailures": 3,
+            "protectedPaths": [],
+            "allowDeploys": false,
+            "autoMerge": true,
+            "mergePolicy": "fast",
+            "trustedAuthors": ["parity-owner"]
+          },
+          "killSwitch": false,
+          "timezone": null,
+          "agentCiEnv": true,
+          "execution": {
+            "backend": "local"
+          },
+          "pinned": false,
+          "sortOrder": 1,
+          "createdAt": "2026-12-01T16:38:02.966Z",
+          "updatedAt": "2026-12-01T16:54:26.379Z",
+          "archivedAt": null,
+          "kind": "github",
+          "github": {
+            "owner": "parity-owner",
+            "repo": "parity-sandbox",
+            "remoteUrl": "https://github.com/parity-owner/parity-sandbox.git",
+            "defaultBranch": "main"
+          }
+        }
+      }
+    }
+  ]
+}

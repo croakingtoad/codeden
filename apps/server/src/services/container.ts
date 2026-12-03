@@ -17,7 +17,8 @@ import { AutomationService, type AutomationServiceDeps } from "./automations/aut
 import { BrowserService } from "./browser/browser-service";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
-import { type FactoryGithub, GithubFactoryPort } from "./factory/github-port";
+import { type FactoryGithub, GithubFactoryCodeHost } from "./factory/github-port";
+import { TrackerFactoryIssues } from "./factory/issues-port";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
 import { createGitBroker, type GitBroker } from "./git-broker";
@@ -26,12 +27,12 @@ import { projectTrustedAuthors } from "./github/review-trust";
 import { ImageService } from "./images/image-service";
 import { InboxService } from "./inbox-service";
 import { RunFailedSettler } from "./inbox-settle";
-import { GithubServicePort } from "./orchestration/github-port";
+import { TrackerIssuesPort } from "./orchestration/issues-port";
 import {
   type OrchestrationOptions,
   OrchestrationService,
 } from "./orchestration/orchestration-service";
-import type { AutomationPort, GithubPort } from "./orchestration/ports";
+import type { AutomationPort, IssuesPort } from "./orchestration/ports";
 import { ProjectService } from "./projects/project-service";
 import { ProjectRedetector } from "./projects/redetector";
 import { ProviderHistoryService } from "./providers/history";
@@ -60,6 +61,7 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import type { TrackerRegistry } from "./trackers/registry";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
@@ -110,7 +112,7 @@ export interface ServicesOptions {
     "fetch" | "platform" | "runtimePins" | "models" | "loadRuntime" | "idleUnloadMs"
   >;
   /** Orchestration seams and timings (§8): GitHub and automation ports, wake debounce. */
-  orchestration?: OrchestrationOptions & { github?: GithubPort; automation?: AutomationPort };
+  orchestration?: OrchestrationOptions & { issues?: IssuesPort; automation?: AutomationPort };
   /** GitHub API transport and poll intervals (tests point them at a fake GitHub). */
   github?: Pick<GithubServiceDeps, "fetch" | "baseUrl" | "idleIntervalMs" | "activeIntervalMs">;
   /** Automation clock, scheduler timings and file rescans (tests). */
@@ -118,6 +120,8 @@ export interface ServicesOptions {
     AutomationServiceDeps,
     "now" | "scheduler" | "templatesDir" | "rescanMs" | "fetch"
   >;
+  /** The issue trackers projects resolve (plan §4.1); by default the GitHub tracker alone. */
+  trackers?: TrackerRegistry;
   /** Factory loop timings and its GitHub port (§10.1; tests pass a scripted GitHub). */
   factory?: FactoryOptions & { github?: FactoryGithub };
   /** How the hosting process was started and how it restarts into another version (§16). */
@@ -185,6 +189,8 @@ export interface AppServices {
   orchestration: OrchestrationService;
   /** GitHub connection, issue/PR sync, PRs and evidence (§9). */
   github: GithubService;
+  /** Each project's issue tracker, by its tracker config; null means the project has no issues. */
+  trackers: TrackerRegistry;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
   usage: UsageService;
   /** Automations: definitions, scheduler, runs and issue triage (§10). */
@@ -271,7 +277,10 @@ export function createServices(opts: ServicesOptions): AppServices {
     projects,
     store: opts.store,
     repo: sessionRepo,
-    onGithubChanged: (projectId) => github.sync.soon(projectId, { now: true }),
+    onGithubChanged: (projectId) => {
+      github.sync.soon(projectId, { now: true });
+      github.trackerSync.soon(projectId);
+    },
     log: opts.log,
   });
   sessions = new SessionService({
@@ -337,11 +346,17 @@ export function createServices(opts: ServicesOptions): AppServices {
     secrets: opts.secrets,
     home: opts.paths.home,
     git: gitBroker,
+    trackers: opts.trackers,
     ...opts.github,
     log: opts.log,
   });
-  // The factory and issue triage share it, so both trust the same issue authors.
-  const factoryGithub = opts.factory?.github ?? new GithubFactoryPort(github);
+  // Issue polling (`TrackerSync`) and the PM issue tools use it; GithubService builds it, so
+  // both poll and act through the same tracker instances.
+  const trackers = github.trackers;
+  // The factory and issue triage share the issues port, so both trust the same issue authors.
+  const factoryIssues =
+    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
+  const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github);
   const trustedAuthors = projectTrustedAuthors(projects);
   const setup = new SetupService({
     exec,
@@ -370,7 +385,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     repo: sessionRepo,
     inbox,
     orchestration: () => services.orchestration,
-    github: factoryGithub,
+    github: factoryIssues,
+    trackers,
     home: opts.paths.home,
     ...opts.automations,
     log: opts.log,
@@ -392,7 +408,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     settings: opts.settings,
     runner: opts.runner,
     artifacts,
-    github: opts.orchestration?.github ?? new GithubServicePort(github),
+    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data),
     trustedAuthors,
     automation: opts.orchestration?.automation ?? automations,
     timezone: () => usage.timezone(),
@@ -429,7 +445,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     notify: (draft, wake) => orchestration.notify(draft, wake),
     settings: opts.settings,
     exec,
-    github: factoryGithub,
+    issues: factoryIssues,
+    codeHost: factoryCodeHost,
     complete: (job, system, prompt) => utility.complete(job, system, prompt),
     archiveSession: (id) => worktreeCleanup.archive(id),
     options: opts.factory,
@@ -558,6 +575,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       isRemote: (sessionId) => isRemoteRunner(runners.forSession(sessionId)),
     }),
     github,
+    trackers,
     orchestration,
     automations,
     userHome,

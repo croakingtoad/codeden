@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   type Automation,
@@ -34,6 +35,7 @@ import {
   findTemplatesDir,
   parseAutomationMarkdown,
   readAutomationDir,
+  toTemplate,
 } from "../src/services/automations/templates";
 
 const guards = (patch: Partial<AutomationGuards> = {}) => AutomationGuards.parse(patch);
@@ -271,6 +273,19 @@ describe("templates and automation files", () => {
     expect(copy).toContain("../server/templates");
   });
 
+  it("loads a legacy requiresGithub template as needing both the code host and a tracker", () => {
+    const dir = mkdtempSync(join(tmpdir(), "codeden-templates-"));
+    const file = (needs: string) =>
+      `---\nname: Old\ntrigger:\n  type: manual\n${needs}\n---\nDo it.`;
+    writeFileSync(join(dir, "legacy.md"), file("requiresGithub: true"));
+    writeFileSync(join(dir, "code-host.md"), file("requiresCodeHost: true"));
+    const { files, errors } = readAutomationDir(dir);
+    expect(errors).toEqual([]);
+    const byId = new Map(files.map((f) => [f.parsed.id, toTemplate(f, "builtin")]));
+    expect(byId.get("legacy")).toMatchObject({ requiresCodeHost: true, requiresTracker: true });
+    expect(byId.get("code-host")).toMatchObject({ requiresCodeHost: true, requiresTracker: false });
+  });
+
   it("renders placeholders and work keys", () => {
     expect(
       renderTemplate("Fix #{{ issue.number }} in {{project.name}}{{missing}}", {
@@ -389,6 +404,7 @@ describe("issue intake ownership (§10.1)", () => {
   const project = (autonomyMode: Project["autonomyMode"]): Project => ({
     id: "p1",
     kind: "local",
+    tracker: null,
     name: "Widgets",
     slug: "widgets",
     path: "/tmp/widgets",

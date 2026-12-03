@@ -2,37 +2,13 @@ import type { GithubChecksSummary, GithubReview } from "@codeden/contracts";
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
- * GitHub projections (§6, §9). `github_issues` and `github_prs` are written in the same
- * transaction as the GitHub domain events (`github.synced`, `issue.*`, `pr.*`, `review.*`), so
- * they can be rebuilt from the log. `github_sync_state` is operational (ETags, cursors), like
+ * GitHub projections (§6, §9). `github_prs` is written in the same transaction as the GitHub
+ * domain events (`github.synced`, `pr.*`, `review.*`), so it can be rebuilt from the log; issues
+ * live in `tracker_issues` (`schema-trackers.ts`). `github_sync_state` is operational (ETags, cursors), like
  * `runner_state`, and is not event-sourced.
  */
 
 const json = <T>(name: string) => text(name, { mode: "json" }).$type<T>();
-
-export const githubIssues = sqliteTable(
-  "github_issues",
-  {
-    projectId: text("project_id").notNull(),
-    number: integer("number").notNull(),
-    title: text("title").notNull(),
-    state: text("state").notNull(),
-    url: text("url").notNull(),
-    labels: json<string[]>("labels").notNull(),
-    author: text("author"),
-    /** Unused (ETags live in `github_sync_state`); kept for the existing column. */
-    etag: text("etag"),
-    body: text("body"),
-    comments: integer("comments").notNull().default(0),
-    createdAt: text("created_at"),
-    updatedAt: text("updated_at").notNull(),
-    closedAt: text("closed_at"),
-    /** GitHub's `state_reason` on a closed issue (`completed`, `not_planned`, `duplicate`). */
-    stateReason: text("state_reason"),
-    syncedAt: text("synced_at").notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.projectId, t.number] })],
-);
 
 export const githubPrs = sqliteTable(
   "github_prs",

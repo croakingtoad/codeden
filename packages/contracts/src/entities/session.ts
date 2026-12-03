@@ -4,9 +4,9 @@ import { SessionChecks } from "../checks";
 import {
   AutonomyLevel,
   ErrorInfo,
-  GitHubIssueRef,
   GitHubPrRef,
   Id,
+  IssueRef,
   ProviderId,
   ReasoningEffort,
   Role,
@@ -141,7 +141,7 @@ export const Session = z.object({
   worktreePath: z.string().nullable(),
   branch: z.string().nullable(),
   baseBranch: z.string().nullable(),
-  issue: GitHubIssueRef.nullable(),
+  issue: IssueRef.nullable(),
   pr: GitHubPrRef.nullable(),
   /** Provider resume token (session/thread id). */
   resumeToken: z.string().nullable(),

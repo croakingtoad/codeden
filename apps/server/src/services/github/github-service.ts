@@ -32,17 +32,21 @@ import type { ProjectService } from "../projects/project-service";
 import type { RunnerDeps } from "../runner-port";
 import type { SecretStore } from "../secrets";
 import type { SessionRepo } from "../sessions/repo";
+import * as issues from "../trackers/github/issues";
+import { GithubIssuesTracker } from "../trackers/github/tracker";
+import { TrackerRegistry } from "../trackers/registry";
+import { TrackerSync } from "../trackers/sync";
 import { remoteWorkspaceFs } from "../workspace-fs/workspace-fs";
 import { type AttachEvidenceInput, type AttachEvidenceResult, attachEvidence } from "./attach";
 import { GithubAuth } from "./auth";
 import { GithubClient } from "./client";
 import { PrFollowUp } from "./follow-up";
-import * as issues from "./issues";
 import { PrFilesCache, readPrInfo, withoutPatch } from "./pr-files";
 import {
   type CreatePullRequestInput,
   type CreatePullRequestResult,
   createPullRequest,
+  type PrIssueTracker,
   refreshPr,
 } from "./pull-requests";
 import { PrReviewInbox } from "./review-inbox";
@@ -68,8 +72,12 @@ export interface GithubServiceDeps extends RunnerDeps {
   /** Poll intervals (ms): idle (default 60 s) and while a session PR is open (default 15 s). */
   idleIntervalMs?: number;
   activeIntervalMs?: number;
+  /** The issue trackers (default: GitHub Issues only). */
+  trackers?: TrackerRegistry;
   log?: (message: string) => void;
 }
+
+const VIEWER_TTL_MS = 10 * 60_000;
 
 /**
  * GitHub for CodeDen (§9): connection state, issue and PR sync, and the operations agents, PMs
@@ -82,32 +90,60 @@ export class GithubService {
   readonly client: GithubClient;
   readonly data: GithubStore;
   readonly sync: GithubSync;
+  readonly trackers: TrackerRegistry;
+  /** Polls issues of projects whose issues `sync` doesn't poll with their PRs. */
+  readonly trackerSync: TrackerSync;
   private readonly followUp: PrFollowUp;
   private readonly reviewInbox: PrReviewInbox;
   private readonly prFiles: PrFilesCache;
   private unsubscribe: (() => void) | undefined;
   private login: { value: string; token: string } | null = null;
+  private viewer: { value: string | null; at: number } | null = null;
 
   constructor(private readonly deps: GithubServiceDeps) {
     this.auth = new GithubAuth({ exec: deps.exec, secrets: deps.secrets });
     this.client = new GithubClient({ auth: this.auth, fetch: deps.fetch, baseUrl: deps.baseUrl });
     this.data = new GithubStore(deps.db);
+    this.trackers =
+      deps.trackers ??
+      new TrackerRegistry([
+        new GithubIssuesTracker({
+          client: this.client,
+          store: this.data,
+          events: deps.store,
+          viewerLogin: () => this.viewerLogin(),
+        }),
+      ]);
+    const projects = () => deps.projects.list();
+    this.trackerSync = new TrackerSync({
+      trackers: this.trackers,
+      store: this.data,
+      events: deps.store,
+      projects,
+      polledElsewhere: (project) => this.sync.pollsIssuesOf(project),
+      intervalMs: deps.idleIntervalMs,
+      log: deps.log,
+    });
+    const github = this.trackers.get("github");
     this.sync = new GithubSync({
       client: this.client,
       store: this.data,
       events: deps.store,
-      projects: () => deps.projects.list(),
+      projects,
+      issues: this.trackerSync,
+      listedPulls: (projectId) =>
+        github instanceof GithubIssuesTracker ? github.takeListedPulls(projectId) : [],
       idleIntervalMs: deps.idleIntervalMs,
       activeIntervalMs: deps.activeIntervalMs,
       log: deps.log,
     });
     this.followUp = new PrFollowUp({
-      client: this.client,
       repo: deps.repo,
       runner: deps.runner,
       runners: deps.runners,
       inbox: deps.inbox,
-      repoOf: (projectId) => this.repoOrNull(projectId),
+      issuesOf: (projectId) => this.issueTracker(projectId),
+      store: this.data,
       log: deps.log,
     });
     this.reviewInbox = new PrReviewInbox({ inbox: deps.inbox, repo: deps.repo });
@@ -132,7 +168,10 @@ export class GithubService {
         }
       });
     });
-    if (opts.sync !== false) this.sync.start();
+    if (opts.sync !== false) {
+      this.sync.start();
+      this.trackerSync.start();
+    }
   }
 
   /**
@@ -152,6 +191,7 @@ export class GithubService {
 
   stop(): void {
     this.sync.stop();
+    this.trackerSync.stop();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
   }
@@ -184,6 +224,19 @@ export class GithubService {
       login: this.login?.value ?? null,
       message: null,
     };
+  }
+
+  /**
+   * The login of the account CodeDen uses on GitHub; null when unknown. Cached for ten minutes,
+   * and a failure only briefly, so trust comes back as soon as GitHub does.
+   */
+  async viewerLogin(): Promise<string | null> {
+    if (this.viewer && Date.now() - this.viewer.at < VIEWER_TTL_MS) return this.viewer.value;
+    const value = await this.connection()
+      .then((c) => c.login)
+      .catch(() => null);
+    this.viewer = { value, at: value ? Date.now() : Date.now() - VIEWER_TTL_MS + 30_000 };
+    return value;
   }
 
   // ------------------------------------------------------------ issues (PM tools, UI)
@@ -316,7 +369,13 @@ export class GithubService {
       );
     }
     const repo = this.githubRepo(session.projectId);
-    const result = await createPullRequest(this.prDeps(), session, repo, input);
+    const result = await createPullRequest(
+      this.prDeps(),
+      session,
+      repo,
+      input,
+      this.issueTracker(session.projectId),
+    );
     if (session.projectId) this.sync.soon(session.projectId);
     return result;
   }
@@ -330,6 +389,7 @@ export class GithubService {
       session,
       this.githubRepo(session.projectId),
       input,
+      { issues: this.issueTracker(session.projectId), keys: this.data },
       this.deps.home,
       remoteWorkspaceFs(this.deps, session),
     );
@@ -362,7 +422,12 @@ export class GithubService {
     limit: number,
   ): Promise<GithubIssuesResponse> {
     const project = this.deps.projects.get(projectId);
-    if (project.kind !== "github") return { connection: localConnection(), sync: null, issues: [] };
+    if (!this.trackers.forProject(project)) {
+      const connection = this.repoOrNull(projectId)
+        ? localConnection("This project has no issue tracker: issues are off")
+        : localConnection();
+      return { connection, sync: null, issues: [] };
+    }
     return {
       connection: await this.connection(),
       sync: this.sync.status(projectId),
@@ -405,6 +470,19 @@ export class GithubService {
     return project.github;
   }
 
+  /** The project's issue tracker, or null when it has none or no project exists. */
+  private issueTracker(projectId: string | null): PrIssueTracker | null {
+    if (!projectId) return null;
+    let project: Project;
+    try {
+      project = this.deps.projects.get(projectId);
+    } catch {
+      return null;
+    }
+    const tracker = this.trackers.forProject(project);
+    return tracker ? { project, tracker } : null;
+  }
+
   private repoOrNull(projectId: string): GitHubRepo | null {
     try {
       return this.githubRepo(projectId);
@@ -433,11 +511,8 @@ export class GithubService {
   }
 }
 
-function localConnection(): GithubConnection {
-  return {
-    connected: false,
-    source: null,
-    login: null,
-    message: "Local-only project: GitHub features are off",
-  };
+function localConnection(
+  message = "Local-only project: GitHub features are off",
+): GithubConnection {
+  return { connected: false, source: null, login: null, message };
 }

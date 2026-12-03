@@ -114,7 +114,7 @@ export async function handleFailure(
   }
   const next = failItem(ctx, loop, item, reason);
   if (item.pr) {
-    await ctx.github
+    await ctx.issues
       .comment(
         project.id,
         item.pr.number,
@@ -136,7 +136,7 @@ async function ciNeverStarted(
   item: FactoryItem,
 ): Promise<FactoryLoop> {
   const detail = item.checks.find((c) => c.name === "ci")?.detail ?? "CI never started";
-  const actions = await ctx.github.actionsAvailable(item.projectId).catch(() => null);
+  const actions = await ctx.codeHost.actionsAvailable(item.projectId).catch(() => null);
   if (actions === false) {
     return markStuck(
       ctx,
@@ -174,7 +174,7 @@ async function tooLarge(
     itemIds: [item.id],
   });
   if (item.pr) {
-    await ctx.github
+    await ctx.issues
       .comment(
         project.id,
         item.pr.number,

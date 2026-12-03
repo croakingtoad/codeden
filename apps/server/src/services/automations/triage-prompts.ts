@@ -62,7 +62,7 @@ export function issueSessionPrompt(issue: GitHubIssueRef, summary: string): stri
     summary ? `\nTriage summary: ${summary}` : "",
     "",
     `Read the full issue and its comments first (\`gh issue view ${issue.number} --comments\`). Implement the change in your worktree following the project's conventions, add or update tests that prove it, and run the test suite.`,
-    `Then open a pull request with create_pull_request whose body includes "Fixes #${issue.number}", attach evidence (test output, and screenshots for UI changes) with attach_evidence, and call finish. If a detail is unclear, make the reasonable call within the issue's scope and state the assumption in the pull request description. Ask with ask_user only if the change needs a protected area or a destructive or outward-facing step.`,
+    `Then open a pull request with create_pull_request (it links and closes the issue), attach evidence (test output, and screenshots for UI changes) with attach_evidence, and call finish. If a detail is unclear, make the reasonable call within the issue's scope and state the assumption in the pull request description. Ask with ask_user only if the change needs a protected area or a destructive or outward-facing step.`,
     UNTRUSTED_INPUT,
   ]
     .filter((l) => l !== "")

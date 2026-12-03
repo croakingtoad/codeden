@@ -93,7 +93,7 @@ export async function checkRevert(
   let exact = false;
   if (mergeSha) {
     try {
-      exact = await ctx.github.revertMatches(project.id, { headSha: head, mergeSha });
+      exact = await ctx.codeHost.revertMatches(project.id, { headSha: head, mergeSha });
     } catch (error) {
       const note = `Could not compare the revert with the merge it reverts: ${errorMessage(error)}`;
       ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
@@ -125,7 +125,7 @@ export async function recordMainFailure(
   item: FactoryItem,
 ): Promise<string[]> {
   if (!item.mergeSha) return [];
-  const failed = await ctx.github.failedChecks(project.id, item.mergeSha).catch(() => []);
+  const failed = await ctx.codeHost.failedChecks(project.id, item.mergeSha).catch(() => []);
   if (failed.length === 0) return [];
   const at = ctx.now().toISOString();
   const key = `${FAILED_ON_MAIN}${failed.join(",").slice(0, 300)}`;
@@ -244,7 +244,7 @@ export async function resumeWhenGreen(
   if (loop.state !== "paused" || !loop.pausedReason?.startsWith(regressionPausePrefix(branch)))
     return loop;
   if (liveReverts(ctx, project.id).length > 0) return loop;
-  const head = await ctx.github.mainHead(project.id).catch(() => null);
+  const head = await ctx.codeHost.mainHead(project.id).catch(() => null);
   if (head?.checks !== "success") return loop;
   revertsOnResume(ctx, project.id);
   const green = `CI on ${branch} is green again (${head.sha.slice(0, 7)})`;

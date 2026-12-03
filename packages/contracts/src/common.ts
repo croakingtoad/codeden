@@ -81,13 +81,28 @@ export const ErrorInfo = z.object({
 });
 export type ErrorInfo = z.infer<typeof ErrorInfo>;
 
-/** Link to a GitHub issue. */
-export const GitHubIssueRef = z.object({
+/** The issue trackers a project can use. Exactly one per project (or none). */
+export const TrackerKind = z.enum(["github", "itsaplan"]);
+export type TrackerKind = z.infer<typeof TrackerKind>;
+
+/**
+ * Link to a tracker issue. `number` is the per-project integer (GitHub's issue number,
+ * itsaplan's sequence number). `key` is what people write (`#12`, `PROJ-12`) and `tracker` names
+ * the tracker; both are absent on links written before trackers were pluggable, which are GitHub
+ * issues keyed `#<number>`.
+ */
+export const IssueRef = z.object({
   number: z.int().positive(),
   url: z.url(),
   title: z.string().optional(),
+  key: z.string().min(1).optional(),
+  tracker: TrackerKind.optional(),
 });
-export type GitHubIssueRef = z.infer<typeof GitHubIssueRef>;
+export type IssueRef = z.infer<typeof IssueRef>;
+
+/** Link to a GitHub issue: an `IssueRef`, kept under its old name. */
+export const GitHubIssueRef = IssueRef;
+export type GitHubIssueRef = IssueRef;
 
 /** Link to a GitHub pull request. */
 export const GitHubPrRef = z.object({

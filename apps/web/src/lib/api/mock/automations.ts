@@ -36,7 +36,8 @@ const template = (
   guards: AutomationGuards.parse({ maxPerDay: 1 }),
   workKey: `automation:${id}`,
   starter,
-  requiresGithub: id === "issue-triage" || id === "stale-pr-follow-up",
+  requiresCodeHost: id === "stale-pr-follow-up",
+  requiresTracker: id === "issue-triage",
 });
 
 const TEMPLATES: AutomationTemplate[] = [

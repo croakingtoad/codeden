@@ -343,7 +343,8 @@ export function createFactoryEnv(
       },
       settings,
       exec,
-      github: gh,
+      issues: gh,
+      codeHost: gh,
       complete: (_job, system, prompt) => env.model(system, prompt),
       archiveSession: async (sessionId) => {
         env.archived.push(sessionId);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ServiceError } from "../src/services/errors";
 import { settleApproval, verdictHead } from "../src/services/factory/approval";
 import { type PatchedFile, prDiffKey } from "../src/services/factory/diff-key";
-import { GithubFactoryPort } from "../src/services/factory/github-port";
+import { GithubFactoryCodeHost } from "../src/services/factory/github-port";
 import { recheckOf } from "../src/services/factory/recheck";
 import type { GithubService } from "../src/services/github/github-service";
 import { APPROVE } from "./support/factory-steps";
@@ -167,7 +167,7 @@ function racingGithub(filesAt: Record<string, CompareFile[] | Error>, headSha = 
         }),
     },
   } as unknown as GithubService;
-  return { port: new GithubFactoryPort(github), compares };
+  return { port: new GithubFactoryCodeHost(github), compares };
 }
 
 describe("the fingerprint the factory reads", () => {

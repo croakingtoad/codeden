@@ -1,9 +1,6 @@
 import {
   type ChecksState,
-  type GitHubIssueRef,
   type GitHubPrRef,
-  type GithubAuthorAssociation,
-  type GithubIssue,
   githubPrId,
   type Mergeable,
   type PrMergeState,
@@ -11,10 +8,9 @@ import {
 import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
-import { authorAssociation } from "../github/graphql";
-import * as commentOps from "./github-port-comments";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
+import type { FactoryIssues } from "./issues-port";
 
 /** A pull request as the merge checks read it. */
 export interface FactoryPr {
@@ -88,43 +84,21 @@ export interface PrEvidence {
   testOutput: boolean;
 }
 
-/** Who opened an issue, fresh from GitHub. */
-export interface IssueAuthor {
-  login: string | null;
-  /** Their relation to the repository (`owner`, `member` and `collaborator` have write access). */
-  association: GithubAuthorAssociation;
-}
-
-/** Who wrote a comment or a review on an issue or pull request, fresh from GitHub. */
-export type Commenter = IssueAuthor;
+export type { Commenter, IssueAuthor } from "../trackers/types";
+export type { FactoryIssues };
 
 /**
- * What the factory needs from GitHub (§9), as a port so tests can run the loop against a
- * scripted GitHub. `GithubFactoryPort` implements it over `GithubService`.
+ * What the factory needs from a project's code host (§9): pull requests, CI, merge, revert and
+ * branch updates, as a port so tests can run the loop against a scripted host.
+ * `GithubFactoryCodeHost` implements it over `GithubService`.
  */
-export interface FactoryGithub {
+export interface FactoryCodeHost {
   isGithubProject(projectId: string): boolean;
-  /** The login of the account CodeDen uses on GitHub (always trusted); null when unknown. */
-  viewerLogin(): Promise<string | null>;
-  /** An issue's author and their association with the repository (one API call). */
-  issueAuthor(projectId: string, number: number): Promise<IssueAuthor>;
   /**
-   * Everyone who commented on an issue or pull request, one entry per comment: its conversation
-   * and, with `pr`, the pull request's reviews and review comments.
+   * The login CodeDen uses on the code host (always trusted on its pull requests); null when
+   * unknown. Not the tracker's login: the two name people in different namespaces.
    */
-  commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]>;
-  createIssue(
-    projectId: string,
-    req: { title: string; body: string; labels: string[] },
-  ): Promise<GitHubIssueRef>;
-  labelIssue(projectId: string, number: number, labels: string[]): Promise<void>;
-  /** Remove labels from an issue (one it doesn't have is no error); the projection follows. */
-  unlabelIssue(projectId: string, number: number, labels: string[]): Promise<void>;
-  comment(projectId: string, number: number, body: string): Promise<void>;
-  /** Open issues (projection), for intake. */
-  openIssues(projectId: string): GithubIssue[];
-  /** One issue from the projection (open or closed); null when it was never synced. */
-  issue(projectId: string, number: number): GithubIssue | null;
+  viewerLogin(): Promise<string | null>;
   /** A PR as last synced (projection, no API call); null when unknown. */
   prRef(projectId: string, number: number): GitHubPrRef | null;
   /**
@@ -192,47 +166,24 @@ export interface FactoryGithub {
   shareVision(projectId: string, path: string, contents: string): Promise<GitHubPrRef | null>;
 }
 
+/** Both halves of a GitHub project's factory port; one scripted fake can stand for both. */
+export type FactoryGithub = FactoryIssues & FactoryCodeHost;
+
 /** Branch the vision editor commits to. */
 export const VISION_BRANCH = "codeden/vision";
 
 const IMAGE_LINK = /\.(png|jpe?g|gif|webp)\?raw=true/i;
 const TEST_OUTPUT = /<summary>Test output<\/summary>/i;
-const LOGIN_TTL_MS = 10 * 60_000;
 
-/** `FactoryGithub` over the real `GithubService` (Octokit, the PR/issue projections). */
-export class GithubFactoryPort implements FactoryGithub {
-  private login: { value: string | null; at: number } | null = null;
+/** `FactoryCodeHost` over the real `GithubService` (Octokit, the PR projection). */
+export class GithubFactoryCodeHost implements FactoryCodeHost {
   /** `diffKeyAt`'s fingerprints per head commit. */
   private readonly diffKeys = new Map<string, string | null>();
 
   constructor(private readonly github: GithubService) {}
 
-  async viewerLogin(): Promise<string | null> {
-    if (this.login && Date.now() - this.login.at < LOGIN_TTL_MS) return this.login.value;
-    const value = await this.github
-      .connection()
-      .then((c) => c.login)
-      .catch(() => null);
-    // Remember a failure only briefly, so trust comes back as soon as GitHub does.
-    this.login = { value, at: value ? Date.now() : Date.now() - LOGIN_TTL_MS + 30_000 };
-    return value;
-  }
-
-  async issueAuthor(projectId: string, number: number): Promise<IssueAuthor> {
-    const repo = this.github.githubRepo(projectId);
-    const data = await this.github.client.run(
-      async (o) =>
-        (await o.rest.issues.get({ owner: repo.owner, repo: repo.repo, issue_number: number }))
-          .data,
-    );
-    return {
-      login: data.user?.login ?? null,
-      association: authorAssociation(data.author_association),
-    };
-  }
-
-  commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]> {
-    return commentOps.commenters(this.github, projectId, number, opts.pr);
+  viewerLogin(): Promise<string | null> {
+    return this.github.viewerLogin();
   }
 
   isGithubProject(projectId: string): boolean {
@@ -242,31 +193,6 @@ export class GithubFactoryPort implements FactoryGithub {
     } catch {
       return false;
     }
-  }
-
-  async createIssue(projectId: string, req: { title: string; body: string; labels: string[] }) {
-    const issue = await this.github.createIssue(projectId, req);
-    return { number: issue.number, url: issue.url, title: issue.title };
-  }
-
-  async labelIssue(projectId: string, number: number, labels: string[]): Promise<void> {
-    await this.github.labelIssue(projectId, number, { add: labels, remove: [] });
-  }
-
-  async unlabelIssue(projectId: string, number: number, labels: string[]): Promise<void> {
-    await this.github.labelIssue(projectId, number, { add: [], remove: labels });
-  }
-
-  async comment(projectId: string, number: number, body: string): Promise<void> {
-    await this.github.commentOnIssue(projectId, number, body);
-  }
-
-  openIssues(projectId: string): GithubIssue[] {
-    return this.github.data.issues(projectId, "open", 200);
-  }
-
-  issue(projectId: string, number: number): GithubIssue | null {
-    return this.github.data.issue(projectId, number) ?? null;
   }
 
   prRef(projectId: string, number: number): GitHubPrRef | null {
@@ -327,6 +253,7 @@ export class GithubFactoryPort implements FactoryGithub {
   ): Promise<PrEvidence> {
     const repo = this.github.githubRepo(projectId);
     const found: PrEvidence = { screenshots: false, testOutput: false };
+    // Evidence comments are on GitHub, written as the account CodeDen signs in with there.
     const viewer = (await this.viewerLogin())?.toLowerCase() ?? null;
     for (const number of [prNumber, ...(issueNumber ? [issueNumber] : [])]) {
       const comments = await this.github.client.run(async (o) =>

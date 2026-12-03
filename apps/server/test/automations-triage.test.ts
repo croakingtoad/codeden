@@ -18,7 +18,9 @@ const GH = "p-gh";
 function issue(number: number, author = "octocat"): GithubIssue {
   return {
     projectId: GH,
+    tracker: "github",
     number,
+    key: `#${number}`,
     title: `Bug ${number}`,
     state: "open",
     url: `https://github.com/acme/widgets/issues/${number}`,
@@ -66,6 +68,7 @@ describe("issue triage (§10)", () => {
     project = {
       id: GH,
       kind: "github",
+      tracker: { kind: "github" },
       name: "Widgets",
       slug: "widgets",
       path: h.repo,

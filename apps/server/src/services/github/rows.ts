@@ -4,12 +4,13 @@ import {
   GithubIssueStateReason,
   GithubPr,
   githubPrId,
+  TrackerIssueType,
 } from "@codeden/contracts";
-import type { githubIssues, githubPrs } from "../../db/schema";
+import type { githubPrs, trackerIssues } from "../../db/schema";
 
 /** Mapping between GitHub contract entities and their projection rows. */
 
-export type GithubIssueRow = typeof githubIssues.$inferSelect;
+export type GithubIssueRow = typeof trackerIssues.$inferSelect;
 export type GithubPrRow = typeof githubPrs.$inferSelect;
 
 export const EMPTY_CHECKS: GithubChecksSummary = {
@@ -38,6 +39,23 @@ export function issueToRow(issue: GithubIssue, syncedAt: string): GithubIssueRow
     closedAt: issue.closedAt,
     stateReason: issue.stateReason ?? null,
     syncedAt,
+    tracker: issue.tracker,
+    key: issue.key,
+    externalId: issue.externalId ?? null,
+    type: issue.type ?? null,
+    typeName: issue.typeName ?? null,
+    parentKey: issue.parentKey ?? null,
+    childCount: issue.childCount ?? null,
+    openChildCount: issue.openChildCount ?? null,
+    blockedBy: issue.blockedBy ?? null,
+    phase: issue.phase ?? null,
+    initiative: issue.initiative ?? null,
+    priority: issue.priority ?? null,
+    assignee: issue.assignee ?? null,
+    delegate: issue.delegate ?? null,
+    statusName: issue.statusName ?? null,
+    checklist: issue.checklist ?? null,
+    extra: null,
   };
 }
 
@@ -57,6 +75,23 @@ export function rowToIssue(row: GithubIssueRow, sessionIds: string[] = []): Gith
     closedAt: row.closedAt,
     stateReason: GithubIssueStateReason.safeParse(row.stateReason).data ?? null,
     sessionIds,
+    tracker: row.tracker,
+    key: row.key,
+    // Lifecycle fields stay absent while null, so GitHub issues read exactly as before.
+    externalId: row.externalId ?? undefined,
+    type: TrackerIssueType.safeParse(row.type).data,
+    typeName: row.typeName ?? undefined,
+    parentKey: row.parentKey ?? undefined,
+    childCount: row.childCount ?? undefined,
+    openChildCount: row.openChildCount ?? undefined,
+    blockedBy: row.blockedBy ?? undefined,
+    phase: row.phase ?? undefined,
+    initiative: row.initiative ?? undefined,
+    priority: row.priority ?? undefined,
+    assignee: row.assignee ?? undefined,
+    delegate: row.delegate ?? undefined,
+    statusName: row.statusName ?? undefined,
+    checklist: row.checklist ?? undefined,
   });
 }
 

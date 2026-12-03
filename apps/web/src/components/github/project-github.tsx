@@ -1,4 +1,4 @@
-import type { GithubIssue, GithubPr, Project } from "@codeden/contracts";
+import { type GithubIssue, type GithubPr, hasIssueTracker, type Project } from "@codeden/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CircleDot, MessageSquare, RefreshCw } from "lucide-react";
@@ -107,7 +107,9 @@ export function ProjectGithub({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<GithubState>("open");
   const [openPr, setOpenPr] = useState<GithubPr | null>(null);
+  // PRs need the code host; issues need an issue tracker, whatever its kind.
   const github = project.kind === "github";
+  const tracked = hasIssueTracker(project);
   const prs = useQuery({
     queryKey: ["github", "prs", project.id, state],
     queryFn: () => client.github.prs(project.id, state),
@@ -116,7 +118,7 @@ export function ProjectGithub({ project }: { project: Project }) {
   const issues = useQuery({
     queryKey: ["github", "issues", project.id, state],
     queryFn: () => client.github.issues(project.id, state),
-    enabled: github,
+    enabled: github && tracked,
   });
   const sync = useMutation({
     mutationFn: () => client.github.sync(project.id),
@@ -173,18 +175,20 @@ export function ProjectGithub({ project }: { project: Project }) {
           </ListBox>
         )}
       </section>
-      <section>
-        <SectionLabel className="mb-2">Issues · {issues.data?.issues.length ?? 0}</SectionLabel>
-        {issues.isLoading ? (
-          <Skeleton className="h-24 rounded-xl" />
-        ) : (
-          <ListBox empty="No issues.">
-            {(issues.data?.issues ?? []).map((issue) => (
-              <IssueRow key={issue.number} issue={issue} />
-            ))}
-          </ListBox>
-        )}
-      </section>
+      {tracked && (
+        <section>
+          <SectionLabel className="mb-2">Issues · {issues.data?.issues.length ?? 0}</SectionLabel>
+          {issues.isLoading ? (
+            <Skeleton className="h-24 rounded-xl" />
+          ) : (
+            <ListBox empty="No issues.">
+              {(issues.data?.issues ?? []).map((issue) => (
+                <IssueRow key={issue.number} issue={issue} />
+              ))}
+            </ListBox>
+          )}
+        </section>
+      )}
       <Dialog open={Boolean(openPr)} onOpenChange={(o) => !o && setOpenPr(null)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>

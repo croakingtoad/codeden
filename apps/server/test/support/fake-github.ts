@@ -22,6 +22,8 @@ export class FakeGithub {
   readonly owner = OWNER;
   readonly repo = REPO;
   issues = new Map<number, FakeIssue>();
+  /** The repository's labels (`GET /labels`); adding a label to an issue creates it, as GitHub does. */
+  readonly repoLabels = new Set<string>();
   requests: FakeRequest[] = [];
   validTokens = new Set(["tok-1"]);
   /** The account each token signs in as (`/user`, GraphQL `viewer`); default `octo`. */
@@ -56,6 +58,7 @@ export class FakeGithub {
       closedAt: null,
       ...partial,
     };
+    for (const l of issue.labels) this.repoLabels.add(l);
     this.issues.set(issue.number, issue);
     return issue;
   }
@@ -187,6 +190,11 @@ export class FakeGithub {
           if (b.state === "closed") {
             i.state = "closed";
             i.closedAt = this.tick();
+            i.stateReason = (b.state_reason as FakeIssue["stateReason"]) ?? "completed";
+          } else if (b.state === "open") {
+            i.state = "open";
+            i.closedAt = null;
+            i.stateReason = null;
           }
         });
       }
@@ -230,9 +238,15 @@ export class FakeGithub {
     if (m && method === "POST") {
       const n = Number(m[1]);
       this.touch(n, (i) => {
-        for (const l of b.labels as string[]) if (!i.labels.includes(l)) i.labels.push(l);
+        for (const l of b.labels as string[]) {
+          if (!i.labels.includes(l)) i.labels.push(l);
+          this.repoLabels.add(l);
+        }
       });
       return ok([]);
+    }
+    if (method === "GET" && rest === "/labels") {
+      return ok([...this.repoLabels].map((name) => ({ name })));
     }
     m = rest.match(/^\/issues\/(\d+)\/labels\/(.+)$/);
     if (m && method === "DELETE") {
@@ -321,6 +335,7 @@ export class FakeGithub {
       created_at: i.createdAt,
       updated_at: i.updatedAt,
       closed_at: i.closedAt,
+      state_reason: i.stateReason ?? null,
       ...(i.pr ? { pull_request: { url: "x" } } : {}),
     };
   }

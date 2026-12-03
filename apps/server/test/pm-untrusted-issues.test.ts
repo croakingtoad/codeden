@@ -99,7 +99,9 @@ describe("PM tools and untrusted issues in turns the user didn't start (#137)", 
   function issue(number: number, author: string): GithubIssue {
     return {
       projectId: GH,
+      tracker: "github",
       number,
+      key: `#${number}`,
       title: `Issue ${number}`,
       state: "open",
       url: `https://github.com/acme/widgets/issues/${number}`,
@@ -127,6 +129,7 @@ describe("PM tools and untrusted issues in turns the user didn't start (#137)", 
     const project: Project = {
       id: GH,
       kind: "github",
+      tracker: { kind: "github" },
       name: "Widgets",
       slug: "widgets-trust",
       path: h.repo,

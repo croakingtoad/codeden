@@ -14,24 +14,6 @@ afterEach(() => env.close());
 const types = (from = 0) => env.events.slice(from).map((e) => e.type);
 const waitTick = () => new Promise((r) => setTimeout(r, 20));
 
-/** Run `act` once, while the next GitHub request to a path ending in `suffix` is in flight. */
-function during(suffix: string, act: () => void): void {
-  const requests = env.gh.requests;
-  const push = requests.push.bind(requests);
-  requests.push = (...added) => {
-    if (added.some((r) => r.path.endsWith(suffix))) {
-      requests.push = push;
-      act();
-    }
-    return push(...added);
-  };
-}
-
-function updateProject(patch: Partial<Project>): void {
-  const project = { ...env.githubProject, ...patch } as Project;
-  env.store.append([{ type: "project.updated", sessionId: null, payload: { project } }]);
-}
-
 describe("github auth", () => {
   it("reads the token from gh, reports the login and never exposes the token", async () => {
     const connection = await env.service.connection();
@@ -307,43 +289,6 @@ describe("github sync", () => {
     const commented = env.events.slice(mark).filter((e) => e.type === "issue.commented");
     expect(commented).toHaveLength(1);
     expect(commented[0]?.payload).toMatchObject({ comments: [{ id: 7, author: "lee" }] });
-  });
-
-  it("saves nothing from a poll dropped by a repository change, so the PRs are re-imported", async () => {
-    env.gh.addPr("feature");
-    await env.service.syncNow(P);
-    expect(env.service.data.prs(P, "all")).toHaveLength(1);
-
-    const { github } = env.githubProject as Extract<Project, { kind: "github" }>;
-    during("/issues", () => updateProject({ github: { ...github, repo: "gadgets" } }));
-    await env.service.syncNow(P);
-    expect(env.service.data.prs(P, "all")).toHaveLength(0);
-    expect(env.service.data.syncState(P).baselineAt).toBeNull();
-
-    // Back on the first repository, the next poll is a baseline again: the PR comes back
-    // without having changed.
-    updateProject({ github });
-    await env.service.syncNow(P);
-    expect(env.service.data.prs(P, "all")).toHaveLength(1);
-  });
-
-  it("lists a new origin from scratch after a poll dropped by the origin change", async () => {
-    env.gh.addIssue({ title: "Bug" });
-    await env.service.syncNow(P);
-    expect(env.service.data.syncState(P).since).not.toBeNull();
-
-    const { github } = env.githubProject as Extract<Project, { kind: "github" }>;
-    during("/issues", () => updateProject({ github: { ...github, repo: "gadgets" } }));
-    await env.service.syncNow(P);
-    expect(env.service.data.syncState(P)).toMatchObject({ since: null, baselineAt: null });
-
-    // The new repository's first listing is the silent baseline's, not one from the old `since`.
-    const from = env.gh.requests.length;
-    await env.service.syncNow(P).catch(() => undefined); // the fake knows only acme/widgets
-    const [first] = env.gh.requests.slice(from);
-    expect(first?.path).toBe("/repos/acme/gadgets/issues");
-    expect(first?.query.get("since")).toBeNull();
-    expect(first?.query.get("state")).toBe("open");
   });
 
   it("backs off on rate limits", async () => {

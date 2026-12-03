@@ -69,6 +69,7 @@ export function mockProjectApi(world: MockWorld): MockProjectApi {
       const project: Project = {
         id: uid("p"),
         kind: "local",
+        tracker: null,
         name,
         slug,
         path,

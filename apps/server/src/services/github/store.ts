@@ -2,7 +2,13 @@ import type { GithubIssue, GithubPr, Session } from "@codeden/contracts";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { rowToSession } from "../../db/rows";
-import { githubIssues, githubPrs, githubSyncState, sessions } from "../../db/schema";
+import {
+  githubPrs,
+  githubSyncState,
+  sessions,
+  trackerIssues,
+  trackerSyncState,
+} from "../../db/schema";
 import { rowToIssue, rowToPr } from "./rows";
 
 export type IssueStateFilter = "open" | "closed" | "all";
@@ -16,6 +22,16 @@ export interface SyncState {
   lastError: string | null;
 }
 
+/** Issue sync cursor of one project's tracker (`tracker_sync_state`). */
+export interface TrackerSyncState {
+  /** The tracker kind that wrote it; null when there is none yet. */
+  tracker: string | null;
+  cursor: string | null;
+  baselineAt: string | null;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
 /** Reads of the GitHub projections and the operational sync state. */
 export class GithubStore {
   constructor(private readonly db: Db) {}
@@ -23,14 +39,14 @@ export class GithubStore {
   issues(projectId: string, state: IssueStateFilter = "open", limit = 500): GithubIssue[] {
     const rows = this.db
       .select()
-      .from(githubIssues)
+      .from(trackerIssues)
       .where(
         and(
-          eq(githubIssues.projectId, projectId),
-          state === "all" ? undefined : eq(githubIssues.state, state),
+          eq(trackerIssues.projectId, projectId),
+          state === "all" ? undefined : eq(trackerIssues.state, state),
         ),
       )
-      .orderBy(desc(githubIssues.updatedAt))
+      .orderBy(desc(trackerIssues.updatedAt))
       .limit(limit)
       .all();
     const bySession = this.sessionsByIssue(projectId);
@@ -40,8 +56,8 @@ export class GithubStore {
   issue(projectId: string, number: number): GithubIssue | undefined {
     const row = this.db
       .select()
-      .from(githubIssues)
-      .where(and(eq(githubIssues.projectId, projectId), eq(githubIssues.number, number)))
+      .from(trackerIssues)
+      .where(and(eq(trackerIssues.projectId, projectId), eq(trackerIssues.number, number)))
       .get();
     return row ? rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []) : undefined;
   }
@@ -105,6 +121,30 @@ export class GithubStore {
       .insert(githubSyncState)
       .values(row)
       .onConflictDoUpdate({ target: githubSyncState.projectId, set: row })
+      .run();
+  }
+
+  trackerState(projectId: string): TrackerSyncState {
+    const row = this.db
+      .select()
+      .from(trackerSyncState)
+      .where(eq(trackerSyncState.projectId, projectId))
+      .get();
+    return {
+      tracker: row?.tracker ?? null,
+      cursor: row?.cursor ?? null,
+      baselineAt: row?.baselineAt ?? null,
+      lastSyncAt: row?.lastSyncAt ?? null,
+      lastError: row?.lastError ?? null,
+    };
+  }
+
+  saveTrackerState(projectId: string, state: TrackerSyncState & { tracker: string }): void {
+    const row = { projectId, ...state, updatedAt: new Date().toISOString() };
+    this.db
+      .insert(trackerSyncState)
+      .values(row)
+      .onConflictDoUpdate({ target: trackerSyncState.projectId, set: row })
       .run();
   }
 

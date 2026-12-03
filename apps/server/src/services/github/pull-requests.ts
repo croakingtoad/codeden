@@ -3,6 +3,7 @@ import {
   type GitHubRepo,
   GithubPr,
   githubPrId,
+  type Project,
   type Session,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
@@ -12,6 +13,8 @@ import { type RunnerDeps, type RunnerPort, runnerForSession, toServiceError } fr
 import { ownBranch } from "../sessions/own-branch";
 import type { SessionRepo } from "../sessions/repo";
 import { sessionWorkdir } from "../sessions/workdir";
+import { issueRef } from "../trackers/refs";
+import type { IssueTracker, TrackerRef } from "../trackers/types";
 import type { GithubClient } from "./client";
 import { diffPr } from "./diff";
 import { fetchPullRequests, toGithubPr } from "./graphql";
@@ -26,7 +29,7 @@ export interface CreatePullRequestInput {
   draft?: boolean;
   /** Target branch; default the session's base branch, then the repository default. */
   base?: string;
-  /** Issue the PR resolves (`Fixes #N`); default the session's issue. */
+  /** Issue the PR resolves (its tracker's closing line); default the session's issue. */
   issue?: number;
   /** Commit uncommitted changes with this message before pushing. */
   commitMessage?: string;
@@ -51,16 +54,33 @@ export interface PullRequestDeps extends RunnerDeps {
   git?: GitBroker;
 }
 
+/**
+ * The project's issue tracker, for the PR's closing line and the session's issue link; null when
+ * the project has no tracker (the PR then names no issue).
+ */
+export interface PrIssueTracker {
+  project: Project;
+  tracker: IssueTracker;
+}
+
+/** The issue a PR closes, and the tracker that writes and reads its closing keyword. */
+export interface PrClosing {
+  ref: TrackerRef;
+  tracker: Pick<IssueTracker, "closingKeywordFor" | "parseClosingRefs">;
+}
+
 const SESSION_MARKER = "<!-- codeden:session=";
 
-/** The PR body: the agent's text, `Fixes #N`, and a footer naming the CodeDen session. */
-export function pullRequestBody(text: string, issue: number | null, session: Session): string {
+/**
+ * The PR body: the agent's text, the tracker's closing line (`Fixes #N`) unless the text already
+ * closes the issue, and a footer naming the CodeDen session.
+ */
+export function pullRequestBody(text: string, closing: PrClosing | null, session: Session): string {
   const parts = [text.trim()];
-  if (
-    issue &&
-    !new RegExp(`\\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\\s+#${issue}\\b`, "i").test(text)
-  ) {
-    parts.push(`Fixes #${issue}`);
+  if (closing) {
+    const key = closing.ref.key.toUpperCase();
+    const closed = closing.tracker.parseClosingRefs(text).some((k) => k.toUpperCase() === key);
+    if (!closed) parts.push(closing.tracker.closingKeywordFor(closing.ref));
   }
   const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
   parts.push(
@@ -109,6 +129,7 @@ export async function createPullRequest(
   session: Session,
   repo: GitHubRepo,
   input: CreatePullRequestInput,
+  issues: PrIssueTracker | null,
 ): Promise<CreatePullRequestResult> {
   const cwd = sessionWorkdir(session);
   const branch = session.branch;
@@ -145,6 +166,10 @@ export async function createPullRequest(
   }
 
   const issue = input.issue ?? session.issue?.number ?? null;
+  const closing: PrClosing | null =
+    issue && issues
+      ? { ref: issueRef(deps.store, issues.project.id, issue), tracker: issues.tracker }
+      : null;
   const existing = await deps.client.run(async (octokit) => {
     const res = await octokit.rest.pulls.list({
       owner: repo.owner,
@@ -164,7 +189,9 @@ export async function createPullRequest(
         repo: repo.repo,
         pull_number: existing.number,
         title: input.title,
-        ...(input.body !== undefined ? { body: pullRequestBody(input.body, issue, session) } : {}),
+        ...(input.body !== undefined
+          ? { body: pullRequestBody(input.body, closing, session) }
+          : {}),
       }),
     );
   } else {
@@ -173,7 +200,7 @@ export async function createPullRequest(
         owner: repo.owner,
         repo: repo.repo,
         title: input.title,
-        body: pullRequestBody(input.body ?? "", issue, session),
+        body: pullRequestBody(input.body ?? "", closing, session),
         head: branch,
         base,
         draft: input.draft ?? false,
@@ -188,8 +215,8 @@ export async function createPullRequest(
     pr: { number: pr.number, url: pr.url, state: pr.state, title: pr.title },
     issue:
       s.issue ??
-      (issue
-        ? { number: issue, url: `https://github.com/${repo.owner}/${repo.repo}/issues/${issue}` }
+      (closing && issues
+        ? { number: closing.ref.number, url: issues.tracker.issueUrl(issues.project, closing.ref) }
         : null),
   }));
   return { number, url: pr.url, state: pr.state, created: !existing, branch, base, commit };

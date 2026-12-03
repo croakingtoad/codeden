@@ -7,14 +7,15 @@ import {
   type GithubLabelRequest,
   type GithubNewComment,
   type NewEvent,
+  type TrackerComment,
   type TriageIssueRequest,
   type TriageIssueResult,
 } from "@codeden/contracts";
-import type { EventStore } from "../../events/store";
-import { errorMessage } from "../errors";
-import type { GithubClient } from "./client";
+import type { EventStore } from "../../../events/store";
+import { errorMessage } from "../../errors";
+import type { GithubClient } from "../../github/client";
+import type { GithubStore } from "../../github/store";
 import { diffIssue, type RestIssue, toGithubIssue } from "./diff";
-import type { GithubStore } from "./store";
 
 export interface IssueDeps {
   client: GithubClient;
@@ -27,7 +28,7 @@ export const BODY_LIMIT = 20_000;
 const MAX_NEW_COMMENTS = 10;
 
 /** Project a REST issue we just read or changed (appends `issue.*` when it differs). */
-async function project(
+export async function project(
   deps: IssueDeps,
   projectId: string,
   repo: GitHubRepo,
@@ -83,18 +84,10 @@ export async function fillNewComments(
         });
         return res.data;
       });
-      payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => {
-        const raw = c.body ?? "";
-        const body = withoutMarker(raw);
-        return {
-          id: c.id,
-          author: c.user?.login ?? null,
-          body: body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) : body,
-          createdAt: c.created_at,
-          url: c.html_url,
-          fromCodeden: isCodedenComment(raw),
-        };
-      });
+      payload.comments = listed.slice(-Math.min(added, MAX_NEW_COMMENTS)).map((c) => ({
+        ...newComment(c),
+        fromCodeden: isCodedenComment(c.body ?? ""),
+      }));
     } catch (error) {
       deps.log?.(`github sync: comments of #${payload.issue.number}: ${errorMessage(error)}`);
     }
@@ -108,7 +101,11 @@ export async function fillNewComments(
   }
 }
 
-async function readIssue(deps: IssueDeps, repo: GitHubRepo, number: number): Promise<RestIssue> {
+export async function readIssue(
+  deps: IssueDeps,
+  repo: GitHubRepo,
+  number: number,
+): Promise<RestIssue> {
   return deps.client.run(async (octokit) => {
     const res = await octokit.rest.issues.get({
       owner: repo.owner,
@@ -166,7 +163,23 @@ export async function createIssue(
   return project(deps, projectId, repo, raw);
 }
 
-/** Comment on an issue or a PR conversation (PRs are issues for comments). */
+/** A listed GitHub comment as CodeDen keeps it: CodeDen's marker stripped, the body capped. */
+export function newComment(c: {
+  id: number;
+  body?: string | null;
+  user?: { login: string } | null;
+  created_at: string;
+  html_url: string;
+}): TrackerComment {
+  return {
+    id: c.id,
+    author: c.user?.login ?? null,
+    body: withoutMarker(c.body ?? "").slice(0, BODY_LIMIT),
+    createdAt: c.created_at,
+    url: c.html_url,
+  };
+}
+
 /**
  * Hidden marker on every comment CodeDen posts, so the sync can tell them apart from people's
  * comments (they are written with the user's own token) and never triggers on its own words.
@@ -184,6 +197,7 @@ export function withoutMarker(body: string): string {
   return body.replace(MARKER_SUFFIX, "").replace(CODEDEN_COMMENT_MARKER, "");
 }
 
+/** Comment on an issue or a PR conversation (PRs are issues for comments). */
 export async function commentOnIssue(
   deps: Pick<IssueDeps, "client">,
   repo: GitHubRepo,

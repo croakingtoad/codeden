@@ -82,6 +82,11 @@ export const projects = sqliteTable(
     /** Manual list position (§13); the migration backfills it from the alphabetical order. */
     sortOrder: integer("sort_order").notNull().default(0),
     github: json<GitHubRepo>("github"),
+    /**
+     * `Project.tracker` as JSON (`"null"` for none); NULL on rows from before the column, which
+     * read as their kind's default.
+     */
+    tracker: text("tracker"),
     /** Set when re-detection found the GitHub remote missing (§9); null when all is well. */
     remoteWarning: json<ProjectRemoteWarning>("remote_warning"),
     createdAt: text("created_at").notNull(),

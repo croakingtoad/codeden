@@ -21,14 +21,30 @@ export type StartedBy = z.infer<typeof StartedBy>;
 
 /**
  * Stable identifier of *what* the work is, used for conflict detection:
- * `automation:security-audit`, `issue:142`, `pr:57`, or one derived from the request.
+ * `automation:security-audit`, `issue:<key>` (`issue:#142`, `issue:PROJ-12`; older keys say
+ * `issue:142`), `pr:57`, or one derived from the request.
  */
 export const WorkKey = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^[a-z][a-z0-9_-]*:\S.*$/, "Expected <kind>:<id>, e.g. issue:142");
+  .regex(/^[a-z][a-z0-9_-]*:\S.*$/, "Expected <kind>:<id>, e.g. issue:PROJ-12");
 export type WorkKey = z.infer<typeof WorkKey>;
+
+/** The work key for an issue: `issue:<key>`. */
+export function issueWorkKey(key: string): WorkKey {
+  return `issue:${key}`;
+}
+
+/**
+ * The issue key a work key names, or null when it names no issue. A bare number (`issue:142`,
+ * written before trackers were pluggable) is a GitHub issue: `#142`.
+ */
+export function issueKeyOfWorkKey(workKey: string): string | null {
+  const id = /^issue:(\S+)$/.exec(workKey)?.[1];
+  if (id === undefined) return null;
+  return /^\d+$/.test(id) ? `#${id}` : id;
+}
 
 /** Where the work happens: a project, optionally narrowed to paths or a named area. */
 export const WorkScope = z.object({

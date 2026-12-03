@@ -84,11 +84,12 @@ Browser screenshots taken with `browser_screenshot` can go straight into evidenc
 ## Issues
 
 - PMs read issues with `list_issues` and `get_issue`, create them with `create_issue`, and comment with `comment_on_issue`.
+- GitHub Issues is one tracker behind CodeDen's tracker seam. To add another, see [Writing a tracker adapter](trackers.md).
 - With the **Issue triage** automation on, the PM classifies each new issue as **ready**, **needs info**, **unsafe**, **out of scope** or **duplicate**, applies labels and a comment per your policy, and either starts a session or asks you "Should I take this on?" in the inbox. See [Automations → Issue triage](automations.md#issue-triage).
 
 ## Local-only projects
 
-A folder without a GitHub remote gets sessions, worktrees, checkpoints, diffs, the workbench and automations that don't need GitHub. GitHub lists are simply empty, and no GitHub request is ever made for it. Templates marked `requiresGithub` (issue triage, stale PR follow-up) aren't offered, and the factory modes need a GitHub project.
+A folder without a GitHub remote gets sessions, worktrees, checkpoints, diffs, the workbench and automations that don't need GitHub. GitHub lists are simply empty, and no GitHub request is ever made for it. Templates marked `requiresCodeHost` (stale PR follow-up) aren't offered, issue triage (`requiresTracker`) is offered only when the project has an issue tracker, and the factory modes need a GitHub project.
 
 ### When a folder gets a GitHub remote later
 

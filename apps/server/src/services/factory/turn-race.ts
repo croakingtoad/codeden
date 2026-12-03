@@ -122,7 +122,7 @@ export async function recoverTurnRaceFailures(
     const failure = turnRaceFailure(ctx, s);
     // Told to carry on once already: a failure after that is real.
     if (!failure || item.nudges[TOLD_PREFIX + failure.id]) continue;
-    const pr = s.pr ?? ctx.github.prForSession(project.id, s.id, s.branch);
+    const pr = s.pr ?? ctx.codeHost.prForSession(project.id, s.id, s.branch);
     const needsAgent = !isBusy(s) && !(pr && pr.state !== "closed" && pr.state !== "merged");
     if (!needsAgent) {
       ctx.store.updateItem(item.id, (i) => ({ ...i, ...REOPEN }));

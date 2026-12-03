@@ -16,13 +16,11 @@ export function projectFor(services: AppServices, projectId: string): Project {
   return project;
 }
 
-/** A GitHub project, or a tool error for local-only projects (no issue/PR flow, §9). */
-export function githubProject(services: AppServices, projectId: string): Project {
+/** A project with an issue tracker, or a tool error for projects without one. */
+export function trackerProject(services: AppServices, projectId: string): Project {
   const project = projectFor(services, projectId);
-  if (project.kind !== "github") {
-    throw new ToolError(
-      `${project.name} is a local project without a GitHub remote: no issues or PRs.`,
-    );
+  if (!services.trackers.forProject(project)) {
+    throw new ToolError(`${project.name} has no issue tracker: no issues.`);
   }
   return project;
 }

@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { GitHubIssueRef, GitHubPrRef, Id, Timestamp } from "./common";
+import {
+  TrackerComment,
+  TrackerIssue,
+  TrackerIssueDetails,
+  TrackerIssueStateReason,
+} from "./trackers";
 
 /**
  * GitHub issue and pull request flow (§9): projections synced from GitHub, the events the
@@ -37,36 +43,13 @@ export type GithubSyncStatus = z.infer<typeof GithubSyncStatus>;
 
 // ---------------------------------------------------------------- entities
 
-/**
- * Why a closed issue was closed, as GitHub says (`state_reason`): done, not planned, or a
- * duplicate of another issue.
- */
-export const GithubIssueStateReason = z.enum(["completed", "not_planned", "duplicate"]);
-export type GithubIssueStateReason = z.infer<typeof GithubIssueStateReason>;
+/** GitHub's `state_reason` on a closed issue: `TrackerIssueStateReason` under its old name. */
+export const GithubIssueStateReason = TrackerIssueStateReason;
+export type GithubIssueStateReason = TrackerIssueStateReason;
 
-/** One issue (pull requests excluded), as projected into `github_issues`. */
-export const GithubIssue = z.object({
-  projectId: Id,
-  number: z.int().positive(),
-  title: z.string(),
-  state: z.enum(["open", "closed"]),
-  url: z.url(),
-  labels: z.array(z.string()),
-  author: z.string().nullable(),
-  body: z.string().nullable(),
-  comments: z.int().nonnegative(),
-  createdAt: Timestamp.nullable(),
-  updatedAt: Timestamp,
-  closedAt: Timestamp.nullable(),
-  /**
-   * Why it was closed; null while open, when GitHub doesn't say, and on issues synced before
-   * this was tracked.
-   */
-  stateReason: GithubIssueStateReason.nullable().optional(),
-  /** CodeDen sessions working on this issue (from each session's `issue`). */
-  sessionIds: z.array(Id).default([]),
-});
-export type GithubIssue = z.infer<typeof GithubIssue>;
+/** One issue: a `TrackerIssue`, kept under its old name. */
+export const GithubIssue = TrackerIssue;
+export type GithubIssue = TrackerIssue;
 
 /** Combined state of a PR's head commit checks and commit statuses. `none`: no checks. */
 export const ChecksState = z.enum(["none", "pending", "success", "failure"]);
@@ -262,7 +245,7 @@ const prPayload = { pr: GithubPr };
 
 /**
  * Domain events from GitHub sync (§9, §10 triggers). Each carries the full projection row, so
- * `github_issues` / `github_prs` can be rebuilt from the log. `github.synced` is the silent
+ * `tracker_issues` / `github_prs` can be rebuilt from the log. `github.synced` is the silent
  * first import of a project (no notices or automations fire for it).
  */
 export const GITHUB_EVENT_PAYLOADS = {
@@ -271,6 +254,11 @@ export const GITHUB_EVENT_PAYLOADS = {
     issues: z.array(GithubIssue),
     prs: z.array(GithubPr),
   }),
+  /**
+   * The silent first import of a project's issues from a tracker other than GitHub (GitHub
+   * projects keep `github.synced`, which also carries their PRs). Replays like `github.synced`.
+   */
+  "tracker.synced": z.object({ projectId: Id, issues: z.array(GithubIssue) }),
   "issue.opened": z.object(issuePayload),
   "issue.labeled": z.object({ ...issuePayload, added: z.array(z.string()) }),
   /** Title, body, state or label removal changed. `changes` names the fields. */
@@ -356,21 +344,13 @@ export type MergePrRequest = z.infer<typeof MergePrRequest>;
 export const MergePrResponse = z.object({ merged: z.boolean(), sha: z.string().nullable() });
 export type MergePrResponse = z.infer<typeof MergePrResponse>;
 
-/** A comment on an issue or PR conversation. */
-export const GithubIssueComment = z.object({
-  id: z.int(),
-  author: z.string().nullable(),
-  body: z.string(),
-  createdAt: Timestamp,
-  url: z.url(),
-});
-export type GithubIssueComment = z.infer<typeof GithubIssueComment>;
+/** A comment on an issue or PR conversation: a `TrackerComment`, kept under its old name. */
+export const GithubIssueComment = TrackerComment;
+export type GithubIssueComment = TrackerComment;
 
-/** An issue with its latest comments (up to 20, oldest first), for triage and briefs. */
-export const GithubIssueDetails = GithubIssue.extend({
-  recentComments: z.array(GithubIssueComment),
-});
-export type GithubIssueDetails = z.infer<typeof GithubIssueDetails>;
+/** An issue with its latest comments: `TrackerIssueDetails`, kept under its old name. */
+export const GithubIssueDetails = TrackerIssueDetails;
+export type GithubIssueDetails = TrackerIssueDetails;
 
 /** Issue triage classes (§10): `ready` accepts the issue, the rest decline or defer it. */
 export const TriageDecision = z.enum([

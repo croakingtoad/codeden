@@ -1,0 +1,97 @@
+import {
+  CreateGithubIssueRequest,
+  type Project,
+  TrackerIssue,
+  type TrackerIssueDetails,
+  TriageIssueRequest,
+  type TriageIssueResult,
+} from "@codeden/contracts";
+import { conflict } from "../errors";
+import type { GithubStore } from "../github/store";
+import { issueRef } from "../trackers/refs";
+import type { TrackerRegistry } from "../trackers/registry";
+import type { IssueTracker, TrackerRef } from "../trackers/types";
+import type { IssueQuery, IssuesPort, NewIssue, TriageRequest } from "./ports";
+
+/** The orchestration `IssuesPort` over each project's tracker (§8.3 PM issue tools). */
+export class TrackerIssuesPort implements IssuesPort {
+  constructor(
+    private readonly trackers: TrackerRegistry,
+    /** The issue projection (`tracker_issues`), whichever tracker fills it. */
+    private readonly store: Pick<GithubStore, "issues" | "issue">,
+  ) {}
+
+  /** Issues from the projection (synced in the background); `labels` must all match. */
+  async listIssues(project: Project, query: IssueQuery): Promise<TrackerIssue[]> {
+    this.tracker(project);
+    const limit = query.limit ?? 100;
+    const all = this.store.issues(
+      project.id,
+      query.state ?? "open",
+      query.labels?.length ? 500 : limit,
+    );
+    const wanted = query.labels ?? [];
+    return all.filter((i) => wanted.every((l) => i.labels.includes(l))).slice(0, limit);
+  }
+
+  /** One issue, fresh from the tracker, with its latest comments. */
+  getIssue(project: Project, number: number): Promise<TrackerIssueDetails> {
+    return this.tracker(project).getIssue(project, this.ref(project, number));
+  }
+
+  /** Apply a triage decision (§10): labels, comment, and optionally close. */
+  async triageIssue(
+    project: Project,
+    number: number,
+    triage: TriageRequest,
+  ): Promise<TriageIssueResult> {
+    const req = TriageIssueRequest.parse(triage);
+    const tracker = this.tracker(project);
+    const ref = this.ref(project, number);
+    if (tracker.capabilities.labels && (req.labels.length > 0 || req.removeLabels.length > 0)) {
+      await tracker.setLabels(
+        project,
+        ref,
+        { add: req.labels, remove: req.removeLabels },
+        { missing: "create" },
+      );
+    }
+    const comment = req.comment ? await tracker.comment(project, ref, req.comment) : null;
+    if (req.close) {
+      await tracker.setStatus(project, ref, req.decision === "ready" ? "completed" : "canceled");
+    }
+    // Re-read so the result (and the projection) carry the comment and the new state.
+    const issue = TrackerIssue.parse(await tracker.getIssue(project, ref));
+    return {
+      issue,
+      decision: req.decision,
+      commentUrl: comment?.url ?? null,
+      closed: issue.state === "closed",
+    };
+  }
+
+  createIssue(project: Project, issue: NewIssue): Promise<TrackerIssue> {
+    const { title, body, labels } = CreateGithubIssueRequest.parse(issue);
+    return this.tracker(project).createIssue(project, { title, body, labels });
+  }
+
+  async comment(
+    project: Project,
+    number: number,
+    body: string,
+  ): Promise<{ key: string; url: string }> {
+    const ref = this.ref(project, number);
+    const posted = await this.tracker(project).comment(project, ref, body);
+    return { key: ref.key, url: posted.url };
+  }
+
+  private tracker(project: Project): IssueTracker {
+    const tracker = this.trackers.forProject(project);
+    if (!tracker) throw conflict(`${project.name} has no issue tracker`, "no_issue_tracker");
+    return tracker;
+  }
+
+  private ref(project: Project, number: number): TrackerRef {
+    return issueRef(this.store, project.id, number);
+  }
+}
