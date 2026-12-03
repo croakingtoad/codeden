@@ -114,14 +114,20 @@ export const GitHubRepo = z.object({
 });
 export type GitHubRepo = z.infer<typeof GitHubRepo>;
 
+/** The CodeDen actor an itsaplan agent stands for in a project (FR-ID2). */
+export const ItsaplanActsAs = z.enum(["pm", "orchestrator"]);
+export type ItsaplanActsAs = z.infer<typeof ItsaplanActsAs>;
+
 /**
- * The itsaplan account CodeDen writes as in a project, and the CodeDen actor it stands for
- * (the project's PM by default, or the orchestrator).
+ * The itsaplan account CodeDen writes as in a project (the agent whose key is saved in Settings →
+ * Integrations), and the CodeDen actor it stands for (the project's PM by default, or the
+ * orchestrator). One agent may serve several projects. CodeDen recognises its own comments by
+ * `itsaplanUserId` (FR-ID3).
  */
 export const ItsaplanIdentity = z.object({
   itsaplanUserId: z.string().min(1),
   username: z.string().min(1),
-  actsAs: z.enum(["pm", "orchestrator"]).default("pm"),
+  actsAs: ItsaplanActsAs.default("pm"),
 });
 export type ItsaplanIdentity = z.infer<typeof ItsaplanIdentity>;
 

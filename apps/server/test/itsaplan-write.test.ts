@@ -257,7 +257,8 @@ describe("itsaplan comment", () => {
       id: "777",
       url: "https://plan.example.com/team/issue/CDEN-24#comment-777",
     });
-    expect(sent("POST /issues/400/comments")).toEqual([{ body: "hello" }]);
+    // CodeDen's marker goes on as the second check of self-recognition (CDEN-32).
+    expect(sent("POST /issues/400/comments")).toEqual([{ body: "hello\n\n<!-- codeden -->" }]);
   });
 });
 

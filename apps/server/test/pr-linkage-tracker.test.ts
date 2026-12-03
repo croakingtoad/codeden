@@ -86,6 +86,7 @@ interface FollowUpEnv {
   followUp: PrFollowUp;
   refs: TrackerRef[];
   statusCalls: string[];
+  logs: string[];
   comments: (ref: TrackerRef) => Promise<string[]>;
 }
 
@@ -101,6 +102,7 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
   };
   // Running, so the merge closes no process: only the link back is under test.
   const current: Session = { ...sampleSession, id: "s1", status: "running", ...session };
+  const logs: string[] = [];
   const followUp = new PrFollowUp({
     repo: {
       find: () => ({ session: current }),
@@ -111,10 +113,11 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
     store: {
       issue: (_p: string, n: number) => (keys.has(n) ? { key: keys.get(n) ?? "" } : undefined),
     },
+    log: (message: string) => logs.push(message),
   } as never);
   const comments = async (ref: TrackerRef) =>
     (await tracker.getIssue(project, ref)).recentComments.map((c) => c.body);
-  return { tracker, followUp, refs, statusCalls, comments };
+  return { tracker, followUp, refs, statusCalls, logs, comments };
 }
 
 describe("merged PR follow-up through the tracker (CDEN-35)", () => {
@@ -138,6 +141,39 @@ describe("merged PR follow-up through the tracker (CDEN-35)", () => {
     }
     expect((await env.tracker.getIssue(project, tt3)).state).toBe("open");
     expect(await env.comments(tt3)).toEqual([]);
+  });
+
+  it("never completes this project's issue for another project's key with its number", async () => {
+    const env = followUpEnv();
+    const tt2 = env.refs[1] as TrackerRef;
+    const pr = { ...mergedPr, closingLines: closingLines("Fixes OTHER-2") };
+    await env.followUp.handle("pr.merged", pr);
+    expect(env.statusCalls).toEqual([]);
+    expect((await env.tracker.getIssue(project, tt2)).state).toBe("open");
+    expect(await env.comments(tt2)).toEqual([]);
+  });
+
+  it("reads an issue of this project the projection lacks yet from the tracker (CDEN-114)", async () => {
+    const env = followUpEnv();
+    // Opened in the tracker after the last sync: TT-5 is not in the projection.
+    const tt5 = env.tracker.seed(project, { title: "Issue 5" });
+    const pr = { ...mergedPr, closingLines: closingLines("Fixes TT-5\nFixes OTHER-5") };
+    await env.followUp.handle("pr.merged", pr);
+    expect(env.statusCalls).toEqual(["TT-5 completed"]);
+    expect((await env.tracker.getIssue(project, tt5)).state).toBe("closed");
+    const said = await env.comments(tt5);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(`Resolved by [#40](${pr.url})`);
+    expect(env.logs).toEqual(["github follow-up for PR #40: OTHER-5 is not an issue here"]);
+  });
+
+  it("logs, and doesn't throw, when the tracker can't read an unsynced key", async () => {
+    const env = followUpEnv();
+    const pr = { ...mergedPr, closingLines: closingLines("Fixes TT-9\nFixes TT-1") };
+    await expect(env.followUp.handle("pr.merged", pr)).resolves.toBeUndefined();
+    expect(env.statusCalls).toEqual(["TT-1 completed"]);
+    expect(env.logs).toHaveLength(1);
+    expect(env.logs[0]).toMatch(/^github follow-up for PR #40: TT-9: .*no issue TT-9/);
   });
 
   it("never acts on GitHub's own Fixes #N links for another tracker (FR-S5)", async () => {
@@ -190,6 +226,15 @@ describe("closing lines kept from a PR body (CDEN-35, CDEN-106 follow-ups)", () 
     const [kept] = closingLines(long);
     expect(kept).toHaveLength(200);
     expect(parseClosingRefs(kept ?? "")).toEqual(["TT-7"]);
+  });
+
+  it("never lets prose 'fixed' lines push a real closing reference out of the cap (CDEN-115)", () => {
+    const prose = Array.from({ length: 25 }, (_, i) => `- fixed flaky test ${i + 1}`);
+    const kept = closingLines([...prose, "", "Fixes CDEN-12"].join("\n"));
+    expect(kept).toHaveLength(20);
+    expect(kept.at(-1)).toBe("Fixes CDEN-12");
+    expect(kept.slice(0, 19)).toEqual(prose.slice(0, 19));
+    expect(parseClosingRefs(kept.join("\n"))).toEqual(["CDEN-12"]);
   });
 
   it("copies the body's closing lines into the projected PR", () => {

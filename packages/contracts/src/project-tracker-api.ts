@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Project, ProjectTracker, TrackerTypeOverrides } from "./entities/project";
+import { ItsaplanActsAs, Project, ProjectTracker, TrackerTypeOverrides } from "./entities/project";
 
 /**
  * Project settings → Issue tracker (FR-U1, FR-S5, FR-S11). The itsaplan base URL is not chosen
@@ -22,6 +22,11 @@ export const ProjectTrackerChoice = z
        */
       projectKey: z.string().trim().min(1).max(200),
       missingLabels: z.enum(["create", "skip"]).optional(),
+      /**
+       * The CodeDen actor the connected itsaplan agent stands for in this project: its PM (the
+       * default) or the orchestrator (FR-ID2). One agent may serve several projects.
+       */
+      actsAs: ItsaplanActsAs.optional(),
       typeOverrides: TrackerTypeOverrides.optional(),
       workAheadOfPhase: z.boolean().optional(),
       advancePhasesAutomatically: z.boolean().optional(),

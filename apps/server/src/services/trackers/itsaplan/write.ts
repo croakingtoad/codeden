@@ -1,5 +1,6 @@
 import { TrackerIssue, type TrackerIssueType, type TrackerStatus } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../../errors";
+import { withMarker } from "../github/issues";
 import type {
   Commenter,
   CreateTrackerIssue,
@@ -149,10 +150,14 @@ export class ItsaplanWriter {
     }
   }
 
+  /**
+   * Posted with the saved agent key, so the mapped agent is the author; CodeDen's marker goes on
+   * as the second check of self-recognition (FR-ID3).
+   */
   async comment(ref: TrackerRef, body: string): Promise<{ id: string; url: string }> {
     const issue = await this.resolve(ref.key);
     const posted = await this.deps.client.post<{ id: number }>(`/issues/${issue.id}/comments`, {
-      body,
+      body: withMarker(body),
     });
     return { id: String(posted.id), url: `${await this.urlOf(issue)}#comment-${posted.id}` };
   }

@@ -36,6 +36,13 @@ describe("project tracker contracts (CDEN-31)", () => {
           confirmReset: false,
         },
       ],
+      [
+        SetProjectTrackerRequest,
+        {
+          tracker: { kind: "itsaplan", projectKey: "CDEN", actsAs: "orchestrator" },
+          confirmReset: false,
+        },
+      ],
       [ProjectTrackerResponse, { tracker, availability: { state: "ready" } }],
       [
         ProjectTrackerResponse,
@@ -77,6 +84,11 @@ describe("project tracker contracts (CDEN-31)", () => {
     ).toThrow();
     expect(() =>
       SetProjectTrackerRequest.parse({ tracker: { kind: "itsaplan", projectKey: " " } }),
+    ).toThrow();
+    expect(() =>
+      SetProjectTrackerRequest.parse({
+        tracker: { kind: "itsaplan", projectKey: "CDEN", actsAs: "reviewer" },
+      }),
     ).toThrow();
   });
 
