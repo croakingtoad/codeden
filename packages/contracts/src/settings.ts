@@ -339,7 +339,16 @@ export const Settings = z.object({
   integrations: z
     .object({
       /** itsaplan (FR-ID1): the API base URL; the key is the keychain's `itsaplan.token`. */
-      itsaplan: z.object({ baseUrl: ItsaplanBaseUrl.nullable().default(null) }).prefault({}),
+      itsaplan: z
+        .object({
+          baseUrl: ItsaplanBaseUrl.nullable().default(null),
+          /**
+           * FR-R2: a claimed run with no issue, from an agent serving several CodeDen projects,
+           * goes to this project's PM; null sends it to the orchestrator.
+           */
+          defaultProjectId: z.string().min(1).nullable().default(null),
+        })
+        .prefault({}),
     })
     .prefault({}),
 });

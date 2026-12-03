@@ -52,6 +52,14 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
 const RECENT_COMMENTS = 20;
 
+/** The body of `POST /agent-runs/:id/result` (itsaplan `runner/model.ts` `resultBody`). */
+export interface ItsaplanRunResult {
+  attempt?: number;
+  status: "success" | "failed";
+  output?: string | null;
+  error?: string | null;
+}
+
 export interface ItsaplanTrackerDeps {
   /** The keychain; the API key is `itsaplan.token`. */
   secrets: SecretStore;
@@ -209,6 +217,31 @@ export class ItsaplanTracker implements IssueTracker {
    */
   claimRun(project: Project): Promise<unknown> {
     return this.clientOf(project).post("/agent-runs/claim");
+  }
+
+  /** `POST /agent-runs/:id/result` (FR-R2): finish a claimed run; a failure is not retried. */
+  async finishRun(project: Project, runId: number, result: ItsaplanRunResult): Promise<void> {
+    await this.clientOf(project).post(`/agent-runs/${runId}/result`, result);
+  }
+
+  /**
+   * Issue `number` of `project` as a claimed run needs it (FR-R2): its text, and whether it has
+   * subtasks (a parent, not a leaf).
+   */
+  async runIssue(
+    project: Project,
+    number: number,
+  ): Promise<{ title: string; description: string; parent: boolean }> {
+    const raw = await this.clientOf(project).get<{
+      title: string;
+      description: string | null;
+      subtasks?: unknown[];
+    }>(`/projects/${encodeURIComponent(pathKeyOf(project))}/issues/${number}`);
+    return {
+      title: raw.title,
+      description: raw.description ?? "",
+      parent: (raw.subtasks?.length ?? 0) > 0,
+    };
   }
 
   private async rememberTeam(project: Project): Promise<void> {

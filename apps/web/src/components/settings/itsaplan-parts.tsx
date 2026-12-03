@@ -4,6 +4,13 @@ import { Bot, CircleAlert, KeyRound, ListChecks, TriangleAlert, User } from "luc
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useClient } from "@/lib/api";
 import { ago } from "@/lib/format";
 import {
@@ -12,7 +19,9 @@ import {
   describeItsaplanError,
   type ItsaplanErrorView,
 } from "@/lib/itsaplan-integration";
+import { useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { SettingRow, useSettings } from "./settings-ui";
 
 /** One failure, with a title that says which kind it is. */
 export function ErrorNotice({
@@ -256,3 +265,45 @@ export function AgentPicker({
     </div>
   );
 }
+
+/**
+ * FR-R2: where a run with no issue goes when the agent serves several projects. The PM of the
+ * chosen project, or the orchestrator.
+ */
+export function DefaultProjectRow() {
+  const { settings, update } = useSettings();
+  const projects = useSnapshotData((s) => s.projects, []).filter(
+    (p) => p.archivedAt === null && p.tracker?.kind === "itsaplan",
+  );
+  if (projects.length < 2) return null;
+  const value = settings.integrations.itsaplan.defaultProjectId ?? ORCHESTRATOR;
+  return (
+    <SettingRow
+      label="Runs with no issue"
+      help="Where a schedule or manual run that names no issue goes, when your agent serves several projects."
+    >
+      <Select
+        value={value}
+        onValueChange={(v) =>
+          update({
+            integrations: { itsaplan: { defaultProjectId: v === ORCHESTRATOR ? null : v } },
+          })
+        }
+      >
+        <SelectTrigger size="sm" className="w-56" aria-label="Runs with no issue">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ORCHESTRATOR}>The orchestrator</SelectItem>
+          {projects.map((p) => (
+            <SelectItem key={p.id} value={p.id}>
+              The PM of {p.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </SettingRow>
+  );
+}
+
+const ORCHESTRATOR = "orchestrator";

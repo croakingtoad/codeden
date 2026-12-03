@@ -19,7 +19,13 @@ import {
   keychainLabel,
 } from "@/lib/itsaplan-integration";
 import { cn } from "@/lib/utils";
-import { AccountCard, AgentPicker, ErrorNotice, RunnerEndpointNotice } from "./itsaplan-parts";
+import {
+  AccountCard,
+  AgentPicker,
+  DefaultProjectRow,
+  ErrorNotice,
+  RunnerEndpointNotice,
+} from "./itsaplan-parts";
 import { SettingRow, SettingsSection } from "./settings-ui";
 
 export const itsaplanStatusKey = ["integrations", "itsaplan"] as const;
@@ -248,6 +254,7 @@ export function ItsaplanSettings() {
           )}
         </div>
       </SettingRow>
+      {connected && <DefaultProjectRow />}
     </SettingsSection>
   );
 }

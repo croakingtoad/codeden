@@ -87,11 +87,15 @@ describe("itsaplan integration contracts", () => {
   });
 
   it("settings carry no itsaplan URL by default, and older files still load", () => {
-    expect(Settings.parse({}).integrations).toEqual({ itsaplan: { baseUrl: null } });
+    expect(Settings.parse({}).integrations).toEqual({
+      itsaplan: { baseUrl: null, defaultProjectId: null },
+    });
     expect(
       Settings.parse({ integrations: { itsaplan: { baseUrl: "https://plan.test/api" } } })
         .integrations.itsaplan.baseUrl,
     ).toBe("https://plan.test/api");
+    const withDefault = Settings.parse({ integrations: { itsaplan: { defaultProjectId: "p1" } } });
+    expect(Settings.parse(withDefault).integrations.itsaplan.defaultProjectId).toBe("p1");
     expect(
       Settings.safeParse({ integrations: { itsaplan: { baseUrl: "ftp://plan.test" } } }).success,
     ).toBe(false);

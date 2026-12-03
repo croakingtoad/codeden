@@ -93,6 +93,8 @@ export class FakeItsaplan {
   readonly requests: string[] = [];
   /** Runs queued for the key's agent, handed out by `POST /agent-runs/claim` (one per claim). */
   readonly runQueue: Array<Record<string, unknown>> = [];
+  /** Results reported with `POST /agent-runs/:id/result` (FR-R2), in order. */
+  readonly runResults: Array<Record<string, unknown>> = [];
   /** The agent's invocation URL: set, claims answer 409 as itsaplan's do. */
   invocationUrl: string | null = null;
   private readonly users = new Map<string, FakeUser>();
@@ -303,6 +305,10 @@ export class FakeItsaplan {
           throw new HttpError(409, "This agent receives its work at its invocation URL");
         }
         return { body: { run: this.runQueue.shift() ?? null } };
+      }
+      case "POST /agent-runs/:n/result": {
+        this.runResults.push({ runId: n, ...body });
+        return { status: 204, body: null };
       }
       case "POST /issues/:n/links":
         return { status: 201, body: this.link(this.mustIssue(n).id, body) };
@@ -599,6 +605,7 @@ function notFound(what: string): never {
 }
 
 function json(status: number, body: unknown): Response {
+  if (status === 204) return new Response(null, { status });
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },

@@ -580,6 +580,36 @@ export class FactoryService {
     return res;
   }
 
+  /**
+   * An itsaplan run delegated this issue to CodeDen (FR-R2): queue it as a trusted candidate, so
+   * the loop classifies and builds it. An issue that is an item already stays as it is.
+   */
+  async queueIssue(
+    projectId: string,
+    issue: { number: number; url: string; title: string; key: string; summary: string },
+  ): Promise<FactoryItem> {
+    const item = await this.serialize(projectId, "queue issue", () => {
+      const known = this.ctx.store.items(projectId).find((i) => i.issue?.number === issue.number);
+      return (
+        known ??
+        this.ctx.store.createItem({
+          projectId,
+          workKey: `issue:${issue.number}`,
+          title: issue.title,
+          summary: issue.summary.slice(0, 8_000),
+          source: "issue",
+          stage: "candidate",
+          trust: "trusted",
+          author: null,
+          issue: { number: issue.number, url: issue.url, title: issue.title, key: issue.key },
+          reason: null,
+        })
+      );
+    });
+    this.soon(projectId);
+    return item;
+  }
+
   /** Release a held issue: the label comes off and the loop picks it up on its next tick. */
   async release(
     projectId: string,

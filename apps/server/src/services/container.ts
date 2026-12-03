@@ -62,6 +62,7 @@ import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
 import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
+import { ItsaplanRunDispatch } from "./trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "./trackers/itsaplan/runner";
 import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
 import { ProjectTrackerService } from "./trackers/project-tracker";
@@ -202,6 +203,8 @@ export interface AppServices {
   itsaplan: ItsaplanConnection;
   /** The itsaplan runner claim loop (FR-R1): claimed runs wait in `pending()` for dispatch. */
   itsaplanRunner: ItsaplanRunner;
+  /** Claimed itsaplan runs dispatched to the mapped actor (FR-R2). */
+  itsaplanDispatch: ItsaplanRunDispatch;
   /** Project settings → Issue tracker: the tracker, its options and availability (FR-U1). */
   projectTrackers: ProjectTrackerService;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
@@ -374,12 +377,7 @@ export function createServices(opts: ServicesOptions): AppServices {
   const itsaplanRunner = new ItsaplanRunner({
     db: opts.db,
     projects: () => projects.list(),
-    claim: (project) => {
-      const tracker = trackers.get("itsaplan");
-      if (!(tracker instanceof ItsaplanTracker))
-        throw new Error("itsaplan tracker is not registered");
-      return tracker.claimRun(project);
-    },
+    claim: (project) => itsaplanTrackerOf(trackers).claimRun(project),
     intervalMs: opts.github?.idleIntervalMs,
     log: opts.log,
   });
@@ -492,6 +490,22 @@ export function createServices(opts: ServicesOptions): AppServices {
     options: opts.factory,
     log: opts.log,
   });
+  const itsaplanDispatch = new ItsaplanRunDispatch({
+    db: opts.db,
+    projects: () => projects.list(),
+    settings: () => opts.settings.get(),
+    tracker: () => itsaplanTrackerOf(trackers),
+    pending: () => itsaplanRunner.pending(),
+    sessions,
+    factory,
+    statusMoves,
+    sendToRole: (role, projectId, input) =>
+      orchestration.sendToRole(role, projectId, input, "queue", "codeden"),
+    events: opts.store,
+    log: opts.log,
+  });
+  // Dispatched on the same ticks as the claims, so `sync: false` (tests) dispatches nothing.
+  github.trackerSync.onTick(() => void itsaplanDispatch.tick());
   const unwatchedApprovals = new UnwatchedApprovals({
     store: opts.store,
     repo: sessionRepo,
@@ -644,6 +658,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     trackers,
     itsaplan,
     itsaplanRunner,
+    itsaplanDispatch,
     projectTrackers,
     orchestration,
     automations,
@@ -694,4 +709,10 @@ function createUpdates(opts: ServicesOptions): Updates {
     host: opts.selfUpdate,
     registry: updateRegistry(),
   });
+}
+
+function itsaplanTrackerOf(trackers: TrackerRegistry): ItsaplanTracker {
+  const tracker = trackers.get("itsaplan");
+  if (!(tracker instanceof ItsaplanTracker)) throw new Error("itsaplan tracker is not registered");
+  return tracker;
 }

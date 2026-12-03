@@ -115,7 +115,7 @@ describe("ItsaplanTracker sends the key only to the saved URL (CDEN-108)", () =>
     const net = network({ [FAKE_ITSAPLAN_URL]: oldFake, [OTHER_URL]: newFake });
     let settings: Settings = {
       ...defaultSettings(),
-      integrations: { itsaplan: { baseUrl: FAKE_ITSAPLAN_URL } },
+      integrations: { itsaplan: { baseUrl: FAKE_ITSAPLAN_URL, defaultProjectId: null } },
     };
     // A keychain whose write takes a while, so requests can run in the middle of a save.
     const secrets = new MemorySecretStore();
@@ -232,7 +232,7 @@ async function rig(opts: { failAppend?: boolean } = {}) {
   const net = network({ [FAKE_ITSAPLAN_URL]: oldFake, [OTHER_URL]: newFake });
   let settings: Settings = {
     ...defaultSettings(),
-    integrations: { itsaplan: { baseUrl: FAKE_ITSAPLAN_URL } },
+    integrations: { itsaplan: { baseUrl: FAKE_ITSAPLAN_URL, defaultProjectId: null } },
   };
   const keychain = new MemorySecretStore();
   await keychain.set("itsaplan.token", oldFake.key);
