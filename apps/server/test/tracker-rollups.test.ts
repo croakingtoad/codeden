@@ -51,6 +51,8 @@ describe("tracker rollups (CDEN-41)", () => {
   let moves: TrackerStatusMoves;
   let project: Project;
   const inbox = new Map<string, InboxItem>();
+  /** While set, the tracker's writes wait for it: moves started meanwhile really overlap. */
+  let writesHeld: Promise<void> | null = null;
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "codeden-rollups-"));
@@ -58,12 +60,16 @@ describe("tracker rollups (CDEN-41)", () => {
     events = new EventStore(database.db);
     fake = new FakeItsaplan();
     inbox.clear();
+    writesHeld = null;
     const secrets = new MemorySecretStore();
     void secrets.set("itsaplan.token", fake.key);
     const tracker = new ItsaplanTracker({
       secrets,
       savedBaseUrl: () => FAKE_ITSAPLAN_URL,
-      fetch: fake.fetch,
+      fetch: async (input, init) => {
+        if (writesHeld && (init?.method ?? "GET") !== "GET") await writesHeld;
+        return fake.fetch(input, init);
+      },
     });
     const store = new GithubStore(database.db);
     const trackers = new TrackerRegistry([tracker]);
@@ -187,14 +193,24 @@ describe("tracker rollups (CDEN-41)", () => {
     move(epic.id, "started");
     await syncNow();
 
+    // Hold the tracker's writes, so every move below has read the epic as started before any
+    // of them can write: without the parent's queue each would complete it and comment.
+    let release = () => {};
+    writesHeld = new Promise<void>((r) => {
+      release = r;
+    });
     move(a.id, "completed");
     move(b.id, "completed");
-    await Promise.all([sync.syncProject(project.id), sync.syncProject(project.id)]);
-    // The same lifecycle event delivered again, while the first move is still queued.
+    await sync.syncProject(project.id); // the sync's own children_completed (subscribed)
     const done = events.listAfter(0, 100_000).filter((e) => e.type === "issue.children_completed");
     expect(done).toHaveLength(1);
+    // Two more deliveries of it, independent of the first (a second merge's follow-up, a retry).
     moves.onEvents(done as RawEventEnvelope[]);
     moves.onEvents(done as RawEventEnvelope[]);
+    await settle();
+    expect(stateOf(epic.id)).toBe("started"); // all three are in flight, none has written
+    writesHeld = null;
+    release();
     await settle();
 
     expect(stateOf(epic.id)).toBe("completed");
@@ -203,6 +219,60 @@ describe("tracker rollups (CDEN-41)", () => {
       writes().filter((r) => r.startsWith("PATCH") && r.endsWith(`/issues/${epic.id}`)),
     ).toHaveLength(1);
   });
+
+  it("leaves a parent whose children were all canceled as it was", async () => {
+    const epic = fake.addIssue({ title: "Epic" });
+    const a = childOf(epic.id, "Child A");
+    const b = childOf(epic.id, "Child B");
+    move(epic.id, "started");
+    await syncNow();
+
+    move(a.id, "canceled");
+    move(b.id, "canceled");
+    await syncNow();
+    expect(events.listAfter(0, 100_000).map((e) => e.type)).toContain("issue.children_completed");
+    expect(stateOf(epic.id)).toBe("started");
+    expect(commentsOn(epic.id)).toEqual([]);
+  });
+
+  it("doesn't complete a parent whose child reopened before the move ran", async () => {
+    const epic = fake.addIssue({ title: "Epic" });
+    const a = childOf(epic.id, "Child A");
+    move(epic.id, "started");
+    await syncNow();
+
+    // The child closes and reopens before the move for its children_completed gets to run.
+    moves.stop();
+    move(a.id, "completed");
+    await syncNow();
+    move(a.id, "started");
+    await syncNow();
+    const done = events.listAfter(0, 100_000).filter((e) => e.type === "issue.children_completed");
+    expect(done).toHaveLength(1);
+    moves.onEvents(done as RawEventEnvelope[]);
+    await settle();
+    expect(stateOf(epic.id)).toBe("started");
+    expect(commentsOn(epic.id)).toEqual([]);
+  });
+
+  it.each(["completed", "canceled"])(
+    "a child starting never moves a %s parent back",
+    async (finished) => {
+      const epic = fake.addIssue({ title: "Epic" });
+      const a = childOf(epic.id, "Child A");
+      childOf(epic.id, "Child B");
+      move(epic.id, finished);
+      await syncNow();
+
+      move(a.id, "started");
+      await syncNow();
+      expect(
+        events.listAfter(0, 100_000).filter((e) => e.type === "issue.status_changed"),
+      ).not.toEqual([]);
+      expect(stateOf(epic.id)).toBe(finished);
+      expect(writes().filter((r) => r.endsWith(`/issues/${epic.id}`))).toEqual([]);
+    },
+  );
 
   it("rolls up through 8 levels, one level per sync", async () => {
     const chain = [fake.addIssue({ title: "Level 1" })];
