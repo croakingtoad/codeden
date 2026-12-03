@@ -97,14 +97,23 @@ export class ItsaplanChatRelay {
   private readonly agents = new Map<string, AgentState>();
   private readonly chats = new Map<string, Chat>();
   private unsubscribe: (() => void) | null = null;
+  /** Set by `stop()`: no new claims, and a claim that resolves late is not acted on. */
+  private stopped = false;
 
   constructor(private readonly deps: ItsaplanChatRelayDeps) {}
 
   start(): void {
+    this.stopped = false;
     this.unsubscribe ??= this.deps.events?.subscribe((events) => this.onEvents(events)) ?? null;
   }
 
+  /**
+   * Stop taking new work. A claim itsaplan still holds is not aborted, but a message it hands out
+   * after this is not sent to the actor: itsaplan has no way to give a claim back, and a failed
+   * result is never retried, so the message is left to its lease and handed out again.
+   */
   stop(): void {
+    this.stopped = true;
     this.unsubscribe?.();
     this.unsubscribe = null;
   }
@@ -116,6 +125,7 @@ export class ItsaplanChatRelay {
 
   /** One sync tick: claim for every agent that is due, and take every chat one step on. */
   async tick(): Promise<void> {
+    if (this.stopped) return;
     const now = this.now();
     for (const [key, project] of this.mapped()) {
       const state = this.agents.get(key) ?? newState();
@@ -161,7 +171,8 @@ export class ItsaplanChatRelay {
       const message = parsed.data.message;
       state.failures = 0;
       state.nextAt = this.now() + interval;
-      if (!message) return;
+      // Stopped while itsaplan held the claim: leave the message to its lease (see `stop`).
+      if (!message || this.stopped) return;
       const chat: Chat = {
         id: message.id,
         threadId: message.threadId,
