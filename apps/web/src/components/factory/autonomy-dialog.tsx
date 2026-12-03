@@ -26,7 +26,7 @@ import { factoryKeys, modeErrorText, useFactoryStatus, useVision } from "@/lib/f
 import { KIND_LABELS } from "@/lib/project-tracker";
 import { cn } from "@/lib/utils";
 import { hasBudget, LimitsEditor, type TuningDraft, tuningDraft } from "./limits-editor";
-import { MODE_LABEL, MODES } from "./meta";
+import { MODE_LABEL, modesFor } from "./meta";
 
 export function ExperimentalBadge({ className }: { className?: string }) {
   return (
@@ -131,7 +131,7 @@ export function AutonomyDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 sm:grid-cols-2" data-testid="autonomy-modes">
-          {MODES.map((m) => (
+          {modesFor(project.tracker).map((m) => (
             <button
               key={m.id}
               type="button"

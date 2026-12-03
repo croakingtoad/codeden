@@ -1,7 +1,8 @@
 import type { FactoryNeed, Project } from "@codeden/contracts";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AutonomyDialog } from "@/components/factory/autonomy-dialog";
+import { modesFor, trackerPlace } from "@/components/factory/meta";
 import { ApiRequestError } from "@/lib/api/http";
 import { createMockClient } from "@/lib/api/mock";
 import { assertFactoryProject, factoryNeedOf } from "@/lib/api/mock/factory-gating";
@@ -106,5 +107,35 @@ describe("the autonomy dialog reads what the factory needs", () => {
     expect(requirement("An issue tracker")).toBe("true");
     expect(screen.getByText("(GitHub Issues)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Choose one in Settings →" })).toBeNull();
+  });
+});
+
+describe("the factory mode cards name the project's tracker (CDEN-128)", () => {
+  const card = async (label: string) =>
+    within(await screen.findByTestId("autonomy-modes"))
+      .getByText(label)
+      .closest("button") as HTMLElement;
+
+  it("says issues are filed on GitHub for a GitHub-tracked project", async () => {
+    renderDialog(storefront, null);
+    const software = await card("Software factory");
+    expect(within(software).getByText(/^Issues filed on GitHub by you/)).toBeTruthy();
+    expect(within(software).getByText(/You and trusted authors, on GitHub/)).toBeTruthy();
+  });
+
+  it("names itsaplan, never GitHub, for an itsaplan-tracked project", async () => {
+    renderDialog(withTracker(storefront, itsaplan), null);
+    const software = await card("Software factory");
+    const modes = screen.getByTestId("autonomy-modes");
+    expect(within(software).getByText(/^Issues filed in itsaplan by you/)).toBeTruthy();
+    expect(within(software).getByText(/You and trusted authors, in itsaplan/)).toBeTruthy();
+    expect(within(modes).queryByText(/GitHub/)).toBeNull();
+  });
+
+  it("speaks of the project's issue tracker when it has none", () => {
+    expect(trackerPlace(null)).toBe("in the project's issue tracker");
+    expect(modesFor(null).find((m) => m.id === "software_factory")?.finds).toBe(
+      "You and trusted authors, in the project's issue tracker",
+    );
   });
 });
