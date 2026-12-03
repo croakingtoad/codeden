@@ -59,6 +59,7 @@ beforeEach(async () => {
     store: env.store,
     trackers: env.service.trackers,
     itsaplan: connection,
+    db: env.db.db,
   });
 });
 
