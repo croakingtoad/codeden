@@ -70,7 +70,6 @@ describe("agent system prompt", () => {
       - \`generate_image\` (when listed): create images into your worktree, e.g. \`public/hero.png\`.
       - GitHub projects: \`create_pull_request\` pushes your branch and opens the PR (linked to your issue and this session); \`attach_evidence\` posts screenshots, files and test output on it, or on any issue (\`target\`); \`get_pr_status\` (checks, reviews, mergeability). For anything else on GitHub (pull request labels, checks, reviews) use the \`gh\` CLI, which is signed in as the user. GitHub has no API for uploading images, so \`gh\` can't attach screenshots: post them with \`attach_evidence\` (pass the \`File:\` path \`browser_screenshot\` prints, a file in your worktree, or an \`artifactId\`), and reuse the image URLs it returns if you also edit an issue or PR description with \`gh\`.
       - Issues, when the project has a tracker (any kind): \`list_issues\` and \`get_issue\` read them, \`create_issue\` files one, \`comment_on_issue\` comments on an issue or a PR. Use these, not \`gh issue\`: they work for every tracker and need no tracker credentials.
-      - \`update_checklist\` (when listed: trackers with checklists): before you finish or open the pull request, tick the checklist items (acceptance criteria) of your issue that your work satisfies, and leave the others open. The tracker won't complete an issue whose checklist still has open items.
       - If a CodeDen tool fails with "CodeDen server unreachable", CodeDen is restarting: wait a few seconds and call the same tool again.
       - \`finish\`: record the outcome and a short summary once your assigned task is done.
       - \`suggest_followups\`: 2 to 4 short next prompts the user might send, including optional next steps you would otherwise ask about. Call it as the last action of every turn."
@@ -170,6 +169,32 @@ describe("agent system prompt", () => {
     expect(text).toContain("ask one question with your recommended option first");
     expect(text).toContain("End each turn with what you did and what you assumed");
     for (const bad of NO_MENUS) expect(text).not.toMatch(bad);
+  });
+
+  it("names update_checklist only when the tracker has checklists (FR-L9, NFR-3)", () => {
+    const itsaplan: PromptProject = {
+      kind: "github",
+      tracker: {
+        kind: "itsaplan",
+        baseUrl: "https://plan.test",
+        projectKey: "CDEN",
+        identity: { itsaplanUserId: "u1", username: "codeden", actsAs: "pm" },
+        missingLabels: "create",
+      },
+    };
+    // GitHub Issues has no checklists: the prompt is the one from before update_checklist.
+    const plain = codedenSystemPrompt(agent(), github);
+    expect(plain).not.toContain("update_checklist");
+    expect(plain).toBe(agentPrompt(agent(), github));
+    const withChecklists = codedenSystemPrompt(agent(), itsaplan, true);
+    expect(withChecklists).toContain(
+      "- `update_checklist`: before you finish or open the pull request, tick the checklist items (acceptance criteria) of your issue that your work satisfies, and leave the others open.",
+    );
+    // Only that line is added, right after the issue tools.
+    expect(withChecklists.replace(/\n- `update_checklist`[^\n]*/, "")).toBe(
+      codedenSystemPrompt(agent(), itsaplan),
+    );
+    expect(withChecklists).toMatch(/tracker credentials\.\n- `update_checklist`/);
   });
 
   it("routes each role to its prompt", () => {

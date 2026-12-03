@@ -171,6 +171,7 @@ describe("the agent's brief (FR-L9)", () => {
     const prompt = codedenSystemPrompt(
       { role: "agent", startedBy: { kind: "user" }, worktreePath: "/w", autonomy: "auto" },
       null,
+      true,
     );
     expect(prompt).toContain("`update_checklist`");
     expect(prompt).toMatch(/before you finish[^.]*tick the checklist items/);

@@ -282,6 +282,11 @@ export function createServices(opts: ServicesOptions): AppServices {
     git: gitBroker,
     sandboxes,
     tokenSaver: () => opts.settings.get().tokenSaver,
+    // Same test as the `update_checklist` tool's guard, so the prompt names it only where listed.
+    checklists: (project) => {
+      const tracker = github.trackers.forProject(project);
+      return Boolean(tracker?.capabilities.checklists && tracker.setChecklistItem);
+    },
     log: opts.log,
   });
   // Before the session service: a start in a project the start-up check hasn't reached checks it.
