@@ -176,6 +176,24 @@ describe("plan_epic (FR-L7)", () => {
     expect(breakdownRevisions(services.db, project.id, `${fake.projectKey}-1`)).toEqual([]);
   });
 
+  it("refuses a child whose cycle is not one of the project's, and keeps one that is (CDEN-189)", async () => {
+    setup();
+    const epic = fake.addIssue({ title: "Epic" });
+    const key = `${fake.projectKey}-${epic.sequenceNumber}`;
+    const cycle = String(fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14"));
+    const child = (phase: string) => ({ title: "A", body: "", phase });
+
+    const out = await call({ number: epic.sequenceNumber, children: [child("999")] });
+    expect(out.error).toBe(true);
+    expect(out.text).toContain('child 0 ("A") names cycle 999');
+    expect(out.text).toContain(`${cycle} (Cycle 1)`);
+    expect(breakdownRevisions(services.db, project.id, key)).toEqual([]);
+
+    const ok = await call({ number: epic.sequenceNumber, children: [child(cycle)] });
+    expect(ok.error).toBe(false);
+    expect(breakdownRevisions(services.db, project.id, key)[0]?.children[0]?.phase).toBe(cycle);
+  });
+
   it("rebuilds the proposals from the event log (A2)", async () => {
     setup();
     const epic = fake.addIssue({ title: "Epic" });
