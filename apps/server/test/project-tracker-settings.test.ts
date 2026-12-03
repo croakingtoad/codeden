@@ -93,6 +93,7 @@ beforeEach(async () => {
     store: env.store,
     trackers: env.service.trackers,
     itsaplan: connection,
+    db: env.db.db,
   });
 });
 
@@ -250,6 +251,7 @@ describe("GET /api/projects/:id/tracker availability (CDEN-31, from CDEN-11 QC)"
       store: env.store,
       trackers: new TrackerRegistry([]),
       itsaplan: connection,
+      db: env.db.db,
     });
     expect((await noAdapter.get(id)).availability).toMatchObject({
       state: "unavailable",
@@ -356,6 +358,150 @@ describe("a project key several teams use (CDEN-31)", () => {
     });
     expect(saved.reset).toBe(false);
     expect(saved.tracker).not.toHaveProperty("projectRef");
+  });
+});
+
+describe("a bare key that another team starts using (CDEN-117)", () => {
+  /** A local project on itsaplan by a unique key (stored bare), synced once. */
+  async function onBareKey() {
+    fake.addIssue({ title: "Team's issue", author: "ann" });
+    const id = env.localProject.id;
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: fake.projectKey },
+      confirmReset: true,
+    });
+    expect(projects.get(id).tracker).not.toHaveProperty("projectRef");
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+    return id;
+  }
+
+  it("reports the tracker as ambiguous instead of ready", async () => {
+    const id = await onBareKey();
+    expect((await service.get(id)).availability).toEqual({ state: "ready" });
+
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    const { availability } = await service.get(id);
+    expect(availability).toMatchObject({
+      state: "unavailable",
+      reason: "itsaplan_project_ambiguous",
+    });
+    expect(availability.state === "unavailable" && availability.message).toContain(`team.${key}`);
+    expect(availability.state === "unavailable" && availability.message).toContain(`ops.${key}`);
+    // A GitHub project and a project saved by its ref stay ready.
+    expect((await service.get(env.githubProject.id)).availability).toEqual({ state: "ready" });
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+    expect((await service.get(id)).availability).toEqual({ state: "ready" });
+  });
+
+  it("re-picking the same project by its ref keeps its rows, stores the ref and syncs on", async () => {
+    const id = await onBareKey();
+    const key = fake.projectKey;
+    extraProjects = [
+      { key, ref: `ops.${key}` },
+      { key: "OTHER", ref: "team.OTHER" },
+    ];
+
+    const saved = await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+    expect(saved).toMatchObject({ reset: false, availability: { state: "ready" } });
+    expect(projects.get(id).tracker).toMatchObject({ projectKey: key, projectRef: `team.${key}` });
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+
+    // The next sync goes on from there, naming the project by its ref.
+    fake.addIssue({ title: "Newer issue", author: "ann" });
+    sentPaths = [];
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id).sort()).toEqual(["Newer issue", "Team's issue"]);
+    const projectPaths = sentPaths.filter((p) => p.startsWith("/projects/"));
+    expect(projectPaths.length).toBeGreaterThan(0);
+    expect(projectPaths.every((p) => p.startsWith(`/projects/team.${key}`))).toBe(true);
+
+    // Once the ref is stored, the other team's project is another source; so is another key.
+    for (const projectKey of [`ops.${key}`, "OTHER"]) {
+      await expect(
+        service.set(id, { tracker: { kind: "itsaplan", projectKey }, confirmReset: false }),
+      ).rejects.toMatchObject({ status: 409, code: "tracker_reset_required" });
+    }
+    expect(issueTitles(id).sort()).toEqual(["Newer issue", "Team's issue"]);
+  });
+
+  it("a bare key still resets when another key is picked", async () => {
+    const id = await onBareKey();
+    extraProjects = [{ key: "OTHER", ref: "team.OTHER" }];
+    await expect(
+      service.set(id, { tracker: { kind: "itsaplan", projectKey: "OTHER" }, confirmReset: false }),
+    ).rejects.toMatchObject({ status: 409, code: "tracker_reset_required" });
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+  });
+
+  it("the other team's project with the same key is another source: it needs confirming", async () => {
+    const id = await onBareKey();
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    // The synced issues link to team `team`, so `ops.KEY` is not the project they came from.
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+    await expect(
+      service.set(id, {
+        tracker: { kind: "itsaplan", projectKey: `ops.${key}` },
+        confirmReset: false,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: "tracker_reset_required" });
+    expect(projects.get(id).tracker).not.toHaveProperty("projectRef");
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+
+    // The projector applies the same rule: appended directly, it still resets the rows.
+    const ops = {
+      ...projects.get(id),
+      tracker: { ...itsaplanTracker(fake), projectRef: `ops.${key}` },
+    };
+    env.store.append([{ type: "project.updated", sessionId: null, payload: { project: ops } }]);
+    expect(issueTitles(id)).toEqual([]);
+  });
+
+  it("with no issues synced, re-picking by the ref resets, so no cursor carries over", async () => {
+    const id = env.localProject.id;
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: fake.projectKey },
+      confirmReset: true,
+    });
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id)).toEqual([]);
+    extraProjects = [{ key: fake.projectKey, ref: `ops.${fake.projectKey}` }];
+    await expect(
+      service.set(id, {
+        tracker: { kind: "itsaplan", projectKey: `team.${fake.projectKey}` },
+        confirmReset: false,
+      }),
+    ).rejects.toMatchObject({ code: "tracker_reset_required" });
+  });
+
+  it("replays the bare key → ref change without dropping the rows (NFR-1)", async () => {
+    const id = await onBareKey();
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+
+    const log: RawEventEnvelope[] = env.store.listAfter(0);
+    const replayed = openDatabase(join(env.dir, "replayed-117.db"));
+    try {
+      new EventStore(replayed.db).append(
+        log.map(({ type, sessionId, payload }) => ({ type, sessionId, payload })) as never,
+      );
+      const titles = new GithubStore(replayed.db).issues(id, "all").map((i) => i.title);
+      expect(titles).toEqual(["Team's issue"]);
+    } finally {
+      replayed.close();
+    }
   });
 });
 

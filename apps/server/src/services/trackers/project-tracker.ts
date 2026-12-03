@@ -11,19 +11,22 @@ import {
   trackerOnCodeHost,
   trackerOptions,
 } from "@codeden/contracts";
+import type { Tx } from "../../events/projection-db";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
 import { type ItsaplanConnection, identityOf } from "./itsaplan/connection";
 import { sameUrl } from "./itsaplan/tracker";
 import type { TrackerRegistry } from "./registry";
-import { projectSourceChanged } from "./source";
+import { projectSourceChanged, syncedItsaplanTeams } from "./source";
 
 export interface ProjectTrackerDeps {
   projects: Pick<ProjectService, "get">;
   store: Pick<EventStore, "append">;
   trackers: Pick<TrackerRegistry, "get">;
   itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects" | "serialized">;
+  /** The projection database, to read which team a bare key's synced issues came from. */
+  db: Pick<Tx, "select">;
 }
 
 /**
@@ -55,7 +58,9 @@ export class ProjectTrackerService {
     // Read again after the itsaplan requests, so a concurrent edit of the project isn't undone.
     const current = this.deps.projects.get(projectId);
     const next = { ...current, tracker, updatedAt: new Date().toISOString() } as Project;
-    const reset = projectSourceChanged(current, next);
+    const reset = projectSourceChanged(current, next, () =>
+      syncedItsaplanTeams(this.deps.db, projectId),
+    );
     if (reset && !req.confirmReset) {
       throw conflict(
         "Changing the issue tracker re-imports this project's issues: confirm to continue",
@@ -68,7 +73,10 @@ export class ProjectTrackerService {
     return { project: next, tracker, reset, availability: await this.availability(next) };
   }
 
-  /** Whether the project's tracker can be used now; no request leaves CodeDen. */
+  /**
+   * Whether the project's tracker can be used now. Only a tracker saved by a bare itsaplan key
+   * sends a request (the project list), to catch a key another team started using (CDEN-117).
+   */
   async availability(project: Project): Promise<TrackerAvailability> {
     const tracker = project.tracker;
     if (!tracker) return { state: "none" };
@@ -92,8 +100,30 @@ export class ProjectTrackerService {
           `This project's itsaplan URL ${tracker.baseUrl} is not the one connected in Settings → Integrations (${baseUrl})`,
         );
       }
+      if (!tracker.projectRef) {
+        const refs = await this.sharedKeyRefs(tracker.projectKey);
+        if (refs.length > 1) {
+          return unavailable(
+            "itsaplan_project_ambiguous",
+            `Several itsaplan teams now have a project ${tracker.projectKey}: pick this project again as one of ${refs.join(", ")}`,
+          );
+        }
+      }
     }
     return { state: "ready" };
+  }
+
+  /**
+   * The refs of the visible projects with this key. A failed request reads as none: whether
+   * itsaplan answers is the sync's to report, not the saved settings'.
+   */
+  private async sharedKeyRefs(key: string): Promise<string[]> {
+    try {
+      const visible = await this.deps.itsaplan.projects();
+      return visible.filter((p) => p.key === key).map((p) => p.ref);
+    } catch {
+      return [];
+    }
   }
 
   private async build(current: Project, choice: ProjectTrackerChoice): Promise<ProjectTracker> {

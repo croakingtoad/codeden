@@ -56,6 +56,11 @@ export const TrackerUnavailableReason = z.enum([
   "itsaplan_not_connected",
   /** The project's itsaplan URL isn't the connected one, so no key is sent to it. */
   "itsaplan_url_mismatch",
+  /**
+   * The tracker names its project by a bare key that several of the account's teams now use, so
+   * itsaplan can't tell which project is meant: pick it again by its ref (`<team>.<key>`).
+   */
+  "itsaplan_project_ambiguous",
 ]);
 export type TrackerUnavailableReason = z.infer<typeof TrackerUnavailableReason>;
 
