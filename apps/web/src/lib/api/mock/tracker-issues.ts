@@ -66,7 +66,7 @@ export function mockTrackerIssues(
     },
     sync(projectId: string): GithubSyncStatus {
       const p = project(projectId);
-      if (!p.tracker && p.kind !== "github") {
+      if (!p.tracker && p.kind === "local") {
         throw new ApiRequestError(409, "not_a_github_project", "This project has no GitHub remote");
       }
       const status: GithubSyncStatus = {
