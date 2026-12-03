@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { BreakdownChildren, BreakdownProposal, EventEnvelope } from "../src";
+import {
+  BreakdownChildren,
+  BreakdownDecisionRequest,
+  BreakdownProposal,
+  BreakdownResponse,
+  EventEnvelope,
+  InboxItemKind,
+  inboxWaitsOnYou,
+} from "../src";
 
 const proposal = {
   projectId: "p1",
@@ -41,5 +49,51 @@ describe("breakdown proposals (FR-L7)", () => {
         { title: "B", body: "" },
       ]).success,
     ).toBe(false);
+  });
+
+  it("round-trips a decision event, a decision request and a response (FR-L8)", () => {
+    const decision = {
+      state: "approved",
+      by: "user",
+      at: "2026-12-03T11:00:00.000Z",
+      feedback: null,
+      createdKeys: ["CDEN-13", "CDEN-14"],
+    };
+    const payload = { projectId: "p1", issueKey: "CDEN-12", revision: 2, decision };
+    const parsed = EventEnvelope.parse({
+      seq: 2,
+      sessionId: null,
+      ts: decision.at,
+      type: "breakdown.decided",
+      payload,
+    });
+    expect(parsed.payload).toEqual(payload);
+    const response = {
+      issueKey: "CDEN-12",
+      revisions: [{ ...proposal, decision, superseded: false }],
+    };
+    expect(BreakdownResponse.parse(response)).toEqual(response);
+    for (const req of [
+      { decision: "approve", revision: 2 },
+      { decision: "request_changes", revision: 2, feedback: "Split it." },
+      { decision: "edit_in_tracker", revision: 2 },
+      { decision: "edited", revision: 2 },
+    ]) {
+      expect(BreakdownDecisionRequest.parse(req)).toEqual(req);
+    }
+    expect(
+      BreakdownDecisionRequest.safeParse({
+        decision: "request_changes",
+        revision: 2,
+        feedback: " ",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("has an inbox kind that waits on the user", () => {
+    expect(InboxItemKind.parse("breakdown_approval")).toBe("breakdown_approval");
+    expect(
+      inboxWaitsOnYou({ kind: "breakdown_approval", priority: "normal", notify: "needs_you" }),
+    ).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ import {
 } from "../services/github/projection";
 import { applyOrchestrationProjection } from "../services/orchestration/projection";
 import { indexUnfinishedItems } from "../services/search/index-writer";
-import { applyBreakdownProjection } from "../services/trackers/breakdowns";
+import { applyBreakdownDecision, applyBreakdownProjection } from "../services/trackers/breakdowns";
 import { watchLifecycle } from "../services/trackers/lifecycle-projection";
 import { syncedItsaplanTeams, trackerSourceChanged } from "../services/trackers/source";
 import { applyUsageReport } from "../services/usage/ledger";
@@ -162,6 +162,9 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
       return [];
     case "breakdown.proposed":
       applyBreakdownProjection(tx, e);
+      return [];
+    case "breakdown.decided":
+      applyBreakdownDecision(tx, e);
       return [];
     case "runner.registered":
     case "runner.deleted":

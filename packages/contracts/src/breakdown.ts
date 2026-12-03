@@ -56,8 +56,85 @@ export const BreakdownProposal = z.object({
 });
 export type BreakdownProposal = z.infer<typeof BreakdownProposal>;
 
+/**
+ * Where a revision stands (FR-L8). A revision without a decision waits in the inbox.
+ * - `approved`: its children are created in the tracker (`createdKeys` fills as they are).
+ * - `changes_requested`: the PM was asked to revise it, with the person's `feedback`.
+ * - `editing`: the person edits the epic or its linked PRD in the tracker first.
+ * - `edited`: they are done, and the PM was asked to re-propose from the edited source.
+ */
+export const BreakdownDecisionState = z.enum([
+  "approved",
+  "changes_requested",
+  "editing",
+  "edited",
+]);
+export type BreakdownDecisionState = z.infer<typeof BreakdownDecisionState>;
+
+/** The decision on one revision. */
+export const BreakdownDecision = z.object({
+  state: BreakdownDecisionState,
+  /** `user` from the inbox; `factory` when a dark factory approved it by itself. */
+  by: z.enum(["user", "factory"]),
+  at: Timestamp,
+  /** What the person asked to change (`changes_requested`). */
+  feedback: z.string().nullable().default(null),
+  /** Keys of the children created in the tracker, in proposal order (`approved`). */
+  createdKeys: z.array(z.string().min(1)).default([]),
+});
+export type BreakdownDecision = z.infer<typeof BreakdownDecision>;
+
+/** A revision as read back: the proposal, its decision, and whether a newer revision replaced it. */
+export const BreakdownRevision = BreakdownProposal.extend({
+  decision: BreakdownDecision.nullable(),
+  /** A newer revision exists: this one is no longer decided on. */
+  superseded: z.boolean(),
+});
+export type BreakdownRevision = z.infer<typeof BreakdownRevision>;
+
+/** Longest note a person can send with "Ask for changes". */
+export const BREAKDOWN_FEEDBACK_MAX = 4000;
+
+/**
+ * `POST /api/projects/:id/breakdowns/:issueKey/decision`: decide on the latest revision, the
+ * one the inbox shows. `revision` is the one the person read; a decision on an older one is
+ * refused (409 `breakdown_changed`).
+ * - `approve`: create the children in the tracker.
+ * - `request_changes`: the PM revises the proposal with `feedback` and proposes it again.
+ * - `edit_in_tracker`: the person edits the epic or its PRD in the tracker first; the item waits.
+ * - `edited`: after `edit_in_tracker`, the PM re-proposes from the edited source.
+ */
+export const BreakdownDecisionRequest = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("approve"), revision: z.int().positive() }),
+  z.object({
+    decision: z.literal("request_changes"),
+    revision: z.int().positive(),
+    feedback: z.string().trim().min(1).max(BREAKDOWN_FEEDBACK_MAX),
+  }),
+  z.object({ decision: z.literal("edit_in_tracker"), revision: z.int().positive() }),
+  z.object({ decision: z.literal("edited"), revision: z.int().positive() }),
+]);
+export type BreakdownDecisionRequest = z.infer<typeof BreakdownDecisionRequest>;
+
+/**
+ * `GET /api/projects/:id/breakdowns/:issueKey`, and the answer to a decision: every revision of
+ * the issue's breakdown, oldest first (the last one is the one to decide on).
+ */
+export const BreakdownResponse = z.object({
+  issueKey: z.string().min(1),
+  revisions: z.array(BreakdownRevision),
+});
+export type BreakdownResponse = z.infer<typeof BreakdownResponse>;
+
 /** Payloads of the breakdown events in the log (§6). */
 export const BREAKDOWN_EVENT_PAYLOADS = {
   /** The PM proposed a breakdown: a new revision for the issue. */
   "breakdown.proposed": z.object({ proposal: BreakdownProposal }),
+  /** A revision was decided on, or its approved children were created (FR-L8). */
+  "breakdown.decided": z.object({
+    projectId: Id,
+    issueKey: z.string().min(1),
+    revision: z.int().positive(),
+    decision: BreakdownDecision,
+  }),
 } as const;

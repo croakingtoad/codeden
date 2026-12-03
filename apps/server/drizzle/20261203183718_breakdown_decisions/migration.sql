@@ -1,0 +1,1 @@
+ALTER TABLE `breakdown_proposals` ADD `decision` text;

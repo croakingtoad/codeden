@@ -185,6 +185,7 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("factory.lesson.updated", FACTORY_EVENT_PAYLOADS["factory.lesson.updated"]),
   // Breakdown proposals (FR-L7): stored in CodeDen, never written to the tracker by themselves.
   globalEvent("breakdown.proposed", BREAKDOWN_EVENT_PAYLOADS["breakdown.proposed"]),
+  globalEvent("breakdown.decided", BREAKDOWN_EVENT_PAYLOADS["breakdown.decided"]),
 ]);
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
 export type EventType = EventEnvelope["type"];

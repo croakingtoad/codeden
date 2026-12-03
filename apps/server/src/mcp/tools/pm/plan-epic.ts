@@ -1,18 +1,12 @@
-import { BreakdownChildren, type Project } from "@codeden/contracts";
+import { BreakdownChildren } from "@codeden/contracts";
 import { z } from "zod";
 import type { AppServices } from "../../../services/container";
+import { hierarchyTracker, routeProposal } from "../../../services/trackers/breakdown-approval";
 import { breakdownRevisions, proposeBreakdown } from "../../../services/trackers/breakdowns";
 import { isEpic } from "../../../services/trackers/epics";
 import { issueRef } from "../../../services/trackers/refs";
-import type { IssueTracker } from "../../../services/trackers/types";
 import { defineTool, type ToolAvailabilityContext, ToolError } from "../../define";
 import { projectFor } from "../shared/helpers";
-
-/** The project's tracker when its issues nest (`capabilities.hierarchy`, FR-S2); null otherwise. */
-function hierarchyTracker(services: AppServices, project: Project): IssueTracker | null {
-  const tracker = services.trackers.forProject(project);
-  return tracker && tracker.capabilities.hierarchy > 0 ? tracker : null;
-}
 
 /**
  * Listed only for callers in a project whose tracker nests issues: itsaplan, not GitHub Issues
@@ -34,13 +28,13 @@ export function inHierarchyProject(
 /**
  * `plan_epic` (FR-L7): without `children` it reads the issue (an epic, or an oversized leaf), its
  * linked documents, the project's cycles and the earlier revisions; with `children` it stores them
- * as the next revision of the issue's breakdown (A2). It never writes to the tracker: an approved
- * breakdown is applied later (FR-L8).
+ * as the next revision of the issue's breakdown (A2) and routes it by mode (FR-L8): it waits in
+ * the inbox for a person, or a dark factory approves it and its children are created.
  */
 export const planEpic = defineTool({
   name: "plan_epic",
   description:
-    "Plan the breakdown of an epic, or of a leaf too big to build in one go, into child issues. Call it first without `children`: it returns the issue, its linked documents (PRD, spec, ADRs), the project's cycles and any earlier proposals. Then call it with `children` to propose them: each has a title, a body, a checklist (acceptance criteria), a type, a cycle (`phase`, an id from the cycles) and `blockedBy` (positions of EARLIER children in the list it waits for). Each call with `children` stores a new revision. Nothing is written to the tracker: the breakdown waits for approval.",
+    "Plan the breakdown of an epic, or of a leaf too big to build in one go, into child issues. Call it first without `children`: it returns the issue, its linked documents (PRD, spec, ADRs), the project's cycles and any earlier proposals with the person's decision on each (feedback when they asked for changes). Then call it with `children` to propose them: each has a title, a body, a checklist (acceptance criteria), a type, a cycle (`phase`, an id from the cycles) and `blockedBy` (positions of EARLIER children in the list it waits for). Each call with `children` stores a new revision, which waits in the inbox for a person to approve; nothing is written to the tracker before that. In a dark factory it is approved at once and the children are created.",
   roles: ["pm"],
   scope: "project",
   isAvailable: inHierarchyProject,
@@ -67,11 +61,19 @@ export const planEpic = defineTool({
         issueNumber: number,
         children,
       });
+      const routed = await routeProposal(services, project, proposal, issue.title);
       return {
         issue: key,
         revision: proposal.revision,
         children: proposal.children.length,
-        note: "Stored in CodeDen. Nothing was written to the tracker: the breakdown waits for approval.",
+        ...(routed.approved
+          ? {
+              created: routed.createdKeys,
+              note: "Approved by the dark factory (recorded as a factory decision): the children were created in the tracker.",
+            }
+          : {
+              note: "Stored in CodeDen and waiting in the inbox for approval. Nothing was written to the tracker. End your turn: you hear back if the person asks for changes.",
+            }),
       };
     }
     const ref = { number, key };
