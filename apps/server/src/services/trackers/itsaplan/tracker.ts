@@ -111,9 +111,11 @@ export class ItsaplanTracker implements IssueTracker {
     const raw = await this.clientOf(project).get<ItsaplanIssue>(
       `/projects/${encodeURIComponent(projectKey)}/issues/${ref.number}`,
     );
+    // The issue's own key: `ref` may be the `#N` placeholder of an issue not synced yet (CDEN-122).
+    const known: TrackerRef = { number: ref.number, key: raw.identifier };
     const [comments, author, map] = await Promise.all([
-      this.newComments(project, ref, 0),
-      this.writerOf(project).issueAuthor(ref),
+      this.newComments(project, known, 0),
+      this.writerOf(project).issueAuthor(known),
       this.syncOf(project).projectCache(project).get(),
     ]);
     this.teamRefs.set(projectKey, map.raw.project.teamRef);
