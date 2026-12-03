@@ -380,6 +380,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     projects,
     store: github.data,
     inbox,
+    rollups: github.data,
     log: opts.log,
   });
   // The factory and issue triage share the issues port, so both trust the same issue authors.
