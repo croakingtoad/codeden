@@ -44,8 +44,8 @@ export interface FactoryIssues {
    */
   closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean;
   /**
-   * Whether the project's issues live on the code host (no tracker, or one the code host links
-   * natively), so an issue's number is also a GitHub issue number there.
+   * Whether the project's issues live on the code host (no tracker, or one whose issues are the
+   * code host's own: `issuesOnCodeHost`), so an issue's number is also a GitHub issue number there.
    */
   issueOnCodeHost(projectId: string): boolean;
   /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
@@ -123,7 +123,7 @@ export class TrackerFactoryIssues implements FactoryIssues {
 
   issueOnCodeHost(projectId: string): boolean {
     const t = this.tracker(projectId);
-    return !t || t.tracker.capabilities.nativePrLinking;
+    return !t || t.tracker.capabilities.issuesOnCodeHost === true;
   }
 
   async issueEvidence(projectId: string, number: number): Promise<PrEvidence> {

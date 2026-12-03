@@ -52,6 +52,7 @@ export const GITHUB_CAPABILITIES: TrackerCapabilities = {
   priority: false,
   conditionalPolling: true,
   nativePrLinking: true,
+  issuesOnCodeHost: true,
   runnerClaim: false,
 };
 

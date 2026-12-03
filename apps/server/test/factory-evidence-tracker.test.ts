@@ -6,6 +6,7 @@ import { TrackerFactoryIssues } from "../src/services/factory/issues-port";
 import { findEvidence } from "../src/services/factory/verify";
 import { EVIDENCE_HEADING } from "../src/services/github/evidence";
 import type { GithubService } from "../src/services/github/github-service";
+import { GITHUB_CAPABILITIES } from "../src/services/trackers/github/tracker";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 
@@ -132,7 +133,7 @@ describe("evidence on a GitHub project (parity)", () => {
     ["no tracker", null],
   ])("with %s, reads the PR and then the issue on GitHub, as before", async (_name, tracker) => {
     const project = projectWith(tracker);
-    const tt = new TestTracker({ kind: "github", capabilities: { nativePrLinking: true } });
+    const tt = new TestTracker({ kind: "github", capabilities: GITHUB_CAPABILITIES });
     const { github, read } = fakeGithub({
       7: [{ login: "someone", body: SCREENSHOT }],
       3: [{ login: "CodeDen-GH", body: `${SCREENSHOT}\n${TESTS}` }],
@@ -143,5 +144,28 @@ describe("evidence on a GitHub project (parity)", () => {
 
     expect(read).toEqual([7, 3]);
     expect(found).toEqual({ screenshots: true, testOutput: true });
+  });
+});
+
+describe("issues on the code host (CDEN-38)", () => {
+  it("routes by issuesOnCodeHost, not by native PR linking", async () => {
+    // A tracker with its own numbering that GitHub links natively (Linear or Jira style).
+    const project = projectWith(ITSAPLAN);
+    const tt = new TestTracker({ login: "codeden", capabilities: { nativePrLinking: true } });
+    const issue = tt.seed(project, { title: "Fix export", author: "ann" });
+    const { github, read } = fakeGithub({ [issue.number]: [{ login: "codeden-gh", body: TESTS }] });
+    const { ctx, issues } = contextFor(project, tt, github);
+
+    expect(issues.issueOnCodeHost(project.id)).toBe(false);
+    await findEvidence(ctx, project.id, 7, issue.number);
+    expect(read).toEqual([7]);
+  });
+
+  it("puts the GitHub tracker's issues on the code host", () => {
+    const project = projectWith({ kind: "github" });
+    const tt = new TestTracker({ kind: "github", capabilities: GITHUB_CAPABILITIES });
+    const { issues } = contextFor(project, tt, fakeGithub({}).github);
+    expect(GITHUB_CAPABILITIES.issuesOnCodeHost).toBe(true);
+    expect(issues.issueOnCodeHost(project.id)).toBe(true);
   });
 });

@@ -49,6 +49,12 @@ export interface TrackerCapabilities {
   conditionalPolling: boolean;
   /** A pull request's closing keyword links and closes the issue without CodeDen's help. */
   nativePrLinking: boolean;
+  /**
+   * The tracker's issues are the code host's own issues (GitHub Issues), so an issue's number is
+   * also its number on the code host. Absent means false: a tracker with its own numbering, even
+   * one the code host links natively (`nativePrLinking`).
+   */
+  issuesOnCodeHost?: boolean;
   /** CodeDen can claim an issue for its runner in the tracker (assignee or delegate). */
   runnerClaim: boolean;
 }

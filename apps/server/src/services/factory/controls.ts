@@ -1,6 +1,8 @@
 import {
   type FactoryLimits,
   type FactoryLoop,
+  type FactoryNeed,
+  hasIssueTracker,
   type Project,
   ROOT_VISION_FILE,
 } from "@codeden/contracts";
@@ -13,17 +15,49 @@ import { readVision } from "./vision";
 /** Switching modes and the kill switch (§10.1). */
 
 /**
- * The software and dark factory need a GitHub project, a vision file and limits with a daily
- * budget (sent with the switch, or saved while already in a factory mode).
+ * What the project lacks to run the software or dark factory (FR-A3): a GitHub code host, then an
+ * issue tracker of any kind; null when it has both. Never reads the tracker's kind.
+ */
+export function factoryNeed(
+  ctx: FactoryContext,
+  project: Pick<Project, "id" | "tracker">,
+): FactoryNeed | null {
+  if (!ctx.codeHost.isGithubProject(project.id)) return "code_host";
+  if (!hasIssueTracker(project)) return "tracker";
+  return null;
+}
+
+/** 409 `code_host_required` or `tracker_required` when the project lacks either (`factoryNeed`). */
+export function assertFactoryProject(
+  ctx: FactoryContext,
+  project: Pick<Project, "id" | "tracker">,
+): void {
+  const need = factoryNeed(ctx, project);
+  if (need === "code_host") {
+    throw conflict(
+      "The software and dark factory need a GitHub code host: connect the project to a GitHub repository",
+      "code_host_required",
+    );
+  }
+  if (need === "tracker") {
+    throw conflict(
+      "The software and dark factory need an issue tracker: choose one in the project's settings",
+      "tracker_required",
+    );
+  }
+}
+
+/**
+ * The software and dark factory need a GitHub code host, an issue tracker (any kind), a vision
+ * file and limits with a daily budget (sent with the switch, or saved while already in a factory
+ * mode).
  */
 export function assertCanEnter(
   ctx: FactoryContext,
   project: Project,
   opts: { limitsSent: boolean; wasFactory: boolean; limits: FactoryLimits },
 ): void {
-  if (!ctx.codeHost.isGithubProject(project.id)) {
-    throw conflict("The software and dark factory need a GitHub project", "not_a_github_project");
-  }
+  assertFactoryProject(ctx, project);
   if (!readVision(project).exists) {
     throw conflict(
       `Write the project vision (${project.visionPath}, or ${ROOT_VISION_FILE} at the project root) first`,

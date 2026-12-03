@@ -2,6 +2,7 @@ import {
   type FactoryDigest,
   type FactoryItem,
   FactoryStatus,
+  Project,
   pipelineStep,
   type Role,
   SetAutonomyModeResponse,
@@ -80,6 +81,15 @@ describe("factory pipelines with the Fake provider (§10.1)", () => {
       { ".codeden/VISION.md": VISION_TEMPLATE },
     );
     gh.githubProjects.add(h.projectId);
+    // The factory needs an issue tracker too (CDEN-38): GitHub Issues, as on a GitHub project.
+    const project = h.server.services.projects.get(h.projectId);
+    h.server.services.store.append([
+      {
+        type: "project.updated",
+        sessionId: null,
+        payload: { project: Project.parse({ ...project, tracker: { kind: "github" } }) },
+      },
+    ]);
   });
   afterAll(async () => {
     await h?.close();

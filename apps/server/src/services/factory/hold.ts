@@ -13,6 +13,7 @@ import {
 } from "@codeden/contracts";
 import { conflict, errorMessage, notFound } from "../errors";
 import type { FactoryContext } from "./context";
+import { assertFactoryProject } from "./controls";
 import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
 
 /**
@@ -183,14 +184,15 @@ export async function releaseIssue(
   };
 }
 
-/** The issue as last synced; 404 when CodeDen hasn't seen it, 409 outside a GitHub factory. */
+/**
+ * The issue as last synced; 404 when CodeDen hasn't seen it, 409 outside a factory project (one
+ * with a GitHub code host and an issue tracker).
+ */
 function knownIssue(ctx: FactoryContext, projectId: string, number: number): GithubIssue {
   if (!isFactoryMode(ctx.projects.get(projectId).autonomyMode)) {
     throw conflict("The factory isn't on for this project", "not_a_factory");
   }
-  if (!ctx.codeHost.isGithubProject(projectId)) {
-    throw conflict("Not a GitHub project", "not_a_github_project");
-  }
+  assertFactoryProject(ctx, ctx.projects.get(projectId));
   const issue = ctx.issues.issue(projectId, number);
   if (!issue) {
     throw notFound(
