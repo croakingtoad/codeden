@@ -2,7 +2,11 @@ import type { RawEventEnvelope } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { itsaplanRuns, queuedMessages } from "../src/db/schema";
-import { LOST_AFTER_MS, MAX_FAILURES } from "../src/services/trackers/itsaplan/run-rows";
+import {
+  GIVE_UP_AT,
+  LOST_AFTER_MS,
+  MAX_FAILURES,
+} from "../src/services/trackers/itsaplan/run-rows";
 import {
   at,
   delegate,
@@ -19,7 +23,8 @@ import {
 /**
  * CDEN-173: a run whose answer is its result is finished even when the result report fails or
  * the actor's turn ends while CodeDen is down. CDEN-181: a step that keeps failing is tried a
- * bounded number of times, then the run is given up with its reason. CDEN-198: a worked-on run
+ * bounded number of times, then the run is given up with its reason; CDEN-201: a transient
+ * itsaplan failure counts little toward that bound, and a given-up run handed out again resumes. CDEN-198: a worked-on run
  * whose work never appears is finished as failed after a while instead of heartbeated for ever.
  */
 
@@ -86,23 +91,52 @@ describe("finishing an answering itsaplan run (CDEN-173)", () => {
   });
 });
 
-describe("giving up an itsaplan run whose step keeps failing (CDEN-181)", () => {
+describe("giving up an itsaplan run whose step keeps failing (CDEN-181, CDEN-201)", () => {
   async function ticks(n: number): Promise<void> {
     for (let i = 0; i < n; i++) await env.dispatch.tick();
   }
+  /** What one permanent failure counts toward `GIVE_UP_AT`. */
+  const PERMANENT = GIVE_UP_AT / MAX_FAILURES;
 
-  it("gives a worked-on run up after the bound, tells itsaplan why, and calls it no more", async () => {
+  it("never gives a worked-on run up during an itsaplan outage (5xx)", async () => {
     await delegate(50);
     env.failNext.heartbeatRun = 1_000;
+    await ticks(MAX_FAILURES * 3);
+    expect(row(50)).toMatchObject({ status: "dispatched", failures: MAX_FAILURES * 3 });
+    expect(row(50)?.lastError).toContain("503 (heartbeatRun)");
+    expect(env.fake.runResults).toEqual([]);
+  });
+
+  it("gives a run up after about a day of transient failures in a row", async () => {
+    await delegate(55);
+    env.database.db
+      .update(itsaplanRuns)
+      .set({ failures: GIVE_UP_AT - 1 })
+      .where(eq(itsaplanRuns.runId, 55))
+      .run();
+    env.failStatus = 429;
+    env.failNext.heartbeatRun = 1;
+    await ticks(1);
+    expect(row(55)?.status).toBe("given_up");
+    expect(row(55)?.lastError).toContain("rate limit");
+  });
+
+  it("gives a worked-on run up after the bound when itsaplan answers 404, and calls it no more", async () => {
+    await delegate(56);
+    env.failStatus = 404;
+    env.failNext.heartbeatRun = 1_000;
     await ticks(MAX_FAILURES - 1);
-    expect(row(50)).toMatchObject({ status: "dispatched", failures: MAX_FAILURES - 1 });
+    expect(row(56)).toMatchObject({
+      status: "dispatched",
+      failures: (MAX_FAILURES - 1) * PERMANENT,
+    });
 
     await ticks(1);
-    expect(row(50)?.status).toBe("given_up");
-    expect(row(50)?.lastError).toContain(`gave up on this run after ${MAX_FAILURES} failed tries`);
-    expect(row(50)?.lastError).toContain("503 (heartbeatRun)");
+    expect(row(56)?.status).toBe("given_up");
+    expect(row(56)?.lastError).toContain("gave up on this run");
+    expect(row(56)?.lastError).toContain("404 (heartbeatRun)");
     expect(env.fake.runResults).toEqual([
-      expect.objectContaining({ runId: 50, status: "failed", error: row(50)?.lastError }),
+      expect.objectContaining({ runId: 56, status: "failed", error: row(56)?.lastError }),
     ]);
     const calls = env.fake.requests.length;
     await ticks(3);
@@ -112,10 +146,11 @@ describe("giving up an itsaplan run whose step keeps failing (CDEN-181)", () => 
   it("bounds the retries of an answer's report too", async () => {
     const text = await schedule(51);
     endTurn("pm-1", "turn-51", text, "Done.");
+    env.failStatus = 409;
     env.failNext.finishRun = 1_000;
     await ticks(MAX_FAILURES);
     expect(row(51)?.status).toBe("given_up");
-    expect(row(51)?.lastError).toContain("503 (finishRun)");
+    expect(row(51)?.lastError).toContain("409 (finishRun)");
     expect(env.fake.runResults).toEqual([]);
     await ticks(2);
     expect(env.failNext.finishRun).toBe(1_000 - MAX_FAILURES - 1); // + the one give-up report
@@ -123,11 +158,44 @@ describe("giving up an itsaplan run whose step keeps failing (CDEN-181)", () => 
 
   it("counts failures in a row only: a step that succeeds again starts the count over", async () => {
     await delegate(52);
+    env.failStatus = 404;
     env.failNext.heartbeatRun = MAX_FAILURES - 1;
     await ticks(MAX_FAILURES - 1);
-    expect(row(52)?.failures).toBe(MAX_FAILURES - 1);
+    expect(row(52)?.failures).toBe((MAX_FAILURES - 1) * PERMANENT);
     await ticks(1);
     expect(row(52)).toMatchObject({ status: "dispatched", failures: 0, lastError: null });
+  });
+
+  it("reports a given-up run again when itsaplan hands it out again and its work goes on", async () => {
+    const key = await delegate(57);
+    session("s-57", key);
+    env.failStatus = 409;
+    env.failNext.heartbeatRun = MAX_FAILURES;
+    env.failNext.finishRun = 1; // the give-up report is lost too
+    await ticks(MAX_FAILURES);
+    expect(row(57)?.status).toBe("given_up");
+
+    // The lease ran out: itsaplan hands the run out again; the session finishes meanwhile.
+    env.fake.queueRun({ id: 57, trigger: "delegation", issueIdentifier: key, attempts: 2 });
+    await env.runner.claimFor(project());
+    expect(row(57)).toMatchObject({ status: "dispatched", attempts: 2, failures: 0 });
+    session("s-57", key, { status: "completed" });
+    await ticks(1);
+    expect(row(57)?.status).toBe("finished");
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({ runId: 57, attempt: 2, status: "success" }),
+    ]);
+  });
+
+  it("keeps a given-up run given up when it is handed out again with no work of its own", async () => {
+    await delegate(58); // no session ever appears
+    env.failStatus = 404;
+    env.failNext.heartbeatRun = MAX_FAILURES;
+    await ticks(MAX_FAILURES);
+    expect(row(58)?.status).toBe("given_up");
+    env.fake.queueRun({ id: 58, trigger: "delegation", attempts: 2 });
+    await env.runner.claimFor(project());
+    expect(row(58)).toMatchObject({ status: "given_up", attempts: 2 });
   });
 });
 

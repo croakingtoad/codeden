@@ -20,10 +20,11 @@ import {
   agentProject,
   clearFailures,
   countFailure,
+  failureWeight,
+  GIVE_UP_AT,
   issueOf,
   issueProject,
   LOST_AFTER_MS,
-  MAX_FAILURES,
   OPEN,
   type RunStatus,
   runRows,
@@ -143,21 +144,22 @@ export class ItsaplanRunDispatch {
       if (run.failures > 0) clearFailures(this.deps.db, run);
     } catch (error) {
       // Left at its last step: the next tick does the rest (never a step done already).
-      await this.failed(run, `${what} it failed: ${errorMessage(error)}`);
+      await this.failed(run, `${what} it failed: ${errorMessage(error)}`, failureWeight(error));
     } finally {
       this.inFlight.delete(key);
     }
   }
 
   /**
-   * A step failed: counted on the row. At `MAX_FAILURES` in a row the run is given up, so a step
-   * that fails for good stops costing a request per tick (CDEN-181); itsaplan is told once.
+   * A step failed: counted on the row, by `weight`. At `GIVE_UP_AT` in a row the run is given up,
+   * so a step that fails for good stops costing a request per tick (CDEN-181); itsaplan is told
+   * once. A transient itsaplan failure counts little, so an outage gives up nothing (CDEN-201).
    */
-  private async failed(run: ItsaplanClaimedRun, reason: string): Promise<void> {
+  private async failed(run: ItsaplanClaimedRun, reason: string, weight: number): Promise<void> {
     this.deps.log?.(`itsaplan: run ${run.runId}: ${reason}`);
-    const failures = countFailure(this.deps.db, run, reason);
-    if (failures < MAX_FAILURES) return;
-    const why = `CodeDen gave up on this run after ${failures} failed tries. Last: ${reason}`;
+    const failures = countFailure(this.deps.db, run, reason, weight);
+    if (failures < GIVE_UP_AT) return;
+    const why = `CodeDen gave up on this run: its next step kept failing. Last: ${reason}`;
     updateRun(this.deps.db, run, { status: "given_up", lastError: why });
     this.deps.log?.(`itsaplan: run ${run.runId}: ${why}`);
     // Told once, best effort: when reporting is what fails, the given-up row and the log say why.

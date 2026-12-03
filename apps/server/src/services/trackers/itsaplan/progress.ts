@@ -1,4 +1,4 @@
-import type { FactoryItemStage, GitHubPrRef } from "@codeden/contracts";
+import type { FactoryItemStage, GitHubPrRef, Project } from "@codeden/contracts";
 import { and, desc, eq, gte, like } from "drizzle-orm";
 import type { Db } from "../../../db/client";
 import {
@@ -10,6 +10,7 @@ import {
   turns,
 } from "../../../db/schema";
 import { finalAssistantMessage } from "../../orchestration/asks";
+import { issueProject } from "./run-rows";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunEvent, ItsaplanRunResult } from "./tracker";
 
@@ -62,6 +63,22 @@ export function requestSeen(db: Db, runId: number): boolean {
     .from(queuedMessages)
     .where(like(queuedMessages.input, marker))
     .get();
+}
+
+/**
+ * The worked-on status a given-up run goes back to when itsaplan hands it out again (CDEN-201):
+ * `answering` when its request reached the actor, `dispatched` when a delegated issue's session or
+ * factory item exists. Null when no work of its can be found, so it stays given up.
+ */
+export function resumedStatus(
+  db: Db,
+  projects: Project[],
+  run: ItsaplanClaimedRun,
+): "answering" | "dispatched" | null {
+  if (requestSeen(db, run.runId)) return "answering";
+  if (run.trigger !== "delegation" && run.trigger !== "status") return null;
+  const project = issueProject(projects, run);
+  return project && runWork(db, run, project.id) ? "dispatched" : null;
 }
 
 /** Where a handed-over issue's work stands, read from CodeDen's own tables (no tracker calls). */

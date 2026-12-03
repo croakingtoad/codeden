@@ -2,6 +2,7 @@ import type { Project } from "@codeden/contracts";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../../../db/client";
 import { itsaplanRuns } from "../../../db/schema";
+import { ServiceError } from "../../errors";
 import type { ItsaplanClaimedRun } from "./runner";
 
 /**
@@ -11,8 +12,8 @@ import type { ItsaplanClaimedRun } from "./runner";
  * an epic got its "can't decompose" comment (the result still to report); `dispatched` once
  * a session or the factory works on its issue; `answering` while an actor works on a request whose
  * answer is the run's result; `finished` once its result was reported; `canceled` once someone
- * stopped it in itsaplan; `given_up` once its next step failed `MAX_FAILURES` times in a row
- * (CDEN-181), with the reason in `last_error`.
+ * stopped it in itsaplan; `given_up` once its next step kept failing (CDEN-181, `GIVE_UP_AT`),
+ * with the reason in `last_error`.
  */
 export type RunStatus =
   | "pending"
@@ -28,14 +29,38 @@ export type RunStatus =
 export const OPEN: RunStatus[] = ["pending", "handed", "replied"];
 /** Runs being worked on: kept leased and reported on each tick (CDEN-59). */
 export const WORKING: RunStatus[] = ["dispatched", "answering"];
-/** Failed tries of a run's next step in a row (about ten sync ticks) before it is given up. */
+/** Permanent failures of a run's next step in a row (about ten sync ticks) before it is given up. */
 export const MAX_FAILURES = 10;
+/**
+ * Transient failures in a row (itsaplan down, 5xx, network, 429) before a run is given up: about
+ * a day of sync ticks, so an outage never gives up the runs being worked on (CDEN-201). The row's
+ * `failures` counts in these units: a permanent failure weighs `GIVE_UP_AT / MAX_FAILURES`.
+ */
+export const GIVE_UP_AT = 1440;
 /**
  * A worked-on run whose work can't be found (no session or factory item for its issue, no turn or
  * queued message carrying its request) this long after its row last changed is finished as
  * failed, so heartbeats never keep a run nobody works on leased for ever (CDEN-198).
  */
 export const LOST_AFTER_MS = 60 * 60_000;
+
+/** itsaplan errors that pass by themselves: an outage, a 5xx, the network, a rate limit. */
+const TRANSIENT = new Set([
+  "itsaplan_error",
+  "itsaplan_unreachable",
+  "itsaplan_rate_limited",
+  "itsaplan_not_connected",
+]);
+
+/**
+ * How much a failed step counts toward `GIVE_UP_AT`. A transient itsaplan error counts 1; anything
+ * else (a 4xx such as 404/409 for a run that expired or moved on, or CodeDen's own step failing)
+ * is permanent and counts a tenth of the bound.
+ */
+export function failureWeight(error: unknown): number {
+  const transient = error instanceof ServiceError && TRANSIENT.has(error.code);
+  return transient ? 1 : GIVE_UP_AT / MAX_FAILURES;
+}
 
 /** Claimed runs in `status`, oldest first. */
 export function runRows(db: Db, status: RunStatus[]): ItsaplanClaimedRun[] {
@@ -64,12 +89,17 @@ export function updateRun(
     .run();
 }
 
-/** Count one more failed try of the run's next step; the count in a row. */
-export function countFailure(db: Db, run: ItsaplanClaimedRun, reason: string): number {
+/** Count one more failed try of the run's next step (`weight` units); the total in a row. */
+export function countFailure(
+  db: Db,
+  run: ItsaplanClaimedRun,
+  reason: string,
+  weight: number,
+): number {
   return (
     db
       .update(itsaplanRuns)
-      .set({ failures: sql`${itsaplanRuns.failures} + 1`, lastError: reason })
+      .set({ failures: sql`${itsaplanRuns.failures} + ${weight}`, lastError: reason })
       .where(same(run))
       .returning({ failures: itsaplanRuns.failures })
       .get()?.failures ?? 0

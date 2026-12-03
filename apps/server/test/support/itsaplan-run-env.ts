@@ -7,6 +7,7 @@ import { afterEach, beforeEach } from "vitest";
 import { type Database, openDatabase } from "../../src/db/client";
 import { githubPrs, items, itsaplanRuns, sessions, turns } from "../../src/db/schema";
 import { MemorySecretStore } from "../../src/services/secrets";
+import { toItsaplanError } from "../../src/services/trackers/itsaplan/client";
 import { ItsaplanRunDispatch } from "../../src/services/trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "../../src/services/trackers/itsaplan/runner";
 import { ItsaplanTracker } from "../../src/services/trackers/itsaplan/tracker";
@@ -30,17 +31,21 @@ export const env = {} as {
   sent: string[];
   runner: ItsaplanRunner;
   dispatch: ItsaplanRunDispatch;
-  /** How many of the next calls of each itsaplan step throw, as a 5xx would. */
+  /** How many of the next calls of each itsaplan step fail, answered with `failStatus`. */
   failNext: { finishRun: number; heartbeatRun: number; runEvents: number };
+  /** The HTTP status those failures answer (default 503), mapped as the client maps it. */
+  failStatus: number;
 };
 
 export function makeDispatch(
   extra: Partial<ConstructorParameters<typeof ItsaplanRunDispatch>[0]> = {},
 ): ItsaplanRunDispatch {
-  const failing = (step: keyof typeof env.failNext) => {
+  const failing = async (step: keyof typeof env.failNext) => {
     if (env.failNext[step] <= 0) return;
     env.failNext[step]--;
-    throw new Error(`itsaplan answered 503 (${step})`);
+    const status = env.failStatus;
+    const body = JSON.stringify({ error: `answered ${status} (${step})` });
+    throw await toItsaplanError(new Response(body, { status }));
   };
   return new ItsaplanRunDispatch({
     db: env.database.db,
@@ -51,15 +56,15 @@ export function makeDispatch(
       comment: (project, ref, body) => env.tracker.comment(project, ref, body),
       issueUrl: (project, ref) => env.tracker.issueUrl(project, ref),
       finishRun: async (project, runId, result) => {
-        failing("finishRun");
+        await failing("finishRun");
         return env.tracker.finishRun(project, runId, result);
       },
       heartbeatRun: async (project, runId, attempt) => {
-        failing("heartbeatRun");
+        await failing("heartbeatRun");
         return env.tracker.heartbeatRun(project, runId, attempt);
       },
       runEvents: async (project, runId, body) => {
-        failing("runEvents");
+        await failing("runEvents");
         return env.tracker.runEvents(project, runId, body);
       },
     }),
@@ -98,6 +103,7 @@ export function useRunEnv(): void {
       enabled: () => true,
     });
     env.failNext = { finishRun: 0, heartbeatRun: 0, runEvents: 0 };
+    env.failStatus = 503;
     env.dispatch = makeDispatch();
   });
 

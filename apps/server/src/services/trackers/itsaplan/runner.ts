@@ -1,11 +1,12 @@
 import type { ItsaplanRunnerStatus, Project } from "@codeden/contracts";
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../../db/client";
 import { itsaplanRuns } from "../../../db/schema";
 import { errorMessage, ServiceError } from "../../errors";
 import type { TrackerRegistry } from "../registry";
 import { ItsaplanUnreadableError } from "./connection";
+import { resumedStatus } from "./progress";
 
 /**
  * itsaplan's claim answer (`modules/agents/runner/model.ts` `ClaimResponse`, fixture
@@ -152,7 +153,9 @@ export class ItsaplanRunner {
   /**
    * Store a claimed run. Idempotent: the same run claimed again (its lease ran out, or a restart
    * lost the lease) updates its attempt and text, never its status, so it is dispatched once and
-   * its progress is reported under the new attempt (CDEN-59).
+   * its progress is reported under the new attempt (CDEN-59). The one exception: a run given up
+   * while its work went on (itsaplan was down, its lease was lost) goes back to being reported
+   * when that work is there, so a result that comes later still reaches itsaplan (CDEN-201).
    */
   private save(baseUrl: string, agentUserId: string, run: ClaimedRunBody): void {
     const now = this.isoNow();
@@ -170,7 +173,7 @@ export class ItsaplanRunner {
       eventOffset: 0,
       updatedAt: now,
     };
-    this.deps.db
+    const stored = this.deps.db
       .insert(itsaplanRuns)
       .values({ baseUrl, runId: run.id, ...fields, status: "pending", claimedAt: now })
       .onConflictDoUpdate({
@@ -179,6 +182,15 @@ export class ItsaplanRunner {
         // An older attempt answered late never overwrites a newer one.
         where: sql`${itsaplanRuns.attempts} <= ${run.attempts}`,
       })
+      .returning()
+      .get();
+    if (stored?.status !== "given_up") return;
+    const status = resumedStatus(this.deps.db, this.deps.projects(), stored);
+    if (!status) return;
+    this.deps.db
+      .update(itsaplanRuns)
+      .set({ status, failures: 0, lastError: null })
+      .where(and(eq(itsaplanRuns.baseUrl, baseUrl), eq(itsaplanRuns.runId, run.id)))
       .run();
   }
 
