@@ -7,6 +7,7 @@ import {
   type SetProjectTrackerRequest,
   type SetProjectTrackerResponse,
   type TrackerAvailability,
+  type TrackerCapabilities,
   type TrackerUnavailableReason,
   trackerOnCodeHost,
   trackerOptions,
@@ -27,7 +28,7 @@ import { projectSourceChanged, syncedItsaplanTeams } from "./source";
 export interface ProjectTrackerDeps {
   projects: Pick<ProjectService, "get">;
   store: Pick<EventStore, "append">;
-  trackers: Pick<TrackerRegistry, "get">;
+  trackers: Pick<TrackerRegistry, "get" | "forProject">;
   itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects" | "serialized">;
   /** The projection database, to read which team a bare key's synced issues came from. */
   db: Pick<Tx, "select">;
@@ -44,7 +45,16 @@ export class ProjectTrackerService {
 
   async get(projectId: string): Promise<ProjectTrackerResponse> {
     const project = this.deps.projects.get(projectId);
-    return { tracker: project.tracker, availability: await this.availability(project) };
+    return {
+      tracker: project.tracker,
+      availability: await this.availability(project),
+      capabilities: this.capabilities(project),
+    };
+  }
+
+  /** What the project's tracker supports, from its registered adapter (FR-S2). */
+  capabilities(project: Pick<Project, "tracker">): TrackerCapabilities | null {
+    return this.deps.trackers.forProject(project)?.capabilities ?? null;
   }
 
   /**
@@ -75,7 +85,13 @@ export class ProjectTrackerService {
     this.deps.store.append([
       { type: "project.updated", sessionId: null, payload: { project: next } },
     ]);
-    return { project: next, tracker, reset, availability: await this.availability(next) };
+    return {
+      project: next,
+      tracker,
+      reset,
+      availability: await this.availability(next),
+      capabilities: this.capabilities(next),
+    };
   }
 
   /**

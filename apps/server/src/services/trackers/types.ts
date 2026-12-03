@@ -1,6 +1,7 @@
 import type {
   GithubAuthorAssociation,
   Project,
+  TrackerCapabilities,
   TrackerComment,
   TrackerIssue,
   TrackerIssueDetails,
@@ -27,58 +28,9 @@ export interface IssueAuthor {
 /** Who wrote a comment or a review on an issue or pull request, fresh from the tracker. */
 export type Commenter = IssueAuthor;
 
-/** What a tracker supports. The UI and the factory branch on these flags, never on `kind`. */
-export interface TrackerCapabilities {
-  /** Issues carry labels. */
-  labels: boolean;
-  /** Labels the project lacks can be created (otherwise they are skipped). */
-  createLabels: boolean;
-  /** A closed issue says why (completed, not planned, duplicate). */
-  stateReasons: boolean;
-  /** Issues have a type (feature, bug, task, ...). */
-  issueTypes: boolean;
-  /** How deep parent/child issues nest: 0 for flat issues. */
-  hierarchy: number;
-  /** Issues belong to phases (cycles, milestones, sprints): `listPhases` works. */
-  phases: boolean;
-  /** Issues can block one another: `link` with `blocks` works. */
-  dependencies: boolean;
-  /**
-   * `link` with `relates` and `duplicates` works even without `dependencies` (a duplicate is
-   * linked to the issue it duplicates). Absent means false.
-   */
-  relations?: boolean;
-  /** Issues carry checklists (acceptance criteria): `setChecklistItem` works. */
-  checklists: boolean;
-  /** Issues carry a priority. */
-  priority: boolean;
-  /** `sync` can ask "anything changed?" cheaply (e.g. an ETag) instead of a full read. */
-  conditionalPolling: boolean;
-  /** A pull request's closing keyword links and closes the issue without CodeDen's help. */
-  nativePrLinking: boolean;
-  /**
-   * The tracker's issues are the code host's own issues (GitHub Issues), so an issue's number is
-   * also its number on the code host. Absent means false: a tracker with its own numbering, even
-   * one the code host links natively (`nativePrLinking`).
-   */
-  issuesOnCodeHost?: boolean;
-  /** CodeDen can claim an issue for its runner in the tracker (assignee or delegate). */
-  runnerClaim: boolean;
-  /**
-   * Issues sit in status columns, each of a stateType (`TrackerStateType`), and CodeDen moves
-   * them as work is accepted, started, finished or dropped (plan §5.2, `TrackerStatusMoves`).
-   * Absent means false: the issue is only open or closed (GitHub Issues), as CodeDen left it.
-   */
-  statusColumns?: boolean;
-  /**
-   * Documents (PRD, spec, ADR) link to issues: `linkedDocuments` and `attachDocument` work
-   * (FR-L10). Absent means false: briefs carry no documents and a spec is posted as a comment.
-   */
-  documents?: boolean;
-}
-
+/** What a tracker supports (contracts, so the web reads the same flags). */
 /** The kind of status column an issue sits in, whatever the tracker names the column. */
-export type { TrackerStateType };
+export type { TrackerCapabilities, TrackerStateType };
 
 /** How `setStatus` moves an issue. */
 export interface SetStatusOptions {

@@ -1,4 +1,7 @@
-import type { AutomationEventName, ProjectTracker, TrackerKind } from "@codeden/contracts";
+import type { AutomationEventName, TrackerCapabilities } from "@codeden/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { useClient } from "@/lib/api";
+import { projectTrackerKey } from "@/lib/project-tracker";
 
 /**
  * The tracker capabilities the lifecycle triggers need (FR-L5): issues sit in status columns,
@@ -12,20 +15,34 @@ export interface LifecycleCapabilities {
 }
 
 /**
- * Each tracker's lifecycle capabilities, as the server's `TrackerCapabilities` declare them
- * (`GITHUB_CAPABILITIES`, `ITSAPLAN_CAPABILITIES`). The server does not send them to the web yet,
- * so they are mirrored here; keep the two in step.
+ * The lifecycle capabilities of the project's tracker, from the flags the server reads off its
+ * adapter (`projectTrackers.get`). None without a tracker, or before the flags are known.
  */
-const TRACKER_LIFECYCLE: Record<TrackerKind, LifecycleCapabilities> = {
-  github: { statusColumns: false, dependencies: false, hierarchy: false },
-  itsaplan: { statusColumns: true, dependencies: true, hierarchy: true },
-};
+export function lifecycleCapabilities(
+  capabilities: TrackerCapabilities | null | undefined,
+): LifecycleCapabilities {
+  return {
+    statusColumns: capabilities?.statusColumns ?? false,
+    dependencies: capabilities?.dependencies ?? false,
+    hierarchy: (capabilities?.hierarchy ?? 0) > 0,
+  };
+}
 
-const NONE: LifecycleCapabilities = { statusColumns: false, dependencies: false, hierarchy: false };
-
-/** The project's tracker's lifecycle capabilities; none for a project without a tracker. */
-export function lifecycleCapabilities(tracker: ProjectTracker): LifecycleCapabilities {
-  return tracker ? TRACKER_LIFECYCLE[tracker.kind] : NONE;
+/**
+ * The project's tracker capabilities, as the server reads them off the tracker's adapter.
+ * `pending` until the first answer, so the editor doesn't mark a saved trigger unavailable
+ * before it knows.
+ */
+export function useTrackerCapabilities(projectId: string): {
+  capabilities: TrackerCapabilities | null;
+  pending: boolean;
+} {
+  const client = useClient();
+  const query = useQuery({
+    queryKey: projectTrackerKey(projectId),
+    queryFn: () => client.projectTrackers.get(projectId),
+  });
+  return { capabilities: query.data?.capabilities ?? null, pending: query.isPending };
 }
 
 /** The capability each lifecycle event is derived from; other events need none. */

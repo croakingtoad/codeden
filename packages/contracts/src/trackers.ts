@@ -15,6 +15,61 @@ import { Id, Timestamp, TrackerKind } from "./common";
 export const TrackerStatus = z.enum(["unstarted", "started", "completed", "canceled"]);
 export type TrackerStatus = z.infer<typeof TrackerStatus>;
 
+/**
+ * What a project's tracker supports, as its adapter declares it. The UI and the factory branch on
+ * these flags, never on the tracker's kind (FR-S2). The server reads them from the tracker
+ * registry and sends them with `GET /api/projects/:id/tracker`.
+ */
+export const TrackerCapabilities = z.object({
+  /** Issues carry labels. */
+  labels: z.boolean(),
+  /** Labels the project lacks can be created (otherwise they are skipped). */
+  createLabels: z.boolean(),
+  /** A closed issue says why (completed, not planned, duplicate). */
+  stateReasons: z.boolean(),
+  /** Issues have a type (feature, bug, task, ...). */
+  issueTypes: z.boolean(),
+  /** How deep parent/child issues nest: 0 for flat issues. */
+  hierarchy: z.number().int().nonnegative(),
+  /** Issues belong to phases (cycles, milestones, sprints): `listPhases` works. */
+  phases: z.boolean(),
+  /** Issues can block one another: `link` with `blocks` works. */
+  dependencies: z.boolean(),
+  /**
+   * `link` with `relates` and `duplicates` works even without `dependencies` (a duplicate is
+   * linked to the issue it duplicates). Absent means false.
+   */
+  relations: z.boolean().optional(),
+  /** Issues carry checklists (acceptance criteria): `setChecklistItem` works. */
+  checklists: z.boolean(),
+  /** Issues carry a priority. */
+  priority: z.boolean(),
+  /** `sync` can ask "anything changed?" cheaply (e.g. an ETag) instead of a full read. */
+  conditionalPolling: z.boolean(),
+  /** A pull request's closing keyword links and closes the issue without CodeDen's help. */
+  nativePrLinking: z.boolean(),
+  /**
+   * The tracker's issues are the code host's own issues (GitHub Issues), so an issue's number is
+   * also its number on the code host. Absent means false: a tracker with its own numbering, even
+   * one the code host links natively (`nativePrLinking`).
+   */
+  issuesOnCodeHost: z.boolean().optional(),
+  /** CodeDen can claim an issue for its runner in the tracker (assignee or delegate). */
+  runnerClaim: z.boolean(),
+  /**
+   * Issues sit in status columns, each of a stateType (`TrackerStateType`), and CodeDen moves
+   * them as work is accepted, started, finished or dropped (plan §5.2, `TrackerStatusMoves`).
+   * Absent means false: the issue is only open or closed (GitHub Issues), as CodeDen left it.
+   */
+  statusColumns: z.boolean().optional(),
+  /**
+   * Documents (PRD, spec, ADR) link to issues: `linkedDocuments` and `attachDocument` work
+   * (FR-L10). Absent means false: briefs carry no documents and a spec is posted as a comment.
+   */
+  documents: z.boolean().optional(),
+});
+export type TrackerCapabilities = z.infer<typeof TrackerCapabilities>;
+
 /** A time-boxed phase of a project (an itsaplan cycle). */
 export const TrackerPhase = z.object({
   id: z.string().min(1),

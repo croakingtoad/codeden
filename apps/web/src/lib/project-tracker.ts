@@ -15,6 +15,9 @@ import { describeItsaplanError } from "@/lib/itsaplan-integration";
  * so they can be tested on their own.
  */
 
+/** The query key of `projectTrackers.get` (the tracker, its availability and capabilities). */
+export const projectTrackerKey = (projectId: string) => ["projects", projectId, "tracker"] as const;
+
 export type TrackerKindChoice = "github" | "itsaplan" | "none";
 
 export const ISSUE_TYPES = TrackerIssueType.options;

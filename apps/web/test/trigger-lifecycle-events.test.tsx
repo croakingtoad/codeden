@@ -1,4 +1,9 @@
-import type { AutomationEventName, AutomationTrigger, Project } from "@codeden/contracts";
+import type {
+  AutomationEventName,
+  AutomationTrigger,
+  Project,
+  TrackerCapabilities,
+} from "@codeden/contracts";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AutomationForm } from "@/components/automations/automation-form";
@@ -12,8 +17,47 @@ import { renderWithClient } from "./utils";
 // CDEN-164: the three lifecycle triggers are offered only where the project's tracker can fire
 // them (FR-S2, NFR-3).
 
-const itsaplan = { kind: "itsaplan", projectKey: "OPS" } as unknown as Project["tracker"];
+// CDEN-185: the flags come from the server (`projectTrackers.get`), as each adapter declares them.
+const itsaplan: Project["tracker"] = {
+  kind: "itsaplan",
+  baseUrl: "https://plan.example.com/api",
+  projectKey: "OPS",
+  identity: { itsaplanUserId: "u-1", username: "codeden", actsAs: "pm" },
+  missingLabels: "create",
+};
 const github: Project["tracker"] = { kind: "github" };
+const BASE: TrackerCapabilities = {
+  labels: true,
+  createLabels: true,
+  stateReasons: true,
+  issueTypes: false,
+  hierarchy: 0,
+  phases: false,
+  dependencies: false,
+  checklists: false,
+  priority: false,
+  conditionalPolling: true,
+  nativePrLinking: true,
+  runnerClaim: false,
+};
+const githubCaps: TrackerCapabilities = { ...BASE, issuesOnCodeHost: true };
+const itsaplanCaps: TrackerCapabilities = {
+  ...BASE,
+  issueTypes: true,
+  hierarchy: 8,
+  phases: true,
+  dependencies: true,
+  checklists: true,
+  priority: true,
+  nativePrLinking: false,
+  statusColumns: true,
+  relations: true,
+  documents: true,
+};
+const CAPS = new Map<Project["tracker"], TrackerCapabilities>([
+  [github, githubCaps],
+  [itsaplan, itsaplanCaps],
+]);
 
 const LIFECYCLE = [
   "When an issue changes status",
@@ -49,6 +93,7 @@ function renderForm(tracker: Project["tracker"], draft: AutomationDraft) {
       docKey="test"
       defaultWorkKey="automation:<name>"
       projectTracker={tracker}
+      trackerCapabilities={CAPS.get(tracker) ?? null}
     />,
   );
 }
@@ -63,8 +108,8 @@ const names = (options: HTMLElement[]) => options.map((o) => o.textContent);
 
 describe("lifecycle trigger availability (CDEN-164)", () => {
   it("follows each event's capability, and lists them all for all projects", () => {
-    const none = lifecycleCapabilities(github);
-    const all = lifecycleCapabilities(itsaplan);
+    const none = lifecycleCapabilities(githubCaps);
+    const all = lifecycleCapabilities(itsaplanCaps);
     expect(lifecycleCapabilities(null)).toEqual(none);
     for (const e of [
       "issue.status_changed",

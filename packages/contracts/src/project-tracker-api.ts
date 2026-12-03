@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ItsaplanActsAs, Project, ProjectTracker, TrackerTypeOverrides } from "./entities/project";
+import { TrackerCapabilities } from "./trackers";
 
 /**
  * Project settings → Issue tracker (FR-U1, FR-S5, FR-S11). The itsaplan base URL is not chosen
@@ -91,6 +92,11 @@ export type TrackerAvailability = z.infer<typeof TrackerAvailability>;
 export const ProjectTrackerResponse = z.object({
   tracker: ProjectTracker,
   availability: TrackerAvailability,
+  /**
+   * What the project's tracker supports, from its adapter; `null` without a tracker or when its
+   * adapter isn't loaded. Optional, so answers from servers that predate it still parse (as none).
+   */
+  capabilities: TrackerCapabilities.nullish(),
 });
 export type ProjectTrackerResponse = z.infer<typeof ProjectTrackerResponse>;
 

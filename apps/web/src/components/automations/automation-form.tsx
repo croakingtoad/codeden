@@ -1,4 +1,4 @@
-import type { AutonomyLevel, ProjectTracker } from "@codeden/contracts";
+import type { AutonomyLevel, ProjectTracker, TrackerCapabilities } from "@codeden/contracts";
 import { ChevronRight, FolderGit2, Globe } from "lucide-react";
 import { useId } from "react";
 import { supportsReadOnly } from "@/components/thread/autonomy";
@@ -73,6 +73,7 @@ export function AutomationForm({
   docKey,
   defaultWorkKey,
   projectTracker = null,
+  trackerCapabilities = null,
 }: {
   draft: AutomationDraft;
   onChange: (d: AutomationDraft) => void;
@@ -84,6 +85,8 @@ export function AutomationForm({
   defaultWorkKey: string;
   /** The project's issue tracker: a bare author in the trigger's filter is a login there. */
   projectTracker?: ProjectTracker;
+  /** What the project's tracker supports (`projectTrackers.get`): which lifecycle events fire. */
+  trackerCapabilities?: TrackerCapabilities | null;
 }) {
   const id = useId();
   const set = (patch: Partial<AutomationDraft>) => onChange({ ...draft, ...patch });
@@ -135,7 +138,7 @@ export function AutomationForm({
           allowCron={action.type !== "triage"}
           authorsBare={authorsBareFor(draft.target, projectTracker)}
           target={draft.target}
-          lifecycle={lifecycleCapabilities(projectTracker)}
+          lifecycle={lifecycleCapabilities(trackerCapabilities)}
         />
       </EditorSection>
 

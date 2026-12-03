@@ -4,6 +4,7 @@ import {
   ProjectTracker,
   ProjectTrackerResponse,
   SetProjectTrackerRequest,
+  TrackerCapabilities,
   trackerOptions,
 } from "../src";
 
@@ -16,6 +17,37 @@ const oldTracker = {
   identity,
   missingLabels: "skip" as const,
 };
+
+/** A tracker's capabilities (CDEN-185), sent with the tracker so the web reads the same flags. */
+const capabilities = {
+  labels: true,
+  createLabels: true,
+  stateReasons: true,
+  issueTypes: true,
+  hierarchy: 8,
+  phases: true,
+  dependencies: true,
+  relations: true,
+  checklists: true,
+  priority: true,
+  conditionalPolling: true,
+  nativePrLinking: false,
+  runnerClaim: false,
+  statusColumns: true,
+  documents: true,
+};
+
+describe("tracker capabilities (CDEN-185)", () => {
+  it("round-trip, and an answer from a server that predates them reads as none", () => {
+    expect(TrackerCapabilities.parse(JSON.parse(JSON.stringify(capabilities)))).toEqual(
+      capabilities,
+    );
+    expect(
+      ProjectTrackerResponse.parse({ tracker: null, availability: { state: "none" } }),
+    ).toEqual({ tracker: null, availability: { state: "none" } });
+    expect(() => TrackerCapabilities.parse({ ...capabilities, hierarchy: -1 })).toThrow();
+  });
+});
 
 describe("project tracker contracts (CDEN-31)", () => {
   it("round-trips requests and responses", () => {
@@ -43,12 +75,13 @@ describe("project tracker contracts (CDEN-31)", () => {
           confirmReset: false,
         },
       ],
-      [ProjectTrackerResponse, { tracker, availability: { state: "ready" } }],
+      [ProjectTrackerResponse, { tracker, availability: { state: "ready" }, capabilities }],
       [
         ProjectTrackerResponse,
         {
           tracker: oldTracker,
           availability: { state: "unavailable", reason: "itsaplan_url_mismatch", message: "m" },
+          capabilities: null,
         },
       ],
       [
@@ -60,6 +93,7 @@ describe("project tracker contracts (CDEN-31)", () => {
             reason: "itsaplan_project_ambiguous",
             message: "m",
           },
+          capabilities: null,
         },
       ],
       [
@@ -67,6 +101,7 @@ describe("project tracker contracts (CDEN-31)", () => {
         {
           tracker: oldTracker,
           availability: { state: "unavailable", reason: "itsaplan_unreadable", message: "m" },
+          capabilities: null,
         },
       ],
       [
