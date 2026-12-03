@@ -58,9 +58,9 @@ function commentTarget(
   session: Session | undefined,
   input: { number?: number; pr?: boolean },
 ): { kind: "issue" | "pr"; number: number } {
-  const separate =
-    project.kind === "github" &&
-    services.trackers.forProject(project)?.capabilities.nativePrLinking === false;
+  // A project without a code host has no PRs (no session PR, none in the projection), so only
+  // an explicit `pr: true` reaches the code host there, and that refuses a local-only project.
+  const separate = services.trackers.forProject(project)?.capabilities.nativePrLinking === false;
   if (input.number === undefined) {
     if (session?.issue) return { kind: "issue", number: session.issue.number };
     if (session?.pr) return { kind: separate ? "pr" : "issue", number: session.pr.number };
