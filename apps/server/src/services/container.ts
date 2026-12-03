@@ -310,6 +310,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     utility,
     sandboxes,
     projectChecks: redetector,
+    trackerIssue: (projectId, number) => github.data.issue(projectId, number),
   });
   const checksLoop = new ChecksLoop({
     db: opts.db,
