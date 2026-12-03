@@ -3,11 +3,11 @@ import { defineTool } from "../../define";
 import { inTrackerProject } from "../github/available";
 import { trackerProject } from "../shared/helpers";
 
-/** `list_issues` (§8.3). */
+/** `list_issues` (§8.3). Agents use it too, so they never need tracker credentials (FR-A2). */
 export const listIssues = defineTool({
   name: "list_issues",
   description: "List this project's issue tracker issues (open by default), optionally by label.",
-  roles: ["pm"],
+  roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inTrackerProject,
   input: z.object({
@@ -24,11 +24,11 @@ export const listIssues = defineTool({
   },
 });
 
-/** `get_issue` (§8.3). */
+/** `get_issue` (§8.3). Agents use it too (FR-A2). */
 export const getIssue = defineTool({
   name: "get_issue",
   description: "One issue from this project's issue tracker with its body and comments.",
-  roles: ["pm"],
+  roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inTrackerProject,
   input: z.object({ number: z.int().positive() }),
@@ -40,7 +40,7 @@ export const getIssue = defineTool({
 export const triageIssue = defineTool({
   name: "triage_issue",
   description:
-    "Record a triage decision on an issue: ready, needs_info, unsafe, out_of_scope or duplicate, with labels to add or remove and an optional comment (close: true for out of scope or duplicates). Follow the project's policy. When you can't decide, choose needs_info (ask the author the specific questions in the comment) or unsafe (it needs a human decision); don't wait on the user.",
+    "Record a triage decision on an issue: ready, needs_info, unsafe, out_of_scope or duplicate, with labels to add or remove and an optional comment (close: true for out of scope or duplicates; duplicateOf: the number of the issue it duplicates). Where the tracker has status columns, the issue moves with the decision by itself. Follow the project's policy. When you can't decide, choose needs_info (ask the author the specific questions in the comment) or unsafe (it needs a human decision); don't wait on the user.",
   roles: ["pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -51,17 +51,18 @@ export const triageIssue = defineTool({
     removeLabels: z.array(z.string()).optional(),
     comment: z.string().min(1).max(10_000).optional(),
     close: z.boolean().optional(),
+    duplicateOf: z.int().positive().optional(),
   }),
   handler: async ({ number, ...triage }, { services, projectId }) =>
     services.orchestration.issues.triageIssue(trackerProject(services, projectId), number, triage),
 });
 
-/** `create_issue` (§8.3). */
+/** `create_issue` (§8.3). Agents file findings with it, not the tracker's CLI (FR-A2). */
 export const createIssue = defineTool({
   name: "create_issue",
   description:
     "Create an issue in this project's issue tracker (for planned work: include a work key and acceptance criteria in the body).",
-  roles: ["pm"],
+  roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inTrackerProject,
   input: z.object({

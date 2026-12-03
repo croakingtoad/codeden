@@ -5,7 +5,7 @@ import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
 import type { Commenter, IssueAuthor, IssueTracker } from "../trackers/types";
-import type { MergedPr } from "./github-port";
+import { addEvidence, type MergedPr, type PrEvidence } from "./github-port";
 
 /**
  * What the factory needs from a project's issue tracker (§9): issues, labels, comments and the
@@ -43,6 +43,13 @@ export interface FactoryIssues {
    * in the PR's text.
    */
   closes(projectId: string, issue: { number: number; key: string }, pr: MergedPr): boolean;
+  /**
+   * Whether the project's issues live on the code host (no tracker, or one whose issues are the
+   * code host's own: `issuesOnCodeHost`), so an issue's number is also a GitHub issue number there.
+   */
+  issueOnCodeHost(projectId: string): boolean;
+  /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
+  issueEvidence(projectId: string, number: number): Promise<PrEvidence>;
 }
 
 export interface TrackerFactoryIssuesDeps {
@@ -112,6 +119,24 @@ export class TrackerFactoryIssues implements FactoryIssues {
     if (!t || t.tracker.capabilities.nativePrLinking) return pr.linkedIssues.includes(issue.number);
     const key = issue.key.toUpperCase();
     return t.tracker.parseClosingRefs(pr.text).some((k) => k.toUpperCase() === key);
+  }
+
+  issueOnCodeHost(projectId: string): boolean {
+    const t = this.tracker(projectId);
+    return !t || t.tracker.capabilities.issuesOnCodeHost === true;
+  }
+
+  async issueEvidence(projectId: string, number: number): Promise<PrEvidence> {
+    const found: PrEvidence = { screenshots: false, testOutput: false };
+    const t = this.tracker(projectId);
+    if (!t) return found;
+    const ref = this.ref(projectId, number);
+    const [comments, viewer] = await Promise.all([
+      t.tracker.newComments(t.project, ref, 0),
+      t.tracker.viewerLogin(t.project),
+    ]);
+    addEvidence(found, comments, viewer);
+    return found;
   }
 
   private async setLabels(

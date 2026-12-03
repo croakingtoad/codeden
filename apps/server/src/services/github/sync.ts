@@ -1,5 +1,4 @@
 import {
-  type GitHubRepo,
   GithubPr,
   type GithubSyncStatus,
   type NewEvent,
@@ -17,6 +16,7 @@ import type { IssuePoll, TrackerSync } from "../trackers/sync";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
 import { diffPr } from "./diff";
 import { fetchPullRequests, type GqlPullRequest, toGithubPr } from "./graphql";
+import { type ListedPull, listPullsBaseline, listPullsSince } from "./pulls-listing";
 import type { GithubStore, SyncState } from "./store";
 
 export interface GithubSyncDeps {
@@ -160,8 +160,8 @@ export class GithubSync {
     try {
       const issues = await this.pollIssues(project, state);
       if (issues ? issues.baseline : !state.baselineAt) {
-        await this.baseline(projectId, repo, state, issues, stale);
-      } else await this.incremental(projectId, repo, state, schedule.ticks, issues, stale);
+        await this.baseline(project, state, issues, stale);
+      } else await this.incremental(project, state, schedule.ticks, issues, stale);
       state.lastError = null;
       schedule.failures = 0;
       schedule.ticks++;
@@ -207,22 +207,38 @@ export class GithubSync {
     return this.deps.issues.poll(project);
   }
 
+  /**
+   * A project whose issues live in another tracker (FR-S5) lists its PRs alone, from `GET /pulls`:
+   * its poll makes no GitHub issue request. A project with no tracker keeps the issues listing.
+   */
+  private listsPullsOnly(project: Project): boolean {
+    return project.tracker !== null && !trackerOnCodeHost(project.tracker);
+  }
+
   /** The issues listing's PRs: the tracker's, or this loop's own listing. */
-  private listedPulls(projectId: string, listed: RestIssue[] | null): RestIssue[] {
+  private listedPulls(
+    projectId: string,
+    listed: Array<RestIssue | ListedPull> | null,
+  ): Array<RestIssue | ListedPull> {
     return listed
-      ? listed.filter((i) => i.pull_request)
+      ? listed.filter((i) => !("title" in i) || i.pull_request) // `GET /pulls` lists PRs only
       : (this.deps.listedPulls?.(projectId) ?? []);
   }
 
   /** First import: open issues and PRs plus recently closed ones, as one silent event. */
   private async baseline(
-    projectId: string,
-    repo: GitHubRepo,
+    project: Project & { kind: "github" },
     state: SyncState,
     issues: IssuePoll | null,
     stale: () => boolean,
   ): Promise<void> {
-    const listed = issues ? null : await listBaseline(this.deps.client, repo, () => this.now());
+    const { id: projectId, github: repo } = project;
+    const now = () => this.now();
+    const listed = issues
+      ? null
+      : this.listsPullsOnly(project)
+        ? await listPullsBaseline(this.deps.client, repo, now)
+        : await listBaseline(this.deps.client, repo, now);
     const pulls = this.listedPulls(projectId, listed);
     const prNodes = await fetchPullRequests(
       this.deps.client,
@@ -259,20 +275,22 @@ export class GithubSync {
   }
 
   private async incremental(
-    projectId: string,
-    repo: GitHubRepo,
+    project: Project & { kind: "github" },
     state: SyncState,
     tick: number,
     issues: IssuePoll | null,
     stale: () => boolean,
   ): Promise<void> {
+    const { id: projectId, github: repo } = project;
     const events: NewEvent[] = [...(issues?.events ?? [])];
     const changedPrs = new Set<number>();
     if (issues) {
       for (const pr of this.listedPulls(projectId, null)) changedPrs.add(pr.number);
     } else {
-      const key = `issues?since=${state.since ?? ""}`;
-      const { listed, pages, etag } = await listSince(
+      const pullsOnly = this.listsPullsOnly(project);
+      const key = `${pullsOnly ? "pulls" : "issues"}?since=${state.since ?? ""}`;
+      const list = pullsOnly ? listPullsSince : listSince;
+      const { listed, pages, etag } = await list(
         this.deps.client,
         repo,
         state.since,

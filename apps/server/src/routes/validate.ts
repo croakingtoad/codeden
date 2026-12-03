@@ -3,17 +3,26 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { ServiceError } from "../services/errors";
 
-/** Validation failures become `400 { error: { code: "bad_request", message } }`. */
-function onInvalid(result: { success: boolean; error?: unknown }, c: Context) {
-  if (!result.success) {
-    const message =
-      result.error instanceof z.ZodError ? z.prettifyError(result.error) : "Invalid request";
-    return c.json({ error: { code: "bad_request", message } }, 400);
-  }
+/**
+ * Validation failures become `400 { error: { code, message } }`: `bad_request`, or the code
+ * `fieldCodes` gives the first invalid field (e.g. `baseUrl` → `itsaplan_invalid_url`).
+ */
+function invalid(fieldCodes: Record<string, string> = {}) {
+  return (result: { success: boolean; error?: unknown }, c: Context) => {
+    if (result.success) return;
+    if (!(result.error instanceof z.ZodError)) {
+      return c.json({ error: { code: "bad_request", message: "Invalid request" } }, 400);
+    }
+    const field = result.error.issues[0]?.path[0];
+    const code = (typeof field === "string" && fieldCodes[field]) || "bad_request";
+    return c.json({ error: { code, message: z.prettifyError(result.error) } }, 400);
+  };
 }
+const onInvalid = invalid();
 
 /** Validate the JSON body with a contracts schema (typed for the Hono RPC client). */
-export const jsonBody = <T extends z.ZodType>(schema: T) => zValidator("json", schema, onInvalid);
+export const jsonBody = <T extends z.ZodType>(schema: T, fieldCodes?: Record<string, string>) =>
+  zValidator("json", schema, fieldCodes ? invalid(fieldCodes) : onInvalid);
 
 /** Validate the query string with a contracts schema. */
 export const queryOf = <T extends z.ZodType>(schema: T) => zValidator("query", schema, onInvalid);

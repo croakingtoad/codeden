@@ -1,9 +1,10 @@
-import type {
-  Automation,
-  AutomationRun,
-  GitHubIssueRef,
-  GithubIssue,
-  TriagePolicy,
+import {
+  type Automation,
+  type AutomationRun,
+  type GitHubIssueRef,
+  type GithubIssue,
+  type TriagePolicy,
+  trackerOnCodeHost,
 } from "@codeden/contracts";
 import { UNTRUSTED_INPUT } from "../factory/prompts";
 
@@ -27,7 +28,7 @@ export function triageRequestText(opts: {
     .join("\n");
   return [
     `Issue triage (automation "${automation.name}", run ${run.id}).`,
-    `New issue #${issue.number}: ${issue.title ?? ""}`,
+    `New issue ${issueKeyWithNumber(issue)}: ${issue.title ?? ""}`,
     issue.url,
     "",
     "1. Read it with get_issue (and list_issues to look for duplicates). Compare it with the project notes, the vision and the work already running.",
@@ -53,15 +54,38 @@ export function triageRequestText(opts: {
     .join("\n");
 }
 
-/** The brief of the agent session that resolves a triaged issue. */
+/**
+ * How people write an issue: its tracker key (`#12`, `CDEN-12`), or `#<number>` on links written
+ * before trackers were pluggable (GitHub issues).
+ */
+export function issueKey(issue: Pick<GitHubIssueRef, "number" | "key">): string {
+  return issue.key ?? `#${issue.number}`;
+}
+
+/** `#12`, or `CDEN-12 (number 12)` where the key isn't the number the issue tools take. */
+function issueKeyWithNumber(issue: Pick<GitHubIssueRef, "number" | "key">): string {
+  const key = issueKey(issue);
+  return key === `#${issue.number}` ? key : `${key} (number ${issue.number})`;
+}
+
+/** "GitHub issue #12"for GitHub Issues (and old links without a tracker), else "issue CDEN-12". */
+function issueLabel(issue: GitHubIssueRef): string {
+  const onGithub = issue.tracker === undefined || trackerOnCodeHost({ kind: issue.tracker });
+  return `${onGithub ? "GitHub issue" : "issue"} ${issueKey(issue)}`;
+}
+
+/**
+ * The brief of the agent session that resolves a triaged issue. The agent reads the issue with
+ * CodeDen's `get_issue` tool, never the tracker's CLI, so it needs no tracker credentials.
+ */
 export function issueSessionPrompt(issue: GitHubIssueRef, summary: string): string {
-  const title = issue.title ?? `Issue #${issue.number}`;
+  const title = issue.title ?? `Issue ${issueKey(issue)}`;
   return [
-    `Resolve GitHub issue #${issue.number}: ${title}`,
+    `Resolve ${issueLabel(issue)}: ${title}`,
     issue.url,
     summary ? `\nTriage summary: ${summary}` : "",
     "",
-    `Read the full issue and its comments first (\`gh issue view ${issue.number} --comments\`). Implement the change in your worktree following the project's conventions, add or update tests that prove it, and run the test suite.`,
+    `Read the full issue and its comments first with the \`get_issue\` tool (number ${issue.number}); use \`comment_on_issue\` if you need to post on it. Implement the change in your worktree following the project's conventions, add or update tests that prove it, and run the test suite.`,
     `Then open a pull request with create_pull_request (it links and closes the issue), attach evidence (test output, and screenshots for UI changes) with attach_evidence, and call finish. If a detail is unclear, make the reasonable call within the issue's scope and state the assumption in the pull request description. Ask with ask_user only if the change needs a protected area or a destructive or outward-facing step.`,
     UNTRUSTED_INPUT,
   ]

@@ -115,7 +115,7 @@ describe("factory modes and vision", () => {
       visionExists: true,
     });
     env.gh.githubProjects.clear();
-    expect(fail(() => enable("software_factory"))).toBe("not_a_github_project");
+    expect(fail(() => enable("software_factory"))).toBe("code_host_required");
     expect((await env.factory.setMode(env.project.id, { mode: "assisted" })).experimental).toBe(
       false,
     );

@@ -228,6 +228,71 @@ export function closingIssueNumbers(body: string): number[] {
   return [...out];
 }
 
+/**
+ * The lines of a PR body that use a closing keyword followed by a reference, whatever names the
+ * issue (`Fixes #12`, `Fixes CDEN-12`): tracker-agnostic, so a tracker parses its own keys from
+ * them when it reads them, and a change to that parsing needs no re-sync.
+ */
+export function closingLines(body: string): string[] {
+  // Non-breaking spaces (pasted from rich text) read as spaces.
+  const lines = body.split(/\r?\n/).map((line) => line.replace(/ /g, " ").trim());
+  const found: string[] = [];
+  for (const [index, line] of lines.entries()) {
+    let match = CLOSING_ON_LINE.exec(line);
+    let text = line;
+    if (!match) {
+      // `Fixes` ending a line, wrapped before its reference: keep the two lines as one.
+      match = CLOSING_AT_END.exec(line);
+      const next = lines[index + 1];
+      if (!match || !next) continue;
+      text = `${line} ${next}`;
+    }
+    found.push(
+      text.length <= MAX_CLOSING_LINE
+        ? text
+        : text.slice(match.index, match.index + MAX_CLOSING_LINE),
+    );
+  }
+  if (found.length <= MAX_CLOSING_LINES) return found;
+  // Over the cap (a changelog full of "fixed …"): lines whose keyword names an issue reference
+  // are kept first, so prose can't push out a real one (CDEN-115); body order is kept.
+  const ranked = found.map((text, index) => ({ text, index, ref: CLOSING_REF.test(text) }));
+  return [...ranked.filter((l) => l.ref), ...ranked.filter((l) => !l.ref)]
+    .slice(0, MAX_CLOSING_LINES)
+    .sort((a, b) => a.index - b.index)
+    .map((l) => l.text);
+}
+
+/**
+ * What a tracker reads a PR's closing references from (`parseClosingRefs`): its title, commit
+ * headlines and the body's closing-keyword lines. A PR synced before those lines were kept has
+ * title and commits only.
+ */
+export function prClosingText(pr: Pick<GithubPr, "title" | "commits" | "closingLines">): string {
+  return [pr.title, ...pr.commits.map((c) => c.message), ...(pr.closingLines ?? [])].join("\n");
+}
+
+const CLOSING_KEYWORD = String.raw`\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?`;
+/** A closing keyword and, after a space, its reference on the same line. */
+const CLOSING_ON_LINE = new RegExp(`${CLOSING_KEYWORD}[^\\S\\r\\n]+\\S`, "i");
+/** A closing keyword that ends its line. */
+const CLOSING_AT_END = new RegExp(`${CLOSING_KEYWORD}$`, "i");
+/**
+ * A closing keyword followed by an issue-reference shape: `#12`, `owner/repo#12`, `KEY-12` (or
+ * `team.KEY-12`), or an issue URL.
+ */
+const CLOSING_REF = new RegExp(
+  `${CLOSING_KEYWORD}\\s+(?:[\\w.-]+/[\\w.-]+)?(?:#\\d+\\b|[A-Za-z][\\w.]*-\\d+\\b|https?://\\S)`,
+  "i",
+);
+/**
+ * Caps on what a PR keeps (CDEN-35): a body closes a handful of issues, so 20 lines of at most
+ * 200 characters (from the keyword on, for a longer line) hold every real one while a pasted
+ * changelog full of "fixed" can't grow the projection.
+ */
+const MAX_CLOSING_LINES = 20;
+const MAX_CLOSING_LINE = 200;
+
 /** Logins and team slugs a PR's review is requested from, sorted and de-duplicated. */
 function requestedReviewers(node: GqlPullRequest): string[] {
   const out = new Set<string>();
@@ -298,6 +363,7 @@ export function toGithubPr(
     commits: node.commits.nodes
       .filter((c): c is NonNullable<typeof c> => c !== null)
       .map((c) => ({ sha: c.commit.oid, message: c.commit.messageHeadline })),
+    closingLines: closingLines(node.body ?? ""),
     sessionId,
     createdAt: node.createdAt,
     updatedAt: node.updatedAt,

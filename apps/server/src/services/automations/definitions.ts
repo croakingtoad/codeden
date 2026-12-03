@@ -9,6 +9,8 @@ import {
   type CreateAutomationRequest,
   type DuplicateAutomationRequest,
   type ImportAutomationsRequest,
+  type Project,
+  templateNeeds,
   type UpdateAutomationRequest,
 } from "@codeden/contracts";
 import { eq } from "drizzle-orm";
@@ -23,6 +25,7 @@ import { collectImportFiles, previewFile, previewImport } from "./import";
 import { resolveImportLink } from "./import-link";
 import type { ScheduleStore } from "./schedule-store";
 import { type AutomationSources, templateFits } from "./sources";
+
 import { validateAutomation } from "./validate";
 
 export interface DefinitionsDeps {
@@ -88,7 +91,10 @@ export class AutomationDefinitions {
   create(req: CreateAutomationRequest, opts: CreateOptions = {}): Automation {
     const id = opts.id ?? randomUUID();
     const template = req.templateId ? this.template(req.templateId) : undefined;
-    if (req.projectId) this.deps.projects.get(req.projectId);
+    if (req.projectId) {
+      const project = this.deps.projects.get(req.projectId);
+      if (template) refuseUnfit(template, project);
+    }
     const now = new Date().toISOString();
     const trigger = req.trigger ?? template?.trigger;
     const action = req.action ?? template?.action;
@@ -302,4 +308,18 @@ export class AutomationDefinitions {
     ]);
     return automation;
   }
+}
+
+/**
+ * Refuse a template the project can't run (CDEN-37): one that needs a code host in a project
+ * without GitHub, or an issue tracker in a project without one. The gallery hides these too.
+ */
+function refuseUnfit(template: AutomationTemplate, project: Project): void {
+  const needs = templateNeeds(template, project);
+  if (needs === null) return;
+  const what = needs === "code_host" ? "a GitHub code host" : "an issue tracker";
+  throw badRequest(
+    `The ${template.name} template needs ${what}, which ${project.name} doesn't have`,
+    "template_unavailable",
+  );
 }

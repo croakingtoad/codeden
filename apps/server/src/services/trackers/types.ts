@@ -9,6 +9,7 @@ import type {
   TrackerPhase,
   TrackerStatus,
 } from "@codeden/contracts";
+import { ServiceError } from "../errors";
 
 /**
  * The issue tracker seam (plan §4.1): one `IssueTracker` per tracker kind, resolved for a project
@@ -41,6 +42,11 @@ export interface TrackerCapabilities {
   phases: boolean;
   /** Issues can block one another: `link` with `blocks` works. */
   dependencies: boolean;
+  /**
+   * `link` with `relates` and `duplicates` works even without `dependencies` (a duplicate is
+   * linked to the issue it duplicates). Absent means false.
+   */
+  relations?: boolean;
   /** Issues carry checklists (acceptance criteria): `setChecklistItem` works. */
   checklists: boolean;
   /** Issues carry a priority. */
@@ -49,8 +55,45 @@ export interface TrackerCapabilities {
   conditionalPolling: boolean;
   /** A pull request's closing keyword links and closes the issue without CodeDen's help. */
   nativePrLinking: boolean;
+  /**
+   * The tracker's issues are the code host's own issues (GitHub Issues), so an issue's number is
+   * also its number on the code host. Absent means false: a tracker with its own numbering, even
+   * one the code host links natively (`nativePrLinking`).
+   */
+  issuesOnCodeHost?: boolean;
   /** CodeDen can claim an issue for its runner in the tracker (assignee or delegate). */
   runnerClaim: boolean;
+  /**
+   * Issues sit in status columns, each of a stateType (`TrackerStateType`), and CodeDen moves
+   * them as work is accepted, started, finished or dropped (plan §5.2, `TrackerStatusMoves`).
+   * Absent means false: the issue is only open or closed (GitHub Issues), as CodeDen left it.
+   */
+  statusColumns?: boolean;
+}
+
+/** The kind of status column an issue sits in, whatever the tracker names the column. */
+export type TrackerStateType = "backlog" | "unstarted" | "started" | "completed" | "canceled";
+
+/** How `setStatus` moves an issue. */
+export interface SetStatusOptions {
+  /** Move only an issue that sits in a column of one of these stateTypes; leave any other. */
+  onlyFrom?: readonly TrackerStateType[];
+}
+
+/**
+ * The tracker refused to complete an issue because its checklist (acceptance criteria) has open
+ * items (FR-W2). The caller leaves the issue where it is, comments and raises an inbox item; it
+ * never forces the move.
+ */
+export class TrackerChecklistOpenError extends ServiceError {
+  constructor(
+    readonly key: string,
+    message: string,
+    code = "checklist_open",
+  ) {
+    super(409, code, message);
+    this.name = "TrackerChecklistOpenError";
+  }
 }
 
 /** An issue within a project's tracker: its per-project number and its key (`#12`, `CDEN-12`). */
@@ -165,7 +208,18 @@ export interface IssueTracker {
     change: LabelChange,
     opts: { missing: "create" | "skip" },
   ): Promise<LabelResult>;
-  setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void>;
+  /**
+   * Move the issue to the status (by stateType, never by column name). Resolves true when it
+   * moved, false when it already had the status or `onlyFrom` left it where it was, so a caller
+   * comments only on a real move. Throws `TrackerChecklistOpenError` when the tracker refuses to
+   * complete an issue with open checklist items.
+   */
+  setStatus(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts?: SetStatusOptions,
+  ): Promise<boolean>;
   /** Present when `capabilities.checklists`. */
   setChecklistItem?(
     project: Project,
@@ -173,7 +227,7 @@ export interface IssueTracker {
     itemId: string,
     done: boolean,
   ): Promise<void>;
-  /** Present when `capabilities.dependencies` (or the tracker can relate issues). */
+  /** Present when `capabilities.dependencies` or `capabilities.relations`. */
   link?(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void>;
 
   // linkage

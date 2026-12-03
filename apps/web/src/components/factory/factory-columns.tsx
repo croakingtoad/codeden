@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { cn } from "@/lib/utils";
 import { CHECK_HELP, CHECK_LABEL, STAGE_LABEL } from "./meta";
 import { RetryButton } from "./retry-button";
@@ -92,7 +93,7 @@ export function IgnoredColumn({
           >
             {w.issue && (
               <span className="shrink-0 font-mono text-3xs text-muted-foreground">
-                #{w.issue.number}
+                {issueKey(w.issue)}
               </span>
             )}
             <span className="truncate text-muted-foreground" title={w.title}>

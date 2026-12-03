@@ -13,6 +13,7 @@ import { SectionLabel } from "@/components/common/bits";
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +70,7 @@ export function FollowUps({
     mutationFn: (index: number) => client.factory.fileFollowUp(projectId, item.id, index),
     onSuccess: (next, index) => {
       const issue = next.followUps[index]?.issue;
-      toast.success(issue ? `Filed as #${issue.number}` : "Filed");
+      toast.success(issue ? `Filed as ${issueKey(issue)}` : "Filed");
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
     },
     onError: (e: Error) => toast.error("Couldn't file the issue", { description: e.message }),
@@ -111,7 +112,8 @@ export function FollowUps({
                     className="inline-flex shrink-0 items-center gap-1 text-2xs text-primary hover:underline"
                     onClick={() => platform.openExternal(issue.url)}
                   >
-                    <CircleDot className="size-3" />#{issue.number}
+                    <CircleDot className="size-3" />
+                    {issueKey(issue)}
                   </button>
                 ) : (
                   <Button

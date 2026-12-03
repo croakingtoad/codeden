@@ -6,12 +6,16 @@ import {
   AutomationListResponse,
   CreateAutomationRequest,
   hasIssueTracker,
+  isTrackerLogin,
+  ListTemplatesQuery,
   RunAutomationResponse,
   TriageDecisionResponse,
   TriagePolicy,
   TriageReport,
   templateNeeds,
+  trackerLogin,
   trackerOnCodeHost,
+  UpdateAutomationRequest,
 } from "../src";
 import { sampleAutomation, ts } from "./fixtures";
 
@@ -94,6 +98,39 @@ describe("automations API (§10)", () => {
     expect(trackerOnCodeHost(null)).toBe(false);
   });
 
+  it("takes tracker-qualified or bare logins in the authors filter (FR-ID4)", () => {
+    const create = (authors: string[]) =>
+      CreateAutomationRequest.safeParse({
+        name: "x",
+        trigger: { type: "event", event: "issue.opened", filter: { authors } },
+        action: { type: "message_pm", message: "hi" },
+      });
+    const update = (authors: string[]) =>
+      UpdateAutomationRequest.safeParse({
+        trigger: { type: "event", event: "issue.opened", filter: { authors } },
+      });
+    for (const ok of [["octocat"], ["github:octocat", "itsaplan:qwenny"], ["renovate[bot]"]]) {
+      expect(create(ok).success).toBe(true);
+      expect(update(ok).success).toBe(true);
+      // Stored as written: a bare entry stays bare (it means the project's tracker).
+      const parsed = create(ok);
+      expect(parsed.success && parsed.data.trigger).toMatchObject({ filter: { authors: ok } });
+    }
+    for (const bad of [["two words"], ["github:"], ["github:bad login"], ["itsaplan:a b"]]) {
+      expect(create(bad).success).toBe(false);
+      expect(update(bad).success).toBe(false);
+    }
+  });
+
+  it("reads tracker-qualified logins: a bare one is on the tracker given (FR-ID4)", () => {
+    expect(trackerLogin("octocat")).toEqual({ tracker: "github", login: "octocat" });
+    expect(trackerLogin("octocat", "itsaplan")).toEqual({ tracker: "itsaplan", login: "octocat" });
+    expect(trackerLogin(" itsaplan:@qwenny ")).toEqual({ tracker: "itsaplan", login: "qwenny" });
+    expect(trackerLogin("github:x", "itsaplan")).toEqual({ tracker: "github", login: "x" });
+    expect(isTrackerLogin("itsaplan:qwenny")).toBe(true);
+    expect(isTrackerLogin("github:not valid")).toBe(false);
+  });
+
   it("requires a template or a full definition to create", () => {
     expect(CreateAutomationRequest.safeParse({ templateId: "security-audit" }).success).toBe(true);
     expect(CreateAutomationRequest.safeParse({ name: "x" }).success).toBe(false);
@@ -166,5 +203,14 @@ describe("automations API (§10)", () => {
         start: null,
       }).start,
     ).toBeNull();
+  });
+});
+
+describe("ListTemplatesQuery", () => {
+  it("round-trips with and without a project", () => {
+    for (const q of [{}, { projectId: "p1" }]) {
+      expect(ListTemplatesQuery.parse(JSON.parse(JSON.stringify(q)))).toEqual(q);
+    }
+    expect(ListTemplatesQuery.safeParse({ projectId: "" }).success).toBe(false);
   });
 });

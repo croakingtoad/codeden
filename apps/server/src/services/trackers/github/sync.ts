@@ -9,9 +9,9 @@ import { BODY_LIMIT } from "./issues";
  * it lists to `GithubSync`); `GithubSync` reads it itself for a project with another tracker.
  */
 
-const BASELINE_OPEN_PAGES = 5;
-const BASELINE_CLOSED_DAYS = 30;
-const PAGE_SIZE = 100;
+export const BASELINE_OPEN_PAGES = 5;
+export const BASELINE_CLOSED_DAYS = 30;
+export const PAGE_SIZE = 100;
 /** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
 const SINCE_OVERLAP_MS = 2 * 60_000;
 
@@ -106,7 +106,7 @@ export function issueOf(projectId: string, raw: RestIssue): GithubIssue {
  * The `since` to query with: the cursor minus a safety margin. GitHub's listing can return an
  * issue later than issues updated after it, so a cursor taken as-is would skip it forever.
  */
-function overlap(since: string): string {
+export function overlap(since: string): string {
   return new Date(Date.parse(since) - SINCE_OVERLAP_MS).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 

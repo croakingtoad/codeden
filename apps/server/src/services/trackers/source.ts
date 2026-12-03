@@ -1,4 +1,7 @@
 import type { GitHubRepo, Project, ProjectTracker } from "@codeden/contracts";
+import { and, eq } from "drizzle-orm";
+import { trackerIssues } from "../../db/schema";
+import type { Tx } from "../../events/projection-db";
 
 /**
  * Where a project's issues come from: the tracker kind and its origin (the GitHub repository,
@@ -16,7 +19,8 @@ function trackerSourceKey(
       return github ? `github ${github.owner}/${github.repo}`.toLowerCase() : null;
     case "itsaplan": {
       const url = new URL(tracker.baseUrl);
-      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${tracker.projectKey}`;
+      const project = tracker.projectRef ?? tracker.projectKey;
+      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${project}`;
     }
   }
 }
@@ -37,6 +41,42 @@ export function projectResetKey(project: Project | undefined): string | null {
 }
 
 /**
+ * The teams (`teamRef`) in the project's synced itsaplan issue URLs (`<web>/<teamRef>/issue/<key>`),
+ * read from the projection (a database or the projector's transaction). Null for a URL that
+ * isn't one, so it can't vouch for a team.
+ */
+export function syncedItsaplanTeams(
+  db: Pick<Tx, "select">,
+  projectId: string,
+): Array<string | null> {
+  const rows = db
+    .select({ url: trackerIssues.url })
+    .from(trackerIssues)
+    .where(and(eq(trackerIssues.projectId, projectId), eq(trackerIssues.tracker, "itsaplan")))
+    .all();
+  return rows.map(({ url }) => {
+    const team = /\/([^/]+)\/issue\/[^/]+$/.exec(url)?.[1];
+    return team ? decodeURIComponent(team) : null;
+  });
+}
+
+/**
+ * True when saving `next` over `before` (the same project) points its issues at another source
+ * (FR-S11): the check `project.updated` makes in the projector, before it is appended.
+ */
+export function projectSourceChanged(
+  before: Project,
+  next: Project,
+  syncedTeams: () => Array<string | null>,
+): boolean {
+  const key = projectSourceKey(next);
+  const was = projectSourceKey(before);
+  return (
+    key !== null && key !== was && !refOfBareKey(before.tracker, next.tracker, was, syncedTeams)
+  );
+}
+
+/**
  * True when a `project.updated` points an existing project's issues at another source (FR-S11),
  * so its synced issues no longer belong to it. A project left with no tracker keeps what was
  * synced, as a project that loses its GitHub remote does.
@@ -44,8 +84,35 @@ export function projectResetKey(project: Project | undefined): string | null {
 export function trackerSourceChanged(
   before: { tracker: ProjectTracker; github: GitHubRepo | null } | undefined,
   next: Project,
+  syncedTeams: () => Array<string | null>,
 ): boolean {
   if (!before) return false;
   const key = projectSourceKey(next);
-  return key !== null && key !== trackerSourceKey(before.tracker, before.github);
+  if (key === null) return false;
+  const was = trackerSourceKey(before.tracker, before.github);
+  return key !== was && !refOfBareKey(before.tracker, next.tracker, was, syncedTeams);
+}
+
+/**
+ * A tracker saved by a bare itsaplan key, now named by the ref (`<team>.<key>`) of the project it
+ * synced from: the same project, picked again once another team started using the key (CDEN-117).
+ * It keeps its synced issues and cursor; only the stored name changes. The bare key alone can't
+ * say which team's project it named, so the synced issues decide: every one must link to the
+ * ref's team. With none synced it is another source (a reset), since a cursor read from the other
+ * team's project must not carry over. A tracker saved with a ref is compared by its ref.
+ */
+function refOfBareKey(
+  before: ProjectTracker,
+  next: ProjectTracker,
+  was: string | null,
+  syncedTeams: () => Array<string | null>,
+): boolean {
+  if (before?.kind !== "itsaplan" || before.projectRef) return false;
+  if (next?.kind !== "itsaplan" || !next.projectRef) return false;
+  if (trackerSourceKey({ ...next, projectRef: undefined }, null) !== was) return false;
+  const suffix = `.${next.projectKey}`;
+  if (!next.projectRef.endsWith(suffix)) return false;
+  const team = next.projectRef.slice(0, -suffix.length);
+  const teams = syncedTeams();
+  return teams.length > 0 && teams.every((t) => t === team);
 }

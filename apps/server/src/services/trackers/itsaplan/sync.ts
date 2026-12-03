@@ -6,6 +6,7 @@ import {
 } from "@codeden/contracts";
 import { z } from "zod";
 import { ServiceError } from "../../errors";
+import { isCodedenComment, withoutMarker } from "../github/issues";
 import type { TrackerCursor, TrackerRef, TrackerSyncResult } from "../types";
 import type { ItsaplanClient } from "./client";
 import {
@@ -120,7 +121,14 @@ export class ItsaplanSync {
     return { issues, cursor: JSON.stringify(next), changed: true };
   }
 
-  /** The comments after the first `sinceCount`, oldest first. */
+  /**
+   * The comments after the first `sinceCount`, oldest first. A comment is CodeDen's own
+   * (`fromCodeden`) when its author's user id is the project's mapped agent, never by a name (a
+   * non-member's display name can be anything), or when it carries CodeDen's marker; only the
+   * user id makes it the work of CodeDen's account (`byCodedenAccount`). The author is a
+   * member's username, never a display name, so a non-member can't pass as a member (or as
+   * CodeDen) by name: a non-member's comment has no author.
+   */
   async newComments(
     project: Project,
     ref: TrackerRef,
@@ -133,15 +141,21 @@ export class ItsaplanSync {
     // A page lists top-level comments with their replies after them: order by time.
     comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
     const url = issueUrl(this.deps.webBaseUrl, map.raw.project.teamRef, ref.key);
-    return comments.slice(sinceCount).map((c) =>
-      TrackerComment.parse({
+    const identity = project.tracker?.kind === "itsaplan" ? project.tracker.identity : null;
+    return comments.slice(sinceCount).map((c) => {
+      const body = c.body ?? "";
+      const mine = identity !== null && c.actorUserId === identity.itsaplanUserId;
+      const member = c.actorUserId ? map.usernames.get(c.actorUserId) : undefined;
+      return TrackerComment.parse({
         id: c.id,
-        author: (c.actorUserId && map.usernames.get(c.actorUserId)) || c.actorName || null,
-        body: c.body ?? "",
+        author: member || (mine ? identity.username : null),
+        body: withoutMarker(body),
         createdAt: c.createdAt,
         url: `${url}#comment-${c.id}`,
-      }),
-    );
+        fromCodeden: mine || isCodedenComment(body),
+        byCodedenAccount: mine,
+      });
+    });
   }
 
   /** The stored cursor, or null (a full first sync) when there is none or it can't be read. */
@@ -313,12 +327,15 @@ export class ItsaplanSync {
   }
 }
 
-/** The itsaplan project key (`CDEN`) a CodeDen project tracks. */
+/**
+ * How requests name the itsaplan project a CodeDen project tracks: its ref (`team.CDEN`) when
+ * several teams use the key, else its key (`CDEN`).
+ */
 function projectKeyOf(project: Project): string {
   if (project.tracker?.kind !== "itsaplan") {
     throw new ServiceError(409, "itsaplan_not_configured", `${project.name} doesn't use itsaplan`);
   }
-  return project.tracker.projectKey;
+  return project.tracker.projectRef ?? project.tracker.projectKey;
 }
 
 /** Whether the cached project data knows every id the issue (and its creator) points at. */

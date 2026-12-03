@@ -640,6 +640,13 @@ describe("factory API contracts (§10.1)", () => {
       lastTickAt: null,
     });
     expect(status.tuning.requireCi).toBe(true);
+    // A status from before factory gating reads as needing nothing; each need round-trips.
+    expect(status.needs).toBeNull();
+    for (const needs of ["code_host", "tracker"] as const) {
+      const lacking = FactoryStatus.parse({ ...status, needs });
+      expect(FactoryStatus.parse(JSON.parse(JSON.stringify(lacking)))).toEqual(lacking);
+    }
+    expect(FactoryStatus.safeParse({ ...status, needs: "github" }).success).toBe(false);
     // A status from before drains reads as not draining; a draining one round-trips.
     expect(status.drain).toBeNull();
     const draining = FactoryStatus.parse({

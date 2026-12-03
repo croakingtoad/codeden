@@ -234,9 +234,12 @@ async function gatherEvidence(
   if (!wantScreens && !wantTests) return { screenshots: null, testOutput: null };
   let found = evidenceCache.get(headKey);
   if (!found || (wantScreens && !found.screenshots) || (wantTests && !found.testOutput)) {
-    const looked = await ctx.codeHost
-      .evidence(project.id, pr.ref.number, item.issue?.number ?? null)
-      .catch(() => null);
+    const looked = await findEvidence(
+      ctx,
+      project.id,
+      pr.ref.number,
+      item.issue?.number ?? null,
+    ).catch(() => null);
     if (!looked) return { screenshots: null, testOutput: null };
     found = looked;
     if (found.screenshots || found.testOutput) evidenceCache.set(headKey, found);
@@ -244,5 +247,27 @@ async function gatherEvidence(
   return {
     screenshots: wantScreens ? found.screenshots : null,
     testOutput: wantTests ? found.testOutput : false,
+  };
+}
+
+/**
+ * Evidence on the PR and on its issue, wherever the issue lives (CDEN-90): on GitHub with the PR,
+ * or in the project's tracker, whose issue numbers are not GitHub's.
+ */
+export async function findEvidence(
+  ctx: FactoryContext,
+  projectId: string,
+  prNumber: number,
+  issueNumber: number | null,
+): Promise<PrEvidence> {
+  if (issueNumber === null || ctx.issues.issueOnCodeHost(projectId)) {
+    return ctx.codeHost.evidence(projectId, prNumber, issueNumber);
+  }
+  const onPr = await ctx.codeHost.evidence(projectId, prNumber, null);
+  if (onPr.screenshots && onPr.testOutput) return onPr;
+  const onIssue = await ctx.issues.issueEvidence(projectId, issueNumber);
+  return {
+    screenshots: onPr.screenshots || onIssue.screenshots,
+    testOutput: onPr.testOutput || onIssue.testOutput,
   };
 }

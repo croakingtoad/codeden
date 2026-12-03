@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GitHubIssueRef, GitHubPrRef, Id, Timestamp } from "./common";
+import { TrackerAvailability } from "./project-tracker-api";
 import {
   TrackerComment,
   TrackerIssue,
@@ -142,6 +143,12 @@ export const GithubPr = z.object({
   requestedReviewers: z.array(z.string()).optional(),
   /** Latest commits on the PR (up to 50), oldest first. */
   commits: z.array(z.object({ sha: z.string(), message: z.string() })),
+  /**
+   * The lines of the PR body that use a closing keyword (Fixes/Closes/Resolves and their forms),
+   * kept whole so any tracker can parse its own keys from them later (`Fixes CDEN-12`). Absent on
+   * rows synced before they were kept: the body is then unknown, not empty.
+   */
+  closingLines: z.array(z.string()).optional(),
   /** The CodeDen session that owns the PR (created it, or works on its head branch). */
   sessionId: Id.nullable(),
   createdAt: Timestamp.nullable(),
@@ -299,10 +306,22 @@ export const GithubListQuery = z.object({
 });
 export type GithubListQuery = z.infer<typeof GithubListQuery>;
 
+/**
+ * `GET /api/projects/:id/github/issues`: the project's issues and the state of the service they
+ * come from. For a tracker on the code host (GitHub Issues) `connection` and `sync` are GitHub's;
+ * for any other tracker (itsaplan) they are the tracker's own: `connection.connected` is whether
+ * the tracker is ready, with `source` and `login` null and the reason in `message`, and `sync` is
+ * that tracker's poll (CDEN-121).
+ */
 export const GithubIssuesResponse = z.object({
   connection: GithubConnection,
   sync: GithubSyncStatus.nullable(),
   issues: z.array(GithubIssue),
+  /**
+   * The project's tracker availability, as `GET /api/projects/:id/tracker` reports it; absent
+   * from servers that predate it.
+   */
+  availability: TrackerAvailability.optional(),
 });
 export type GithubIssuesResponse = z.infer<typeof GithubIssuesResponse>;
 
@@ -370,6 +389,11 @@ export const TriageIssueRequest = z.object({
   comment: z.string().min(1).max(65_000).optional(),
   /** Close the issue (as "not planned" unless the decision is `ready`). */
   close: z.boolean().default(false),
+  /**
+   * For `duplicate`: the number of the issue this one duplicates. A tracker that moves issues
+   * through status columns links the two (`duplicates`) before canceling this one.
+   */
+  duplicateOf: z.int().positive().optional(),
 });
 export type TriageIssueRequest = z.infer<typeof TriageIssueRequest>;
 

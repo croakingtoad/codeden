@@ -61,7 +61,11 @@ import { WorktreeCleanup, type WorktreeCleanupDeps } from "./sessions/worktree-c
 import { ClaudeSdkService } from "./setup/claude-sdk";
 import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
+import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
+import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
+import { ProjectTrackerService } from "./trackers/project-tracker";
 import type { TrackerRegistry } from "./trackers/registry";
+import { TrackerStatusMoves } from "./trackers/status-moves";
 import { DesktopUpdateService } from "./updates/desktop";
 import { notesSources, updateRegistry } from "./updates/registry";
 import { type SelfUpdateHost, UpdateService, type Updates } from "./updates/service";
@@ -122,6 +126,8 @@ export interface ServicesOptions {
   >;
   /** The issue trackers projects resolve (plan §4.1); by default GitHub Issues and itsaplan. */
   trackers?: TrackerRegistry;
+  /** Settings → Integrations → itsaplan's connection tests (tests pass a fake itsaplan). */
+  itsaplan?: Pick<ItsaplanConnectionDeps, "fetch" | "timeoutMs">;
   /** Factory loop timings and its GitHub port (§10.1; tests pass a scripted GitHub). */
   factory?: FactoryOptions & { github?: FactoryGithub };
   /** How the hosting process was started and how it restarts into another version (§16). */
@@ -191,6 +197,10 @@ export interface AppServices {
   github: GithubService;
   /** Each project's issue tracker, by its tracker config; null means the project has no issues. */
   trackers: TrackerRegistry;
+  /** Settings → Integrations → itsaplan: connection test, agent list, saving the key (FR-ID1). */
+  itsaplan: ItsaplanConnection;
+  /** Project settings → Issue tracker: the tracker, its options and availability (FR-U1). */
+  projectTrackers: ProjectTrackerService;
   /** Usage and cost reports, budgets and rate limits (§12.6). */
   usage: UsageService;
   /** Automations: definitions, scheduler, runs and issue triage (§10). */
@@ -201,6 +211,8 @@ export interface AppServices {
   worktreeCleanup: WorktreeCleanup;
   /** Denies approvals nobody is there to answer, so unattended work never waits forever. */
   unwatchedApprovals: UnwatchedApprovals;
+  /** Tracker issues moved as work is accepted, started, finished or dropped (plan §5.2). */
+  statusMoves: TrackerStatusMoves;
   /** Images made with a provider's own tools: stored as artifacts and shown inline. */
   generatedImages: GeneratedImages;
   /** CI failures, requested changes and conflicts sent to user-started sessions' agents (§9). */
@@ -347,12 +359,23 @@ export function createServices(opts: ServicesOptions): AppServices {
     home: opts.paths.home,
     git: gitBroker,
     trackers: opts.trackers,
+    itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
+    // Built below (it needs the itsaplan connection); only called per request.
+    trackerAvailability: (project) => projectTrackers.availability(project),
     ...opts.github,
     log: opts.log,
   });
   // Issue polling (`TrackerSync`) and the PM issue tools use it; GithubService builds it, so
   // both poll and act through the same tracker instances.
   const trackers = github.trackers;
+  const statusMoves = new TrackerStatusMoves({
+    events: opts.store,
+    trackers,
+    projects,
+    store: github.data,
+    inbox,
+    log: opts.log,
+  });
   // The factory and issue triage share the issues port, so both trust the same issue authors.
   const factoryIssues =
     opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
@@ -408,7 +431,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     settings: opts.settings,
     runner: opts.runner,
     artifacts,
-    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data),
+    issues: opts.orchestration?.issues ?? new TrackerIssuesPort(trackers, github.data, statusMoves),
     trustedAuthors,
     automation: opts.orchestration?.automation ?? automations,
     timezone: () => usage.timezone(),
@@ -459,6 +482,29 @@ export function createServices(opts: ServicesOptions): AppServices {
     inbox,
     respond: (id, req) => (sessions as SessionService).respond(id, req),
     ...opts.unwatchedApprovals,
+    log: opts.log,
+  });
+  const itsaplan = new ItsaplanConnection({
+    secrets: opts.secrets,
+    settings: opts.settings,
+    store: opts.store,
+    projects: () => projects.list({ includeArchived: true }),
+    onKeyChanging: () => {
+      const tracker = trackers.get("itsaplan");
+      if (tracker instanceof ItsaplanTracker) tracker.keyChanging();
+    },
+    onKeyChanged: () => {
+      const tracker = trackers.get("itsaplan");
+      if (tracker instanceof ItsaplanTracker) tracker.invalidateKey();
+    },
+    ...opts.itsaplan,
+  });
+  const projectTrackers = new ProjectTrackerService({
+    projects,
+    store: opts.store,
+    trackers,
+    itsaplan,
+    db: opts.db,
     log: opts.log,
   });
   const services: AppServices = {
@@ -528,6 +574,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     factory,
     worktreeCleanup,
     unwatchedApprovals,
+    statusMoves,
     generatedImages: new GeneratedImages({
       db: opts.db,
       store: opts.store,
@@ -576,6 +623,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     }),
     github,
     trackers,
+    itsaplan,
+    projectTrackers,
     orchestration,
     automations,
     userHome,

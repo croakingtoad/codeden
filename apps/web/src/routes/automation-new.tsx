@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Play, Save, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { authorsBareFor } from "@/components/automations/authors-filter";
 import { AutomationForm } from "@/components/automations/automation-form";
 import {
   type AutomationDraft,
@@ -114,7 +115,9 @@ export function NewAutomationPage({
 
   if (!project) return null;
   const tz = project.timezone ?? localTimezone();
-  const problems = draft ? draftProblems(draft, tz) : ["Loading"];
+  const problems = draft
+    ? draftProblems(draft, tz, authorsBareFor(draft.target, project.tracker))
+    : ["Loading"];
   const submit = (run: boolean) => draft && create.mutate({ draft, run });
 
   return (
@@ -171,6 +174,7 @@ export function NewAutomationPage({
                 draft={draft}
                 onChange={setDraft}
                 projectTimezone={tz}
+                projectTracker={project.tracker}
                 defaultAutonomy={defaultAutonomy}
                 docKey={`new:${sessionId ? `session:${sessionId}` : (templateId ?? "blank")}`}
                 defaultWorkKey="automation:<name>"

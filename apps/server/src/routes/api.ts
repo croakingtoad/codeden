@@ -25,6 +25,7 @@ import { factoryRoutes, projectFactoryRoutes } from "./factory";
 import { githubRoutes, projectGithubRoutes, prRoutes, sessionGithubRoutes } from "./github";
 import { imageRoutes } from "./images";
 import { inboxRoutes } from "./inbox";
+import { integrationRoutes } from "./integrations";
 import { authRoutes, type NetworkRouteContext, networkRoutes } from "./network";
 import { conflictRoutes, orchestrationRoutes } from "./orchestration";
 import { projectRoutes } from "./projects";
@@ -108,6 +109,7 @@ export function createApi(ctx: ApiContext) {
       .route("/artifacts", artifactRoutes(s))
       .route("/remote-image", remoteImageRoutes())
       .route("/secrets", secretRoutes(s))
+      .route("/integrations", integrationRoutes(s))
       .route("/network", networkRoutes(ctx.network))
       .route("/auth", authRoutes(ctx.network))
       .route("/", fileRoutes(s))

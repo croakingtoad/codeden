@@ -23,7 +23,7 @@ const projectKey = env.ITSAPLAN_PROJECT ?? "";
 describe.skipIf(!LIVE)("itsaplan live (ITSAPLAN_LIVE=1)", () => {
   const secrets = new MemorySecretStore();
   const client = new ItsaplanClient({ secrets, baseUrl: baseUrl || "http://unset" });
-  const tracker = new ItsaplanTracker({ secrets });
+  const tracker = new ItsaplanTracker({ secrets, savedBaseUrl: () => baseUrl });
   let created: { id: number; ref: TrackerRef } | null = null;
 
   afterAll(async () => {

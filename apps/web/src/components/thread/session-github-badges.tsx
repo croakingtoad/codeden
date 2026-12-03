@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { IssueBadge, PrBadge } from "@/components/common/bits";
 import { ChecksBadge } from "@/components/github/github-bits";
 import { useClient } from "@/lib/api";
+import { issueLabel } from "@/lib/issue-key";
 import { useProject } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useLayoutStore } from "@/stores/layout";
@@ -38,7 +39,7 @@ export function SessionGithubBadges({
   return (
     <span className={cn("items-center gap-1.5", className)} data-testid="session-github-badges">
       {issue && (
-        <button type="button" onClick={open} title={issue.title ?? `Issue #${issue.number}`}>
+        <button type="button" onClick={open} title={issue.title ?? issueLabel(issue)}>
           <IssueBadge issue={issue} className="h-6" />
         </button>
       )}

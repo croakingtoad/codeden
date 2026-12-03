@@ -4,9 +4,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import { AutonomyDialog } from "@/components/factory/autonomy-dialog";
-import { ProjectGithub } from "@/components/github/project-github";
+import { ProjectPullRequests } from "@/components/github/project-pulls";
 import { createMockClient } from "@/lib/api/mock";
 import { projects as fixtureProjects } from "@/lib/api/mock/fixtures/world";
+import { invalidateFactory } from "@/lib/factory";
 import { snapshotKey, useProject } from "@/lib/queries";
 import { applyDomainEvent } from "@/lib/snapshot-reducer";
 import { renderWithClient } from "./utils";
@@ -23,7 +24,7 @@ const connected: Project = { ...local, kind: "github", github };
 /** The project as the live snapshot has it, like the project page renders it. */
 function LiveGithubTab({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
-  return project ? <ProjectGithub project={project} /> : null;
+  return project ? <ProjectPullRequests project={project} /> : null;
 }
 function LiveAutonomy({ projectId }: { projectId: string }) {
   const project = useProject(projectId);
@@ -73,7 +74,7 @@ describe("Check again (re-detect the GitHub remote)", () => {
     expect(screen.getByText("Local-only project")).toBeTruthy();
   });
 
-  it("shows issues and PRs once the project is connected, without a reload", async () => {
+  it("shows the pull requests once the project is connected, without a reload", async () => {
     const success = vi.spyOn(toast, "success").mockImplementation(() => "t");
     const client = createMockClient();
     const { queryClient } = renderWithClient(<LiveGithubTab projectId={local.id} />, client, {
@@ -90,7 +91,7 @@ describe("Check again (re-detect the GitHub remote)", () => {
     };
 
     fireEvent.click(await screen.findByRole("button", { name: /Check again/ }));
-    expect(await screen.findByTestId("project-github")).toBeTruthy();
+    expect(await screen.findByTestId("project-pulls")).toBeTruthy();
     expect(screen.queryByText("Local-only project")).toBeNull();
     expect(success).toHaveBeenCalledWith("Connected to octo/notes-cli");
     success.mockRestore();
@@ -99,19 +100,29 @@ describe("Check again (re-detect the GitHub remote)", () => {
   it("meets the dark factory's GitHub requirement after checking again", async () => {
     const success = vi.spyOn(toast, "success").mockImplementation(() => "t");
     const client = createMockClient();
+    // The server's factory status says what the project lacks: the code host until it's connected.
+    let hasRemote = false;
+    const status = client.factory.status.bind(client.factory);
+    vi.spyOn(client.factory, "status").mockImplementation(async (id) => ({
+      ...(await status(id)),
+      needs: hasRemote ? "tracker" : "code_host",
+    }));
     const { queryClient } = renderWithClient(<LiveAutonomy projectId={local.id} />, client, {
       withRouter: true,
     });
     client.refreshProject = async () => {
+      hasRemote = true;
       serverEvent(queryClient, connected);
+      // As the realtime socket does: a project update refetches the factory status.
+      invalidateFactory(queryClient, { type: "project.updated" } as EventEnvelope);
       return response({ project: connected, outcome: "github_connected", changed: true });
     };
     const githubRequirement = () =>
       within(screen.getByTestId("mode-requirements")).getAllByRole("listitem")[0];
 
     await screen.findByTestId("mode-requirements");
+    await waitFor(() => expect(githubRequirement()?.textContent).toContain("no GitHub remote"));
     expect(githubRequirement()?.getAttribute("data-ok")).toBe("false");
-    expect(githubRequirement()?.textContent).toContain("no GitHub remote");
     fireEvent.click(
       within(githubRequirement() as HTMLElement).getByRole("button", { name: /Check again/ }),
     );

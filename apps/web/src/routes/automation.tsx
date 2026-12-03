@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Save, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { authorsBareFor } from "@/components/automations/authors-filter";
 import { AutomationForm } from "@/components/automations/automation-form";
 import { DetailActions, OriginBadges } from "@/components/automations/detail-actions";
 import {
@@ -75,7 +76,7 @@ export function AutomationPage({
   const readOnly = item.readOnly;
   const tz = project.timezone ?? localTimezone();
   const dirty = JSON.stringify(draftFromAutomation(a)) !== JSON.stringify(draft);
-  const problems = draftProblems(draft, tz);
+  const problems = draftProblems(draft, tz, authorsBareFor(draft.target, project.tracker));
 
   return (
     <>
@@ -146,6 +147,7 @@ export function AutomationPage({
               onChange={setDraft}
               disabled={readOnly}
               projectTimezone={tz}
+              projectTracker={project.tracker}
               defaultAutonomy={defaultAutonomy}
               docKey={`${a.id}:${savedAt}`}
               defaultWorkKey={`automation:${a.templateId ?? "name"}`}

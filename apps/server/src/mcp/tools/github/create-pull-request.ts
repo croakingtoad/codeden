@@ -18,7 +18,7 @@ function available(services: AppServices, caller?: ToolAvailabilityContext): boo
 export const createPullRequestTool = defineTool({
   name: "create_pull_request",
   description:
-    "Push your branch and open a pull request for your work (or update the title/body of the one already open for your branch). The body gets `Fixes #<issue>` for your session's issue (or `issue`) and a link to this CodeDen session. Commit your changes first, or pass `commitMessage` to commit everything that is uncommitted. Use `draft: true` for work that is not ready for review. Only for GitHub projects.",
+    "Push your branch and open a pull request for your work (or update the title/body of the one already open for your branch). The body gets the project tracker's closing line for your session's issue (or `issue`), such as `Fixes #12` or `Fixes CDEN-12`, and a link to this CodeDen session. Commit your changes first, or pass `commitMessage` to commit everything that is uncommitted. Use `draft: true` for work that is not ready for review. Only for GitHub projects.",
   roles: ["agent"],
   scope: "session",
   isAvailable: available,
@@ -36,7 +36,9 @@ export const createPullRequestTool = defineTool({
       .int()
       .positive()
       .optional()
-      .describe("Issue the PR resolves; default the session's issue"),
+      .describe(
+        "Number of the issue the PR resolves (12 for #12 or CDEN-12); default the session's issue",
+      ),
     commitMessage: z
       .string()
       .min(1)

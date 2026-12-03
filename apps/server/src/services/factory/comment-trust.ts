@@ -44,14 +44,16 @@ export async function untrustedCommenters(
   ];
   if (targets.length === 0 || !ctx.codeHost.isGithubProject(item.projectId)) return [];
   try {
-    const limits = ctx.projects.get(item.projectId).factoryLimits;
-    // CodeDen is a different account on the tracker and on the code host: a pull request's
-    // commenters are checked against its code host login, an issue's against its tracker login.
+    const project = ctx.projects.get(item.projectId);
+    // CodeDen is a different account on the tracker and on the code host, and so is everyone
+    // else: a pull request's commenters are checked against GitHub's logins (CodeDen's and the
+    // `github:` trusted authors), an issue's against the tracker's (FR-ID4).
     const viewer = (pr: boolean) =>
       pr ? ctx.codeHost.viewerLogin() : ctx.issues.viewerLogin(item.projectId);
     const found = new Map<string, Set<number>>();
     for (const { number, pr } of targets) {
-      const trusted = trustedLogins(limits, await viewer(pr));
+      const on = pr ? "github" : (project.tracker?.kind ?? null);
+      const trusted = trustedLogins(project.factoryLimits, await viewer(pr), on);
       for (const c of await ctx.issues.commenters(item.projectId, number, { pr })) {
         if (isTrustedCommenter(c, trusted)) continue;
         const login = `@${c.login ?? "ghost"}`;

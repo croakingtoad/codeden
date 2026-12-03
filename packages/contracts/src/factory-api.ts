@@ -895,6 +895,14 @@ export const FactoryWip = z.object({
 });
 export type FactoryWip = z.infer<typeof FactoryWip>;
 
+/**
+ * What a project lacks to run the software or dark factory (FR-A3): a GitHub code host
+ * (`code_host`) or an issue tracker of any kind (`tracker`). Switching to a factory mode without
+ * one fails with 409 and the code `code_host_required` or `tracker_required`, in that order.
+ */
+export const FactoryNeed = z.enum(["code_host", "tracker"]);
+export type FactoryNeed = z.infer<typeof FactoryNeed>;
+
 /** `GET /api/projects/:id/factory`: everything the factory panel shows. */
 export const FactoryStatus = z.object({
   projectId: Id,
@@ -952,6 +960,11 @@ export const FactoryStatus = z.object({
   /** The dark factory's scout; null in the software factory. */
   scout: ScoutStatus.nullable().default(null),
   visionExists: z.boolean(),
+  /**
+   * What the project lacks to run the software or dark factory (code host first); null when it
+   * has both a GitHub code host and an issue tracker.
+   */
+  needs: FactoryNeed.nullable().default(null),
   /**
    * The lessons in force (not forgotten), the ones builders and reviewers get in their briefs:
    * the newest `LESSONS_IN_BRIEF`, last recorded first.

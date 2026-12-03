@@ -155,6 +155,12 @@ export const CODE_HOST_SITES = {
       "links the PR that changed setup commands",
     ],
   ],
+  "apps/server/src/services/trackers/project-tracker.ts": [
+    [
+      'if (current.kind !== "github") {',
+      "GitHub Issues lives in the GitHub repository: refused for a project with no GitHub remote",
+    ],
+  ],
   "apps/server/src/services/trackers/source.ts": [
     [
       'case "github":',
@@ -169,14 +175,18 @@ export const CODE_HOST_SITES = {
       "the GitHub repository is part of a project's reset key",
     ],
   ],
-  // Web: repository, PRs, remotes, factory gating (FR-A3 moves that to the code host + any tracker)
+  // Web: repository, PRs, remotes. Factory gating reads the factory status's `needs` (FR-A3).
   "apps/web/src/components/factory/autonomy-dialog.tsx": [
-    ['const github = project.kind === "github";', "factory modes need a GitHub project"],
-    ['{project.kind === "github"', "factory modes need a GitHub project"],
-    ['{project.kind !== "github" && (', "factory modes need a GitHub project"],
+    [
+      'const repo = project.kind === "github" ? project.github : null;',
+      "shows the GitHub repository (owner/repo) beside the factory's code-host requirement",
+    ],
   ],
-  "apps/web/src/components/github/project-github.tsx": [
-    ['const github = project.kind === "github";', "the GitHub tab needs a GitHub repository (PRs)"],
+  "apps/web/src/components/github/project-pulls.tsx": [
+    [
+      'const github = project.kind === "github";',
+      "the Pull requests tab needs a GitHub repository (PRs)",
+    ],
   ],
   "apps/web/src/components/github/remote-check.tsx": [
     [

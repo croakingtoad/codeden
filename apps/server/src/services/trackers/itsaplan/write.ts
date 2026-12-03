@@ -1,5 +1,6 @@
 import { TrackerIssue, type TrackerIssueType, type TrackerStatus } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../../errors";
+import { withMarker } from "../github/issues";
 import type {
   Commenter,
   CreateTrackerIssue,
@@ -7,8 +8,10 @@ import type {
   IssueLinks,
   LabelChange,
   LabelResult,
+  SetStatusOptions,
   TrackerRef,
 } from "../types";
+import { TrackerChecklistOpenError } from "../types";
 import type { ItsaplanClient } from "./client";
 import {
   type ItsaplanIssue,
@@ -26,12 +29,9 @@ import {
  * Moving an issue to completed was refused because it has open checklist items (FR-W2). The
  * caller leaves the issue started, comments and raises an inbox item; it never forces the move.
  */
-export class ItsaplanChecklistOpenError extends ServiceError {
-  constructor(
-    readonly key: string,
-    message: string,
-  ) {
-    super(409, "itsaplan_checklist_open", message);
+export class ItsaplanChecklistOpenError extends TrackerChecklistOpenError {
+  constructor(key: string, message: string) {
+    super(key, message, "itsaplan_checklist_open");
     this.name = "ItsaplanChecklistOpenError";
   }
 }
@@ -83,6 +83,7 @@ export interface ItsaplanWriterDeps {
 export const CHECKLIST_TITLE = "Acceptance criteria";
 
 const STATE_TYPE: Record<TrackerStatus, ItsaplanStateType> = {
+  unstarted: "unstarted",
   started: "started",
   completed: "completed",
   canceled: "canceled",
@@ -149,10 +150,14 @@ export class ItsaplanWriter {
     }
   }
 
+  /**
+   * Posted with the saved agent key, so the mapped agent is the author; CodeDen's marker goes on
+   * as the second check of self-recognition (FR-ID3).
+   */
   async comment(ref: TrackerRef, body: string): Promise<{ id: string; url: string }> {
     const issue = await this.resolve(ref.key);
     const posted = await this.deps.client.post<{ id: number }>(`/issues/${issue.id}/comments`, {
-      body,
+      body: withMarker(body),
     });
     return { id: String(posted.id), url: `${await this.urlOf(issue)}#comment-${posted.id}` };
   }
@@ -175,12 +180,21 @@ export class ItsaplanWriter {
     };
   }
 
-  /** Moves the issue to the first column of the status's stateType; never picks by name. */
-  async setStatus(ref: TrackerRef, status: TrackerStatus): Promise<void> {
+  /**
+   * Moves the issue to the first column of the status's stateType; never picks by name. False
+   * when it is already in a column of that stateType, or `onlyFrom` leaves it where it is.
+   */
+  async setStatus(
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts: SetStatusOptions = {},
+  ): Promise<boolean> {
     const project = await this.deps.project.get();
     const issue = await this.resolve(ref.key);
     const stateType = STATE_TYPE[status];
-    if (project.columns.get(issue.columnId)?.stateType === stateType) return;
+    const current = project.columns.get(issue.columnId)?.stateType;
+    if (current === stateType) return false;
+    if (opts.onlyFrom && !(current && opts.onlyFrom.includes(current))) return false;
     const columnId =
       columnFor(project, stateType) ??
       fail(`itsaplan project ${this.deps.projectKey} has no ${stateType} column`);
@@ -192,6 +206,7 @@ export class ItsaplanWriter {
       }
       throw error;
     }
+    return true;
   }
 
   /** `blocks` and `relates` links to each ref, and `duplicates` to one; existing links are kept. */

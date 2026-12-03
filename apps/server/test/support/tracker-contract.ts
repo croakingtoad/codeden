@@ -161,6 +161,20 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
         }
       });
 
+      it("moves an issue only once, and only from the stateTypes asked", async () => {
+        const ref = h.seed({ title: "Once" });
+        expect(await h.tracker.setStatus(h.project, ref, "completed")).toBe(true);
+        expect(await h.tracker.setStatus(h.project, ref, "completed")).toBe(false);
+        // A closed issue is in none of these: left closed.
+        const from = ["backlog", "unstarted"] as const;
+        expect(await h.tracker.setStatus(h.project, ref, "started", { onlyFrom: from })).toBe(
+          false,
+        );
+        expect((await h.tracker.getIssue(h.project, ref)).state).toBe("closed");
+        expect(await h.tracker.setStatus(h.project, ref, "started")).toBe(true);
+        expect((await h.tracker.getIssue(h.project, ref)).state).toBe("open");
+      });
+
       it("moves an issue through its statuses", async () => {
         const ref = h.seed({ title: "Status" });
         const reasons = h.tracker.capabilities.stateReasons;
@@ -258,8 +272,9 @@ export function describeTrackerContract(name: string, setup: () => ContractHarne
       });
 
       it("links blocking issues only where the tracker has dependencies", async () => {
-        if (!h.tracker.capabilities.dependencies) {
-          expect(h.tracker.link).toBeUndefined();
+        const caps = h.tracker.capabilities;
+        if (!caps.dependencies) {
+          if (!caps.relations) expect(h.tracker.link).toBeUndefined();
           return;
         }
         const first = h.seed({ title: "First" });

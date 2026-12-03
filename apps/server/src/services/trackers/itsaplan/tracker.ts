@@ -10,16 +10,18 @@ import { ServiceError } from "../../errors";
 import type { SecretStore } from "../../secrets";
 import type {
   CreateTrackerIssue,
+  IssueLinks,
   IssueTracker,
   LabelChange,
   LabelResult,
+  SetStatusOptions,
   TrackerCapabilities,
   TrackerCursor,
   TrackerIssueFull,
   TrackerRef,
   TrackerSyncResult,
 } from "../types";
-import { ItsaplanClient } from "./client";
+import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
 import { type ItsaplanIssue, issueUrl, toTrackerIssue } from "./map";
 import { ItsaplanSync } from "./sync";
 import { closingKeywordFor, ItsaplanWriter, parseClosingRefs } from "./write";
@@ -43,6 +45,8 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   conditionalPolling: true,
   nativePrLinking: false,
   runnerClaim: false,
+  statusColumns: true,
+  relations: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
@@ -51,6 +55,11 @@ const RECENT_COMMENTS = 20;
 export interface ItsaplanTrackerDeps {
   /** The keychain; the API key is `itsaplan.token`. */
   secrets: SecretStore;
+  /**
+   * The base URL saved in Settings → Integrations (`settings.integrations.itsaplan.baseUrl`).
+   * The key belongs to it alone: a project whose `tracker.baseUrl` differs gets no requests.
+   */
+  savedBaseUrl: () => string | null;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -70,8 +79,22 @@ export class ItsaplanTracker implements IssueTracker {
   private readonly writers = new Map<string, { config: string; writer: ItsaplanWriter }>();
   /** Project key → team ref, once the project was read (for links without a request). */
   private readonly teamRefs = new Map<string, string>();
+  /** Settings → Integrations is replacing the key and URL: no request until it is done. */
+  private changing = false;
 
   constructor(private readonly deps: ItsaplanTrackerDeps) {}
+
+  /** Settings → Integrations is about to replace the key (and maybe the URL): hold requests. */
+  keyChanging(): void {
+    this.invalidateKey();
+    this.changing = true;
+  }
+
+  /** The key in the keychain changed (Settings → Integrations): read it again on next use. */
+  invalidateKey(): void {
+    this.changing = false;
+    for (const { client } of this.clients.values()) client.invalidate();
+  }
 
   async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
     const result = await this.syncOf(project).sync(project, cursor);
@@ -88,13 +111,15 @@ export class ItsaplanTracker implements IssueTracker {
   }
 
   async getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {
-    const { projectKey } = configOf(project);
+    const projectKey = pathKeyOf(project);
     const raw = await this.clientOf(project).get<ItsaplanIssue>(
       `/projects/${encodeURIComponent(projectKey)}/issues/${ref.number}`,
     );
+    // The issue's own key: `ref` may be the `#N` placeholder of an issue not synced yet (CDEN-122).
+    const known: TrackerRef = { number: ref.number, key: raw.identifier };
     const [comments, author, map] = await Promise.all([
-      this.newComments(project, ref, 0),
-      this.writerOf(project).issueAuthor(ref),
+      this.newComments(project, known, 0),
+      this.writerOf(project).issueAuthor(known),
       this.syncOf(project).projectCache(project).get(),
     ]);
     this.teamRefs.set(projectKey, map.raw.project.teamRef);
@@ -145,8 +170,18 @@ export class ItsaplanTracker implements IssueTracker {
     return this.writerOf(project).setLabels(ref, change, opts);
   }
 
-  setStatus(project: Project, ref: TrackerRef, status: TrackerStatus): Promise<void> {
-    return this.writerOf(project).setStatus(ref, status);
+  setStatus(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts?: SetStatusOptions,
+  ): Promise<boolean> {
+    return this.writerOf(project).setStatus(ref, status, opts);
+  }
+
+  /** `relates` and `duplicates` links (and `blocks`, read back with PR D). */
+  link(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void> {
+    return this.writerOf(project).link(ref, links);
   }
 
   /**
@@ -155,7 +190,7 @@ export class ItsaplanTracker implements IssueTracker {
    */
   issueUrl(project: Project, ref: TrackerRef): string {
     const { baseUrl, projectKey } = configOf(project);
-    const team = this.teamRefs.get(projectKey);
+    const team = this.teamRefs.get(pathKeyOf(project));
     if (team) return issueUrl(baseUrl, team, ref.key);
     return `${baseUrl.replace(/\/+$/, "")}/project/${encodeURIComponent(projectKey)}/issue/${ref.number}`;
   }
@@ -170,7 +205,7 @@ export class ItsaplanTracker implements IssueTracker {
 
   private async rememberTeam(project: Project): Promise<void> {
     const map = await this.syncOf(project).projectCache(project).get();
-    this.teamRefs.set(configOf(project).projectKey, map.raw.project.teamRef);
+    this.teamRefs.set(pathKeyOf(project), map.raw.project.teamRef);
   }
 
   private entry(project: Project) {
@@ -181,11 +216,35 @@ export class ItsaplanTracker implements IssueTracker {
         secrets: this.deps.secrets,
         baseUrl,
         fetch: this.deps.fetch,
+        guard: () => this.checkUrl(baseUrl),
       });
       entry = { client, sync: new ItsaplanSync({ client, webBaseUrl: baseUrl }) };
       this.clients.set(baseUrl, entry);
     }
     return entry;
+  }
+
+  /** NFR-4: the saved key only ever goes to the saved URL (the CDEN-30 rule, CDEN-108). */
+  private checkUrl(baseUrl: string): void {
+    if (this.changing) {
+      throw new ServiceError(
+        503,
+        "itsaplan_reconnecting",
+        "The itsaplan connection is being changed in Settings → Integrations: try again",
+      );
+    }
+    const saved = this.deps.savedBaseUrl();
+    if (!saved) {
+      throw new ItsaplanNotConnectedError(
+        "itsaplan is not connected. Connect it in Settings → Integrations.",
+      );
+    }
+    if (sameUrl(saved, baseUrl)) return;
+    throw new ServiceError(
+      409,
+      "itsaplan_url_mismatch",
+      `This project's itsaplan URL ${baseUrl} is not the one connected in Settings → Integrations (${saved}), so CodeDen won't send it the API key. Set the project's issue tracker to ${saved}.`,
+    );
   }
 
   private clientOf(project: Project): ItsaplanClient {
@@ -204,7 +263,7 @@ export class ItsaplanTracker implements IssueTracker {
     const writer = new ItsaplanWriter({
       client: this.clientOf(project),
       project: this.syncOf(project).projectCache(project),
-      projectKey: tracker.projectKey,
+      projectKey: pathKeyOf(project),
       projectId: project.id,
       webBaseUrl: tracker.baseUrl,
       missingLabels: tracker.missingLabels,
@@ -214,6 +273,26 @@ export class ItsaplanTracker implements IssueTracker {
     this.writers.set(project.id, { config, writer });
     return writer;
   }
+}
+
+/**
+ * Same origin (host case and a default port don't matter) and path (trailing slashes don't).
+ * A URL that doesn't parse matches nothing, so the check fails closed.
+ */
+export function sameUrl(a: string, b: string): boolean {
+  const norm = (raw: string) => {
+    if (!URL.canParse(raw)) return null;
+    const url = new URL(raw);
+    return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+  };
+  const left = norm(a);
+  return left !== null && left === norm(b);
+}
+
+/** How requests name the project: its ref when several teams share the key, else the key. */
+function pathKeyOf(project: Project): string {
+  const tracker = configOf(project);
+  return tracker.projectRef ?? tracker.projectKey;
 }
 
 function configOf(project: Project): ItsaplanConfig {

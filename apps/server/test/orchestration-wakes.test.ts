@@ -262,4 +262,35 @@ describe("typed notices from events (§8.2 step 4)", () => {
       ["automation.skipped", true],
     ]);
   });
+
+  it("records a run skipped for an unsupported project without waking the PM", () => {
+    const skipped = (id: string, skipReason: string) =>
+      ev("automation_run.updated", null, {
+        run: {
+          id,
+          automationId: "auto1",
+          projectId: "p1",
+          status: "skipped",
+          skipReason,
+          workKey: "automation:stale-pr",
+          purpose: "Stale PR follow-up",
+          sessionId: null,
+        },
+      });
+    const out = deriveNotices(
+      [
+        skipped("r2", "unsupported_project"),
+        skipped("r3", "quiet_hours"),
+        skipped("r4", "daily_cap"),
+      ],
+      lookup,
+    );
+    expect(out.map((d) => [d.notice.id, d.wake])).toEqual([
+      ["automation.skipped:r2", false],
+      ["automation.skipped:r3", true],
+      ["automation.skipped:r4", true],
+    ]);
+    const notice = out[0]?.notice;
+    expect(notice?.type === "automation.skipped" && notice.data.reason).toBe("unsupported_project");
+  });
 });

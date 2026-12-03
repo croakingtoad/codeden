@@ -10,6 +10,13 @@ import { describeCron } from "@/lib/cron";
 import type { Tone } from "@/lib/format";
 
 /** Plain names of the events an automation can react to (§10), read after "When". */
+/** The filters an event trigger offers (labels for issues, branches for PRs, ...). */
+export function filtersFor(event: AutomationEventName): ("labels" | "branches" | "authors")[] {
+  if (event.startsWith("issue.")) return ["labels", "authors"];
+  if (event.startsWith("pr.")) return ["branches", "authors", "labels"];
+  return [];
+}
+
 export const EVENT_LABEL: Record<AutomationEventName, string> = {
   "session.finished": "A session finishes its work",
   "session.failed": "A session fails",
@@ -125,6 +132,7 @@ export const SKIP_REASON: Record<NonNullable<AutomationRun["skipReason"]>, strin
   skipped_by_pm: "Skipped ahead of time",
   conflict_skip: "Skipped on conflict",
   factory_intake: "The factory loop owns intake",
+  unsupported_project: "Project lacks what the template needs",
 };
 
 export const TRIGGERED_BY: Record<AutomationRun["triggeredBy"], string> = {

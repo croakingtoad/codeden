@@ -172,18 +172,20 @@ describe("ItsaplanClient", () => {
     });
   });
 
-  it("rejects a malformed base URL with an itsaplan ServiceError", () => {
-    let error: unknown;
-    try {
-      new ItsaplanClient({ secrets: new MemorySecretStore(), baseUrl: "not a url" });
-    } catch (e) {
-      error = e;
+  it("rejects a malformed or non-http(s) base URL with an itsaplan ServiceError", () => {
+    for (const baseUrl of ["not a url", "ftp://plan.test/api", "file:///etc"]) {
+      let error: unknown;
+      try {
+        new ItsaplanClient({ secrets: new MemorySecretStore(), baseUrl });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ServiceError);
+      expect(error).toMatchObject({
+        status: 400,
+        code: "itsaplan_invalid_url",
+        message: "itsaplan base URL is not valid: enter an http:// or https:// URL",
+      });
     }
-    expect(error).toBeInstanceOf(ServiceError);
-    expect(error).toMatchObject({
-      status: 400,
-      code: "itsaplan_error",
-      message: "itsaplan base URL is not valid",
-    });
   });
 });

@@ -8,6 +8,7 @@ import {
 import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
+import { prClosingText } from "../github/graphql";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
 import type { FactoryIssues } from "./issues-port";
@@ -71,8 +72,8 @@ export interface MergedPr {
   /** Issue numbers the code host itself links as closed by it (GitHub's "Fixes #n"). */
   linkedIssues: number[];
   /**
-   * Its title and commit headlines, for a tracker's closing keywords (`Fixes CDEN-12`). The
-   * projection keeps no PR body, so a keyword only in the body is not seen here.
+   * Its title, commit headlines and the body's closing-keyword lines, for a tracker's closing
+   * keywords (`Fixes CDEN-12`). A PR synced before those lines were kept has title and commits only.
    */
   text: string;
 }
@@ -121,7 +122,10 @@ export interface FactoryCodeHost {
   /** The PR a session opened (or whose head is its branch), if known. */
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
-  /** Screenshots and test output attached to the PR (or its issue) with `attach_evidence`. */
+  /**
+   * Screenshots and test output attached with `attach_evidence` to the PR, and to its issue when
+   * `issueNumber` is given: pass it only for an issue on GitHub (`FactoryIssues.issueOnCodeHost`).
+   */
   evidence(projectId: string, prNumber: number, issueNumber: number | null): Promise<PrEvidence>;
   merge(
     projectId: string,
@@ -187,6 +191,29 @@ export const VISION_BRANCH = "codeden/vision";
 const IMAGE_LINK = /\.(png|jpe?g|gif|webp)\?raw=true/i;
 const TEST_OUTPUT = /<summary>Test output<\/summary>/i;
 
+/**
+ * Marks in `found` what CodeDen's own `attach_evidence` comments among `comments` hold. Only
+ * CodeDen's own comments count, since anyone can comment: where the tracker tells by user id
+ * (`byCodedenAccount`, itsaplan: the mapped agent), that alone decides, never a name a
+ * non-member could take as their display name; elsewhere (GitHub) the author must be `viewer`,
+ * CodeDen's login where they were written, and with `viewer` unknown any author does.
+ */
+export function addEvidence(
+  found: PrEvidence,
+  comments: { author?: string | null; body?: string | null; byCodedenAccount?: boolean }[],
+  viewer: string | null,
+): void {
+  const me = viewer?.toLowerCase() ?? null;
+  for (const c of comments) {
+    const body = c.body ?? "";
+    if (!body.startsWith(EVIDENCE_HEADING)) continue;
+    const mine = c.byCodedenAccount ?? (me === null || c.author?.toLowerCase() === me);
+    if (!mine) continue;
+    if (IMAGE_LINK.test(body)) found.screenshots = true;
+    if (TEST_OUTPUT.test(body)) found.testOutput = true;
+  }
+}
+
 /** `FactoryCodeHost` over the real `GithubService` (Octokit, the PR projection). */
 export class GithubFactoryCodeHost implements FactoryCodeHost {
   /** `diffKeyAt`'s fingerprints per head commit. */
@@ -219,7 +246,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
       .map((p) => ({
         ref: { number: p.number, url: p.url, state: p.state, title: p.title },
         linkedIssues: p.linkedIssues,
-        text: [p.title, ...p.commits.map((c) => c.message)].join("\n"),
+        text: prClosingText(p),
       }));
   }
 
@@ -270,7 +297,7 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
     const repo = this.github.githubRepo(projectId);
     const found: PrEvidence = { screenshots: false, testOutput: false };
     // Evidence comments are on GitHub, written as the account CodeDen signs in with there.
-    const viewer = (await this.viewerLogin())?.toLowerCase() ?? null;
+    const viewer = await this.viewerLogin();
     for (const number of [prNumber, ...(issueNumber ? [issueNumber] : [])]) {
       const comments = await this.github.client.run(async (o) =>
         o.paginate(o.rest.issues.listComments, {
@@ -280,14 +307,11 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
           per_page: 100,
         }),
       );
-      // Only CodeDen's own evidence comments count (anyone can comment on a public repo).
-      for (const c of comments) {
-        const body = c.body ?? "";
-        if (!body.startsWith(EVIDENCE_HEADING)) continue;
-        if (viewer && c.user?.login?.toLowerCase() !== viewer) continue;
-        if (IMAGE_LINK.test(body)) found.screenshots = true;
-        if (TEST_OUTPUT.test(body)) found.testOutput = true;
-      }
+      addEvidence(
+        found,
+        comments.map((c) => ({ author: c.user?.login, body: c.body })),
+        viewer,
+      );
       if (found.screenshots && found.testOutput) break;
     }
     return found;

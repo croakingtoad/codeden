@@ -196,7 +196,9 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
       const { run } = e.payload as { run: AutomationRun };
       if (run.status !== "skipped" || !run.projectId) continue;
       out.push({
-        wake: true,
+        // A project that can't run the automation is a lasting condition the PM can't act on:
+        // record it without a wake, or an all-projects cron wakes the PM every tick.
+        wake: run.skipReason !== "unsupported_project",
         notice: {
           id: `automation.skipped:${run.id}`,
           type: "automation.skipped",

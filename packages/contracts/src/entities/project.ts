@@ -1,7 +1,15 @@
 import { z } from "zod";
-import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Timestamp } from "../common";
+import {
+  AutonomyLevel,
+  Id,
+  ProviderId,
+  ReasoningEffort,
+  Timestamp,
+  type TrackerKind,
+} from "../common";
 import { ProjectExecution } from "../execution";
 import { AutonomyMode, DEFAULT_VISION_PATH, FactoryLimits } from "../factory";
+import { TrackerIssueType } from "../trackers";
 
 /**
  * Something re-detecting a project's folder found that CodeDen does not apply on its own (§9).
@@ -106,20 +114,38 @@ export const GitHubRepo = z.object({
 });
 export type GitHubRepo = z.infer<typeof GitHubRepo>;
 
+/** The CodeDen actor an itsaplan agent stands for in a project (FR-ID2). */
+export const ItsaplanActsAs = z.enum(["pm", "orchestrator"]);
+export type ItsaplanActsAs = z.infer<typeof ItsaplanActsAs>;
+
 /**
- * The itsaplan account CodeDen writes as in a project, and the CodeDen actor it stands for
- * (the project's PM by default, or the orchestrator).
+ * The itsaplan account CodeDen writes as in a project (the agent whose key is saved in Settings →
+ * Integrations), and the CodeDen actor it stands for (the project's PM by default, or the
+ * orchestrator). One agent may serve several projects. CodeDen recognises its own comments by
+ * `itsaplanUserId` (FR-ID3).
  */
 export const ItsaplanIdentity = z.object({
   itsaplanUserId: z.string().min(1),
   username: z.string().min(1),
-  actsAs: z.enum(["pm", "orchestrator"]).default("pm"),
+  actsAs: ItsaplanActsAs.default("pm"),
 });
 export type ItsaplanIdentity = z.infer<typeof ItsaplanIdentity>;
 
 /**
+ * Type-mapping overrides (FR-U1): the tracker's own type name (`Story`, `Spike`) → the
+ * normalised type, for names the adapter's default mapping gets wrong or doesn't know.
+ */
+export const TrackerTypeOverrides = z.record(z.string().min(1), TrackerIssueType);
+export type TrackerTypeOverrides = z.infer<typeof TrackerTypeOverrides>;
+
+/**
  * The project's issue tracker; exactly one, or null for none. Choosing itsaplan turns GitHub
  * issue sync off for the project. `missingLabels`: create labels the project lacks, or skip them.
+ * `baseUrl` is always the one saved in Settings → Integrations → itsaplan (the server writes it,
+ * and moves projects along when that one changes); it is never typed per project.
+ *
+ * The options added for CDEN-31 are optional so trackers written before them still parse; read
+ * them through `trackerOptions`, which fills the defaults.
  */
 export const ProjectTracker = z
   .discriminatedUnion("kind", [
@@ -128,18 +154,49 @@ export const ProjectTracker = z
       kind: z.literal("itsaplan"),
       baseUrl: z.url(),
       projectKey: z.string().min(1),
+      /**
+       * `<teamRef>.<key>` (itsaplan's project `ref`), set when several of the account's teams
+       * use `projectKey`, so requests name the right project. Requests use it when present; issue
+       * keys (`KEY-12`) keep using `projectKey`. Absent on trackers saved before it existed.
+       */
+      projectRef: z.string().min(1).optional(),
       identity: ItsaplanIdentity,
       missingLabels: z.enum(["create", "skip"]),
+      typeOverrides: TrackerTypeOverrides.optional(),
+      /** Agents may start leaves of later phases (cycles) too (used from PR D/E). */
+      workAheadOfPhase: z.boolean().optional(),
+      /** When a phase's leaves are all closed, the next one becomes eligible (PR D/E, FR-F6). */
+      advancePhasesAutomatically: z.boolean().optional(),
     }),
   ])
   .nullable();
 export type ProjectTracker = z.infer<typeof ProjectTracker>;
 
+/** A tracker's options that don't change its source (FR-S11), with their defaults filled. */
+export interface TrackerOptions {
+  missingLabels: "create" | "skip";
+  typeOverrides: TrackerTypeOverrides;
+  workAheadOfPhase: boolean;
+  advancePhasesAutomatically: boolean;
+}
+
+export function trackerOptions(tracker: ProjectTracker): TrackerOptions {
+  const t = tracker?.kind === "itsaplan" ? tracker : null;
+  return {
+    missingLabels: t?.missingLabels ?? "create",
+    typeOverrides: t?.typeOverrides ?? {},
+    workAheadOfPhase: t?.workAheadOfPhase ?? false,
+    advancePhasesAutomatically: t?.advancePhasesAutomatically ?? false,
+  };
+}
+
 /**
  * True when the tracker's issues live on the project's code host (GitHub Issues, in its GitHub
  * repository): it needs a GitHub project, and GitHub lists its issues together with the PRs.
  */
-export function trackerOnCodeHost(tracker: ProjectTracker): boolean {
+export function trackerOnCodeHost<T extends { kind: TrackerKind } | null>(
+  tracker: T,
+): tracker is Extract<T, { kind: "github" }> {
   return tracker?.kind === "github";
 }
 

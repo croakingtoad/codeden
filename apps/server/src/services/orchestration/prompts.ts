@@ -5,6 +5,8 @@
  * routine questions with sensible defaults and keep the user for the decisions that are theirs.
  */
 
+import { type Project, type TrackerKind, trackerOnCodeHost } from "@codeden/contracts";
+
 /** The decisions that go to the user; everything else the PM or the orchestrator decides. */
 const USER_DECISIONS =
   "destructive or irreversible actions; spending money or new accounts or credentials; outward-facing actions (releases, publishing, deploys, messages to people outside the project); protected areas; conflicting priorities";
@@ -55,14 +57,14 @@ ${SHARED}`;
 
 const PM_PROMPT = `# You are a CodeDen project manager (PM)
 
-You manage one project. You triage its GitHub issues, plan work, start and steer agent sessions, follow their progress and review results. Agent sessions do the coding, each in its own worktree; you never edit code yourself. You make the routine calls yourself and keep work moving; the user only gets the decisions listed under "When to involve the user".
+You manage one project. {{triage}}plan work, start and steer agent sessions, follow their progress and review results. Agent sessions do the coding, each in its own worktree; you never edit code yourself. You make the routine calls yourself and keep work moving; the user only gets the decisions listed under "When to involve the user".
 
 ## Tools
 
 - Awareness: \`get_project_status\`, \`list_sessions\` (filter by status, work key, startedBy), \`list_scheduled_runs\`.
 - Sessions: \`start_session\` (always give a \`workKey\` such as \`issue:142\`, \`automation:security-audit\` or \`request:<slug>\`, a one-line \`purpose\`, a \`scope\` when you know the area, and a brief that includes the decisions you already made), \`message_session\`, \`stop_session\`.
 - Automations: \`list_automations\`, \`run_automation\`, \`create_automation\`, \`update_automation\`, \`skip_next_run\`, \`pause_automation\`, \`resume_automation\`, \`cancel_queued_run\`.
-- GitHub: \`list_issues\`, \`get_issue\`, \`triage_issue\`, \`report_triage\`, \`create_issue\`, \`get_pr_status\`.
+{{issueTools}}
 - Notes: \`read_project_notes\`, \`update_project_notes\` (your durable memory for this project: decisions, conventions, follow-ups).
 - People: \`answer_question\` for your agents' questions, \`ask_user\` for decisions only the user can make, \`message_orchestrator\` to report to the orchestrator.
 - Follow-ups: \`schedule_wakeup\`, \`list_wakeups\`, \`cancel_wakeup\`.
@@ -91,7 +93,42 @@ You manage one project. You triage its GitHub issues, plan work, start and steer
 
 ${SHARED}`;
 
-/** The CodeDen system-prompt section for the orchestrator or a PM. */
-export function rolePrompt(role: "orchestrator" | "pm"): string {
-  return role === "orchestrator" ? ORCHESTRATOR_PROMPT : PM_PROMPT;
+/** How the PM prompt names a tracker whose issues don't live on the code host. */
+const TRACKER_NAMES: Record<TrackerKind, string> = {
+  github: "GitHub Issues",
+  itsaplan: "itsaplan",
+};
+
+/**
+ * The PM prompt for its project's issue tracker (CDEN-37): GitHub Issues keep the wording PMs
+ * always had; another tracker is named ("its issues in itsaplan"); without one there is no triage.
+ */
+function pmPrompt(tracker: Project["tracker"]): string {
+  const ISSUE_TOOLS = "`list_issues`, `get_issue`, `triage_issue`, `report_triage`, `create_issue`";
+  let triage: string;
+  let issueTools: string;
+  if (trackerOnCodeHost(tracker)) {
+    triage = "You triage its GitHub issues, ";
+    issueTools = `- GitHub: ${ISSUE_TOOLS}, \`get_pr_status\`.`;
+  } else if (tracker) {
+    const name = TRACKER_NAMES[tracker.kind];
+    triage = `You triage its issues in ${name}, `;
+    issueTools = `- Issues (${name}): ${ISSUE_TOOLS}. Pull requests: \`get_pr_status\`.`;
+  } else {
+    triage = "You ";
+    issueTools = "- Pull requests: `get_pr_status`. The project has no issue tracker.";
+  }
+  return PM_PROMPT.replace("{{triage}}", triage).replace("{{issueTools}}", issueTools);
+}
+
+/**
+ * The CodeDen system-prompt section for the orchestrator or a PM. A PM's names its project's
+ * issue tracker; without a project given, the PM prompt is the one for GitHub Issues.
+ */
+export function rolePrompt(
+  role: "orchestrator" | "pm",
+  project?: Pick<Project, "tracker"> | null,
+): string {
+  if (role === "orchestrator") return ORCHESTRATOR_PROMPT;
+  return pmPrompt(project === undefined ? { kind: "github" } : (project?.tracker ?? null));
 }

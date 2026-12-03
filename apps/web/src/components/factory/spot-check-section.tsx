@@ -2,6 +2,7 @@ import type { FactoryItem } from "@codeden/contracts";
 import { Check, Eye, TriangleAlert } from "lucide-react";
 import { SectionLabel } from "@/components/common/bits";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { FileSpotCheckIssueButton, OpenPrButton, SpotCheckDecision } from "./spot-check-actions";
 import { SPOT_CHECK_REASON } from "./spot-checks";
@@ -68,7 +69,7 @@ export function SpotCheckSection({ item, projectId }: { item: FactoryItem; proje
                     className="text-2xs text-muted-foreground hover:text-foreground hover:underline"
                     onClick={() => check.issue && platform.openExternal(check.issue.url)}
                   >
-                    Follow-up issue #{check.issue.number}
+                    Follow-up issue {issueKey(check.issue)}
                   </button>
                 ) : (
                   <FileSpotCheckIssueButton projectId={projectId} itemId={item.id} />

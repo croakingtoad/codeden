@@ -20,6 +20,7 @@ import { setupChecks } from "./fixtures/ops";
 import { mockInboxBulkApi } from "./inbox-bulk";
 import { type Script, scriptedTurn, uid } from "./live";
 import { mockOrchestration } from "./orchestration";
+import { mockProjectTrackerApi } from "./project-trackers";
 import { mockProjectApi } from "./projects";
 import { MockQueue } from "./queue";
 import { respond } from "./responses";
@@ -440,6 +441,7 @@ export function createMockClient(opts: MockClientOptions = {}): CodeDenClient {
     },
     ...mockInboxBulkApi(world),
     ...mockProjectApi(world),
+    ...mockProjectTrackerApi(world),
     automations: mockAutomationsApi(world),
     factory: mockFactoryApi(world),
 

@@ -18,6 +18,7 @@ import {
 } from "@codeden/contracts";
 import type { FactoryApi } from "../factory-api";
 import { demoHeldFollowUps, withoutHeld } from "./factory-follow-ups";
+import { assertFactoryProject, factoryNeedOf } from "./factory-gating";
 import { demoScorecard } from "./factory-scorecard";
 import {
   assertSpecVersion,
@@ -405,7 +406,8 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     });
 
   return {
-    status: (id) => delay(status(id), 140),
+    // What the project lacks follows its current code host and tracker, not the cached status.
+    status: (id) => delay({ ...status(id), needs: factoryNeedOf(project(id)) }, 140),
     item: (id, itemId) => delay({ item: item(id, itemId), cost: find(id, itemId).cost }),
     scorecard: (id, days) =>
       delay(demoScorecard(id, days, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
@@ -414,6 +416,7 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       if (!p) throw new Error(`No project ${projectId}`);
       const limits = FactoryLimits.parse(req.limits ?? p.factoryLimits);
       const mode = AutonomyMode.parse(req.mode);
+      if (isFactoryMode(mode)) assertFactoryProject(p);
       world.emitDomain({
         type: "project.updated",
         sessionId: null,

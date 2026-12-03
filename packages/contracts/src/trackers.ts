@@ -8,8 +8,11 @@ import { Id, Timestamp, TrackerKind } from "./common";
  * before (all GitHub) still parse, as GitHub issues keyed `#<number>`.
  */
 
-/** Where a tracker issue moves when CodeDen starts, finishes or drops work on it. */
-export const TrackerStatus = z.enum(["started", "completed", "canceled"]);
+/**
+ * Where a tracker issue moves when CodeDen accepts, starts, finishes or drops work on it
+ * (plan §5.2): `unstarted` is accepted and waiting (triage ready, a factory give-up).
+ */
+export const TrackerStatus = z.enum(["unstarted", "started", "completed", "canceled"]);
 export type TrackerStatus = z.infer<typeof TrackerStatus>;
 
 /** A time-boxed phase of a project (an itsaplan cycle). */
@@ -101,6 +104,21 @@ export const TrackerComment = z.object({
   body: z.string(),
   createdAt: Timestamp,
   url: z.url(),
+  /**
+   * Written by CodeDen itself, as the tracker adapter tells: itsaplan by the author's user id
+   * being the project's mapped agent (`identity.itsaplanUserId`, never a name), or CodeDen's
+   * hidden marker. Absent where the adapter doesn't say (GitHub's listing, comments saved
+   * before CDEN-32); the sync then checks the body for the marker.
+   */
+  fromCodeden: z.boolean().optional(),
+  /**
+   * Written by the account CodeDen writes as, told by the tracker's user id (itsaplan: the
+   * project's mapped agent, `identity.itsaplanUserId`); never by a name or the marker, which
+   * anyone can copy. Checks that must not be spoofed (the factory's evidence) read it. Absent
+   * where the adapter doesn't say (GitHub, where the login itself can't be taken): the author's
+   * login is compared instead.
+   */
+  byCodedenAccount: z.boolean().optional(),
 });
 export type TrackerComment = z.infer<typeof TrackerComment>;
 

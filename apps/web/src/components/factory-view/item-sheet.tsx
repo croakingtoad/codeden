@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFactoryItem } from "@/lib/factory";
 import { ago } from "@/lib/format";
+import { issueKey } from "@/lib/issue-key";
 import { platform } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { NeedActions } from "./need-actions";
@@ -124,7 +125,8 @@ function Body({ projectId, card }: { projectId: string; card: ViewCard }) {
         <Fact label="Issue">
           {item.issue ? (
             <ExternalButton url={item.issue.url}>
-              <CircleDot className="size-3" />#{item.issue.number}
+              <CircleDot className="size-3" />
+              {issueKey(item.issue)}
             </ExternalButton>
           ) : (
             "—"

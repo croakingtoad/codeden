@@ -13,6 +13,7 @@ import {
   type ScoutStatus,
 } from "@codeden/contracts";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
+import { factoryNeed } from "./controls";
 import { drainStatus } from "./drain";
 import { heldFollowUps } from "./follow-ups-held";
 import { heldIssues, itemHeld } from "./hold";
@@ -151,6 +152,7 @@ export async function buildStatus(ctx: FactoryContext, projectId: string): Promi
     githubLogin,
     scout: project.autonomyMode === "dark_factory" ? scoutStatus(ctx, project, loop, spend) : null,
     visionExists: visionOf(project).exists,
+    needs: factoryNeed(ctx, project),
     lessons: lessonsInForce(ctx, projectId).slice(0, LESSONS_IN_BRIEF),
     spotChecks: spotCheckStatus(ctx, project, loop),
     lastDigest: ctx.store.digests(projectId, 1)[0] ?? null,

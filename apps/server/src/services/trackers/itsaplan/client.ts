@@ -1,4 +1,4 @@
-import { CODEDEN_VERSION } from "@codeden/contracts";
+import { CODEDEN_VERSION, ItsaplanBaseUrl } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../../errors";
 import type { SecretStore } from "../../secrets";
 
@@ -31,6 +31,13 @@ export interface ItsaplanClientDeps {
   baseUrl: string;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
+  /** Give up on a request after this long (`itsaplan_unreachable`); default: no limit. */
+  timeoutMs?: number;
+  /**
+   * Throws when the key must not go to `baseUrl` now. Runs before the key is read and again
+   * right before each request, so a key read for one URL is never sent once that changed.
+   */
+  guard?: () => void;
 }
 
 type Query = Record<string, string | number | boolean | undefined>;
@@ -49,10 +56,12 @@ export class ItsaplanClient {
   private key: string | null = null;
 
   constructor(private readonly deps: ItsaplanClientDeps) {
-    try {
-      new URL(deps.baseUrl);
-    } catch {
-      throw new ServiceError(400, "itsaplan_error", "itsaplan base URL is not valid");
+    if (!ItsaplanBaseUrl.safeParse(deps.baseUrl).success) {
+      throw new ServiceError(
+        400,
+        "itsaplan_invalid_url",
+        "itsaplan base URL is not valid: enter an http:// or https:// URL",
+      );
     }
   }
 
@@ -112,6 +121,7 @@ export class ItsaplanClient {
   }
 
   private async loadKey(): Promise<string | null> {
+    this.deps.guard?.();
     this.key ??= (await this.deps.secrets.get("itsaplan.token"))?.trim() || null;
     return this.key;
   }
@@ -122,12 +132,8 @@ export class ItsaplanClient {
     opts: { query?: Query; body?: unknown },
     key: string,
   ): Promise<Response> {
-    let url: URL;
-    try {
-      url = new URL(this.deps.baseUrl.replace(/\/+$/, "") + path);
-    } catch {
-      throw new ServiceError(400, "itsaplan_error", "itsaplan base URL is not valid");
-    }
+    // The constructor checked the base URL, so appending a path can't make it invalid.
+    const url = new URL(this.deps.baseUrl.replace(/\/+$/, "") + path);
     for (const [name, value] of Object.entries(opts.query ?? {})) {
       if (value !== undefined) url.searchParams.set(name, String(value));
     }
@@ -137,17 +143,22 @@ export class ItsaplanClient {
       "x-api-key": key,
     };
     if (opts.body !== undefined) headers["content-type"] = "application/json";
+    this.deps.guard?.();
     try {
       return await (this.deps.fetch ?? fetch)(url, {
         method,
         headers,
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        signal: this.deps.timeoutMs ? AbortSignal.timeout(this.deps.timeoutMs) : undefined,
       });
     } catch (error) {
+      const timedOut = error instanceof Error && error.name === "TimeoutError";
       throw new ServiceError(
         502,
-        "itsaplan_error",
-        `itsaplan request failed: ${errorMessage(error)}`,
+        "itsaplan_unreachable",
+        timedOut
+          ? `itsaplan did not answer within ${Math.round((this.deps.timeoutMs ?? 0) / 1000)} s`
+          : `itsaplan request failed: ${errorMessage(error)}`,
       );
     }
   }

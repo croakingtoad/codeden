@@ -9,6 +9,8 @@ import {
   type Project,
   type RawEventEnvelope,
   type Session,
+  type TrackerKind,
+  trackerLogin,
 } from "@codeden/contracts";
 import { issueVars, prVars, sessionVars, type TemplateVars } from "./prompt";
 
@@ -122,8 +124,17 @@ export function triggerEvents(
   return out;
 }
 
-/** True when `automation`'s event trigger matches `event` (name and filter). */
-export function triggerMatches(automation: Automation, event: TriggerEvent): boolean {
+/**
+ * True when `automation`'s event trigger matches `event` (name and filter) in `project`. An
+ * `authors` entry is tracker-qualified like trusted authors (FR-ID4); a bare one is a login on
+ * the project's tracker (GitHub when it has none). It matches only an author on the same
+ * tracker: an issue event's author is a login on the issue's tracker, a pull request's on GitHub.
+ */
+export function triggerMatches(
+  automation: Automation,
+  event: TriggerEvent,
+  project: TrackerOf,
+): boolean {
   const trigger = automation.trigger;
   if (trigger.type !== "event" || trigger.event !== event.event) return false;
   const filter = trigger.filter;
@@ -134,10 +145,27 @@ export function triggerMatches(automation: Automation, event: TriggerEvent): boo
   if (filter?.branches?.length && !(event.branch && filter.branches.includes(event.branch))) {
     return false;
   }
-  if (filter?.authors?.length && !(event.author && filter.authors.includes(event.author))) {
-    return false;
-  }
+  if (filter?.authors?.length && !authorMatches(filter.authors, event, project)) return false;
   return true;
+}
+
+/** The project's tracker, as far as matching authors needs it. */
+type TrackerOf = { tracker: { kind: TrackerKind } | null };
+
+/** Whether `event`'s author is one of `authors`, on the tracker it is a login on. */
+function authorMatches(
+  authors: readonly string[],
+  event: TriggerEvent,
+  project: TrackerOf,
+): boolean {
+  if (!event.author) return false;
+  // Events saved before trackers were pluggable carry no tracker: they came from GitHub.
+  const on = event.issue?.tracker ?? "github";
+  const bare = project.tracker?.kind ?? "github";
+  return authors.some((entry) => {
+    const { tracker, login } = trackerLogin(entry, bare);
+    return tracker === on && login === event.author;
+  });
 }
 
 /**

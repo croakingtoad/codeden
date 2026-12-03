@@ -93,8 +93,9 @@ describe("GitHub issues through TrackerSync", () => {
     expect(env.service.data.syncState(P).baselineAt).toBeNull();
     expect(env.service.data.trackerState(P).tracker).toBeNull();
 
-    // The next poll is a baseline again: the PR comes back without having changed.
-    await env.service.syncNow(P);
+    // The next poll is a baseline again: the PR comes back without having changed. Sync now
+    // syncs the new tracker too (CDEN-121), and this itsaplan isn't connected: its error surfaces.
+    await expect(env.service.syncNow(P)).rejects.toThrow(/itsaplan/);
     expect(env.service.data.prs(P, "all")).toHaveLength(1);
   });
 

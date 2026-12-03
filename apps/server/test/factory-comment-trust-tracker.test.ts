@@ -86,4 +86,48 @@ describe("who commented on a TestTracker project's work (CDEN-91)", () => {
       { login: "@codeden", on: [7] },
     ]);
   });
+
+  it("trusts `itsaplan:` authors on the issue and `github:` authors on the pull request, never the other way round (CDEN-142)", async () => {
+    const trustedProject = Project.parse({
+      ...project,
+      factoryLimits: FactoryLimits.parse({ trustedAuthors: ["github:alice", "itsaplan:carol"] }),
+    });
+    const tt = new TestTracker({ login: "codeden" });
+    const issue = tt.seed(trustedProject, { title: "Fix export", author: "ann" });
+    const projects = { get: () => trustedProject };
+    const tracker = new TrackerFactoryIssues({
+      trackers: new TrackerRegistry([tt]),
+      projects,
+      github: { data: { issue: () => ({ key: issue.key }) } } as unknown as GithubService,
+    });
+    // Both comment on both: on the tracker as `alice` and `carol`, on GitHub as the same names.
+    tt.addComment(trustedProject, issue, "carol", "Looks right to me");
+    tt.addComment(trustedProject, issue, "alice", "And this too");
+    const prCommenters: Commenter[] = [
+      { login: "alice", association: "none" },
+      { login: "carol", association: "none" },
+    ];
+    const ctx = {
+      projects,
+      codeHost: { isGithubProject: () => true, viewerLogin: async () => "codeden-gh" },
+      issues: {
+        viewerLogin: (projectId: string) => tracker.viewerLogin(projectId),
+        commenters: (projectId: string, number: number, opts: { pr: boolean }) =>
+          opts.pr ? Promise.resolve(prCommenters) : tracker.commenters(projectId, number, opts),
+      },
+    } as unknown as FactoryContext;
+
+    const untrusted = await untrustedCommenters(ctx, {
+      id: "item-2",
+      projectId: trustedProject.id,
+      issue: { number: issue.number, url: "https://plan.test/TT-1" },
+      pr: { number: 7, url: "https://github.com/acme/app/pull/7", state: "open" },
+    });
+
+    // On the issue carol is trusted and alice is not; on the pull request it's the reverse.
+    expect(untrusted).toEqual([
+      { login: "@alice", on: [issue.number] },
+      { login: "@carol", on: [7] },
+    ]);
+  });
 });

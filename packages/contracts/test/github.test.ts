@@ -3,6 +3,7 @@ import {
   EventEnvelope,
   GITHUB_EVENT_TYPES,
   GithubIssue,
+  GithubIssuesResponse,
   GithubListQuery,
   GithubPr,
   GithubPrDetails,
@@ -70,6 +71,12 @@ describe("github contracts", () => {
   it("round-trips entities", () => {
     expect(GithubIssue.parse(JSON.parse(JSON.stringify(issue)))).toEqual(issue);
     expect(GithubPr.parse(JSON.parse(JSON.stringify(pr)))).toEqual(pr);
+  });
+
+  it("round-trips a PR body's closing lines, and reads PRs stored without them (CDEN-106)", () => {
+    const withLines: GithubPr = { ...pr, closingLines: ["Fixes CDEN-12"] };
+    expect(GithubPr.parse(JSON.parse(JSON.stringify(withLines)))).toEqual(withLines);
+    expect(GithubPr.parse(pr).closingLines).toBeUndefined();
   });
 
   it("round-trips why an issue was closed, and reads issues stored without it (#265)", () => {
@@ -217,6 +224,34 @@ describe("github contracts", () => {
     expect(parseGithubPrId("p:1-2:7")).toEqual({ projectId: "p:1-2", number: 7 });
     expect(parseGithubPrId("nope")).toBeNull();
     expect(parseGithubPrId("p:0")).toBeNull();
+  });
+
+  it("round-trips an issues response with the tracker's availability, and reads one without it (CDEN-121)", () => {
+    const sync = {
+      projectId: "p1",
+      lastSyncAt: ts,
+      lastError: null,
+      intervalMs: 60_000,
+      nextSyncAt: ts,
+    };
+    const res = {
+      connection: {
+        connected: false,
+        source: null,
+        login: null,
+        message: "itsaplan is not connected",
+      },
+      sync,
+      issues: [issue],
+      availability: {
+        state: "unavailable",
+        reason: "itsaplan_not_connected",
+        message: "itsaplan is not connected",
+      },
+    };
+    expect(GithubIssuesResponse.parse(JSON.parse(JSON.stringify(res)))).toEqual(res);
+    const { availability: _, ...older } = res;
+    expect(GithubIssuesResponse.parse(older)).toEqual(older);
   });
 
   it("applies request defaults", () => {

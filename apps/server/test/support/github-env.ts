@@ -12,12 +12,14 @@ import { type Database, openDatabase } from "../../src/db/client";
 import { EventStore } from "../../src/events/store";
 import { ArtifactService } from "../../src/services/artifacts";
 import type { Exec } from "../../src/services/exec";
-import { GithubService } from "../../src/services/github/github-service";
+import { GithubService, type GithubServiceDeps } from "../../src/services/github/github-service";
 import { InboxService } from "../../src/services/inbox-service";
 import { ProjectService } from "../../src/services/projects/project-service";
 import type { RunnerPort } from "../../src/services/runner-port";
 import { MemorySecretStore } from "../../src/services/secrets";
 import { SessionRepo } from "../../src/services/sessions/repo";
+import type { TrackerRegistry } from "../../src/services/trackers/registry";
+import { FAKE_ITSAPLAN_URL } from "../fakes/itsaplan";
 import { sampleSession } from "../helpers";
 import { FakeGithub } from "./fake-github";
 import { removeTree } from "./remove-tree";
@@ -25,6 +27,8 @@ import { removeTree } from "./remove-tree";
 /** A `GithubService` over a real SQLite database and a fake GitHub (no network, no runner). */
 export interface GithubEnv {
   dir: string;
+  /** Settings → Integrations' itsaplan URL the default `ItsaplanTracker` sends the key to. */
+  itsaplanBaseUrl: string | null;
   gh: FakeGithub;
   db: Database;
   store: EventStore;
@@ -58,6 +62,12 @@ const ts = "2026-11-07T10:00:00.000Z";
 export interface GithubEnvOptions {
   /** Make `artifacts` a junction (a folder symlink elsewhere) to `artifacts-real`. */
   aliasArtifacts?: boolean;
+  /** The GitHub project's issue tracker (default GitHub Issues). */
+  tracker?: Project["tracker"];
+  /** The tracker registry (default GitHub Issues and itsaplan). */
+  trackers?: TrackerRegistry;
+  /** `GithubService`'s tracker availability (default: none given, so ready). */
+  trackerAvailability?: GithubServiceDeps["trackerAvailability"];
 }
 
 export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
@@ -71,6 +81,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
     ghTokens: ["tok-1"],
     runnerCalls: [],
     dirtyFiles: [],
+    itsaplanBaseUrl: FAKE_ITSAPLAN_URL,
     pushRejection: null,
   } as unknown as GithubEnv;
   let ghCalls = 0;
@@ -159,7 +170,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
       remoteUrl: "https://github.com/acme/widgets.git",
       defaultBranch: "main",
     },
-    tracker: { kind: "github" },
+    tracker: opts.tracker === undefined ? { kind: "github" } : opts.tracker,
   } as Project;
   const localProject = {
     ...base,
@@ -187,6 +198,9 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
     home: dir,
     fetch: gh.fetch,
     baseUrl: "https://api.github.test",
+    itsaplanBaseUrl: () => env.itsaplanBaseUrl,
+    ...(opts.trackers ? { trackers: opts.trackers } : {}),
+    ...(opts.trackerAvailability ? { trackerAvailability: opts.trackerAvailability } : {}),
   });
   let n = 0;
   Object.assign(env, {

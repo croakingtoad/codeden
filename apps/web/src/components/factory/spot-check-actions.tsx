@@ -23,6 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
+import { issueKey } from "@/lib/issue-key";
 
 /**
  * A person's spot-check of a merge (§10.1): read the change in the PR view, then **Looks good** or
@@ -58,7 +59,7 @@ function useSpotCheck(projectId: string, itemId: string) {
         req.verdict === "looks_good"
           ? "Spot-check recorded: looks good"
           : res.item.spotCheck?.issue
-            ? `Problem recorded and filed as #${res.item.spotCheck.issue.number}`
+            ? `Problem recorded and filed as ${issueKey(res.item.spotCheck.issue)}`
             : "Problem recorded",
       ),
     onError: fail("Couldn't record the spot-check"),
@@ -66,7 +67,10 @@ function useSpotCheck(projectId: string, itemId: string) {
   const fileIssue = useMutation({
     mutationFn: () => client.factory.fileSpotCheckIssue(projectId, itemId),
     onSuccess: (res) =>
-      done(res, `Filed as #${res.item.spotCheck?.issue?.number ?? "?"}: the factory takes it on`),
+      done(
+        res,
+        `Filed as ${res.item.spotCheck?.issue ? issueKey(res.item.spotCheck.issue) : "?"}: the factory takes it on`,
+      ),
     onError: fail("Couldn't file the issue"),
   });
   return { decide, fileIssue };

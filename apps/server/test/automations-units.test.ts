@@ -315,13 +315,59 @@ describe("event triggers", () => {
   const onLabel = (filter?: Record<string, string[]>) =>
     automation({ trigger: { type: "event", event: "issue.labeled", filter } });
 
+  const onGithub = { tracker: { kind: "github" as const } };
+  const noTracker = { tracker: null };
+  const onItsaplan = { tracker: { kind: "itsaplan" as const } };
+  const issueOn = (tracker: "github" | "itsaplan") => ({ tracker }) as TriggerEvent["issue"];
+
   it("matches the event name and filters", () => {
-    expect(triggerMatches(onLabel(), event())).toBe(true);
-    expect(triggerMatches(onLabel(), event({ event: "issue.opened" }))).toBe(false);
-    expect(triggerMatches(onLabel({ labels: ["BUG"] }), event())).toBe(true);
-    expect(triggerMatches(onLabel({ labels: ["feature"] }), event())).toBe(false);
-    expect(triggerMatches(onLabel({ authors: ["someone"] }), event())).toBe(false);
-    expect(triggerMatches(onLabel({ branches: ["main"] }), event({ branch: "main" }))).toBe(true);
+    expect(triggerMatches(onLabel(), event(), onGithub)).toBe(true);
+    expect(triggerMatches(onLabel(), event({ event: "issue.opened" }), onGithub)).toBe(false);
+    expect(triggerMatches(onLabel({ labels: ["BUG"] }), event(), onGithub)).toBe(true);
+    expect(triggerMatches(onLabel({ labels: ["feature"] }), event(), onGithub)).toBe(false);
+    expect(triggerMatches(onLabel({ authors: ["someone"] }), event(), onGithub)).toBe(false);
+    expect(
+      triggerMatches(onLabel({ branches: ["main"] }), event({ branch: "main" }), onGithub),
+    ).toBe(true);
+  });
+
+  it("matches authors on GitHub projects as before: bare or github: logins (FR-ID4)", () => {
+    for (const project of [onGithub, noTracker]) {
+      // A PR event (no issue) and an issue event from GitHub Issues.
+      for (const issue of [undefined, issueOn("github")]) {
+        const e = event({ issue });
+        expect(triggerMatches(onLabel({ authors: ["octocat"] }), e, project)).toBe(true);
+        expect(triggerMatches(onLabel({ authors: ["github:octocat"] }), e, project)).toBe(true);
+        expect(triggerMatches(onLabel({ authors: ["itsaplan:octocat"] }), e, project)).toBe(false);
+        expect(triggerMatches(onLabel({ authors: ["someone"] }), e, project)).toBe(false);
+      }
+    }
+    expect(
+      triggerMatches(onLabel({ authors: ["octocat"] }), event({ author: null }), onGithub),
+    ).toBe(false);
+  });
+
+  it("never matches the same name on the other tracker (FR-ID4)", () => {
+    const fromItsaplan = event({ issue: issueOn("itsaplan"), author: "qwenny" });
+    const fromGithub = event({ author: "qwenny" }); // a pull request event
+    // On an itsaplan project a bare entry is an itsaplan login.
+    expect(triggerMatches(onLabel({ authors: ["qwenny"] }), fromItsaplan, onItsaplan)).toBe(true);
+    expect(
+      triggerMatches(onLabel({ authors: ["itsaplan:qwenny"] }), fromItsaplan, onItsaplan),
+    ).toBe(true);
+    expect(triggerMatches(onLabel({ authors: ["github:qwenny"] }), fromItsaplan, onItsaplan)).toBe(
+      false,
+    );
+    // GitHub's qwenny (a PR author) is not itsaplan's.
+    expect(triggerMatches(onLabel({ authors: ["qwenny"] }), fromGithub, onItsaplan)).toBe(false);
+    expect(triggerMatches(onLabel({ authors: ["itsaplan:qwenny"] }), fromGithub, onItsaplan)).toBe(
+      false,
+    );
+    expect(triggerMatches(onLabel({ authors: ["github:qwenny"] }), fromGithub, onItsaplan)).toBe(
+      true,
+    );
+    // And itsaplan's qwenny is not GitHub's on a GitHub project.
+    expect(triggerMatches(onLabel({ authors: ["qwenny"] }), fromItsaplan, onGithub)).toBe(false);
   });
 
   it("turns comments and review requests into triggers, never CodeDen's own comments", () => {

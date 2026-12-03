@@ -7,7 +7,7 @@ import {
   TestTracker,
   type TestTrackerOptions,
 } from "../src/services/trackers/testing/test-tracker";
-import { FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
+import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
 import { createGithubEnv } from "./support/github-env";
 import { type ContractHarness, describeTrackerContract } from "./support/tracker-contract";
 
@@ -49,7 +49,11 @@ describeTrackerContract("ItsaplanTracker (fake itsaplan)", () => {
     return issue.id;
   };
   return {
-    tracker: new ItsaplanTracker({ secrets, fetch: fake.fetch }),
+    tracker: new ItsaplanTracker({
+      secrets,
+      savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+      fetch: fake.fetch,
+    }),
     project: itsaplanProject(fake),
     seed: ({ title, body = "", labels = [], author = "octo" }) => {
       const issue = fake.addIssue({ title, description: body || null, labels, author });

@@ -1,6 +1,7 @@
 import type {
   GithubIssue,
   GithubNewComment,
+  GithubSyncStatus,
   NewEvent,
   Project,
   TrackerIssue,
@@ -10,7 +11,7 @@ import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
 import { diffIssue } from "./github/diff";
-import { unapplied } from "./github/issues";
+import { isCodedenComment, unapplied } from "./github/issues";
 import type { TrackerRegistry } from "./registry";
 import { projectResetKey } from "./source";
 import type { IssueTracker } from "./types";
@@ -94,6 +95,25 @@ export class TrackerSync {
     const run = this.runSync(project).finally(() => this.running.delete(projectId));
     this.running.set(projectId, run);
     return run;
+  }
+
+  /**
+   * The sync state of the project's tracker, in the shape GitHub's sync reports (CDEN-121). A
+   * state saved for another tracker kind (before the project switched) reads as never synced.
+   */
+  status(projectId: string): GithubSyncStatus {
+    const project = this.project(projectId);
+    const tracker = project ? this.deps.trackers.forProject(project) : null;
+    const state = this.deps.store.trackerState(projectId);
+    const current = tracker !== null && state.tracker === tracker.kind;
+    const schedule = this.schedules.get(projectId);
+    return {
+      projectId,
+      lastSyncAt: current ? state.lastSyncAt : null,
+      lastError: current ? state.lastError : null,
+      intervalMs: this.deps.intervalMs ?? 60_000,
+      nextSyncAt: schedule ? new Date(Math.max(schedule.nextAt, this.now())).toISOString() : null,
+    };
   }
 
   /**
@@ -204,10 +224,15 @@ export class TrackerSync {
       schedule.nextAt =
         this.now() + Math.min(interval * 2 ** (schedule.failures - 1), MAX_BACKOFF_MS);
       const state = this.deps.store.trackerState(project.id);
-      if (state.tracker) {
+      const kind = this.deps.trackers.forProject(project)?.kind ?? state.tracker;
+      if (kind) {
+        // A first sync that fails is recorded too (CDEN-121): without a baseline the next poll
+        // imports from scratch whatever the cursor says, so a state for this kind is safe to keep.
+        const own = state.tracker === kind;
         this.deps.store.saveTrackerState(project.id, {
-          ...state,
-          tracker: state.tracker,
+          tracker: kind,
+          cursor: own ? state.cursor : null,
+          baselineAt: own ? state.baselineAt : null,
           lastSyncAt: this.isoNow(),
           lastError: errorMessage(error),
         });
@@ -232,10 +257,11 @@ export class TrackerSync {
       const prev = this.deps.store.issue(project.id, payload.issue.number);
       try {
         const listed = await tracker.newComments(project, payload.issue, prev?.comments ?? 0);
-        // The tracker interface doesn't say which comments CodeDen wrote yet (CDEN-3).
+        // The adapter says which comments CodeDen wrote (itsaplan: by the mapped agent's user
+        // id, FR-ID3); where it doesn't, the marker in the body does.
         payload.comments = listed
           .slice(-MAX_NEW_COMMENTS)
-          .map((c) => ({ ...c, fromCodeden: false }));
+          .map((c) => ({ ...c, fromCodeden: c.fromCodeden ?? isCodedenComment(c.body) }));
       } catch (error) {
         this.deps.log?.(`tracker sync: comments of ${payload.issue.key}: ${errorMessage(error)}`);
       }

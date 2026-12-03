@@ -13,6 +13,7 @@ import { checks, mockIssues, mockPrs, searchPrChecksLater } from "./fixtures/git
 import { mockPrDiff } from "./fixtures/github-pr-diffs";
 import { makeSession } from "./fixtures/helpers";
 import { uid } from "./live";
+import { mockTrackerIssues } from "./tracker-issues";
 import type { MockWorld } from "./world";
 
 const delay = <T>(value: T, ms = 120): Promise<T> =>
@@ -56,6 +57,7 @@ function summary(s: Session): WorkSummary {
 
 /** Orchestration, conflicts and GitHub for the mock client. */
 export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationParts {
+  const trackerIssues = mockTrackerIssues(world, connection, mockIssues);
   const roleSession = (role: "orchestrator" | "pm", projectId: string | null) =>
     world.snapshot.sessions.find(
       (s) =>
@@ -201,26 +203,14 @@ export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationPa
     },
     github: {
       connection: () => delay(connection),
-      issues: (projectId) =>
-        delay({
-          connection,
-          sync: null,
-          issues: mockIssues.filter((i) => i.projectId === projectId),
-        }),
+      issues: async (projectId) => delay(trackerIssues.list(projectId)),
       prs: (projectId) => delay({ connection, sync: null, prs: prsFor(projectId) }),
       async issue(projectId, number) {
         const found = mockIssues.find((i) => i.projectId === projectId && i.number === number);
         if (!found) throw new Error("Issue not found");
         return delay({ ...found, recentComments: [] });
       },
-      sync: (projectId) =>
-        delay({
-          projectId,
-          lastSyncAt: new Date().toISOString(),
-          lastError: null,
-          intervalMs: 60_000,
-          nextSyncAt: null,
-        }),
+      sync: async (projectId) => delay(trackerIssues.sync(projectId)),
       pr: (id) => delay(prById(id)),
       prDiff: (id) => delay(mockPrDiff(prById(id)), 300),
       merge: () => delay({ merged: true, sha: "9f8e7d6" }),

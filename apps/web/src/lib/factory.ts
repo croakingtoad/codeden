@@ -136,6 +136,11 @@ export function useVision(projectId: string) {
 }
 
 const MODE_ERRORS: Record<string, string> = {
+  code_host_required:
+    "The software and dark factory need a GitHub code host: connect the project to a GitHub repository.",
+  tracker_required:
+    "The software and dark factory need an issue tracker: choose one in the project's settings.",
+  // An older server's code, from before any tracker could run the factory.
   not_a_github_project: "The software and dark factory need a GitHub project.",
   vision_required: "Write and save the vision file first.",
   limits_required: "Set the factory limits first.",

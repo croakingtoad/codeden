@@ -133,6 +133,13 @@ export function secretRoutes(s: AppServices) {
   const keyParam = (raw: string) => {
     const key = SecretKey.safeParse(raw);
     if (!key.success) throw badRequest("Unknown secret", "unknown_secret");
+    // The itsaplan key changes only with its URL test and the trackers' hold (CDEN-107).
+    if (key.data === "itsaplan.token") {
+      throw badRequest(
+        "Change the itsaplan key in Settings → Integrations (/api/integrations/itsaplan)",
+        "itsaplan_use_integration",
+      );
+    }
     return key.data;
   };
   return new Hono()
