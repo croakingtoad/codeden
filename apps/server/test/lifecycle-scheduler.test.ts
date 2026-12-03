@@ -6,6 +6,7 @@ import {
   type TrackerIssue,
 } from "@codeden/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
+import { notFound } from "../src/services/errors";
 import type { NoticeDraft } from "../src/services/orchestration/notices";
 import { LifecycleScheduler } from "../src/services/trackers/lifecycle-scheduler";
 import { TrackerRegistry } from "../src/services/trackers/registry";
@@ -267,6 +268,40 @@ describe("lifecycle scheduler (CDEN-65)", () => {
       expect(notices[1]?.draft).toMatchObject({
         data: { eligible: false, reasons: ["next cycle (Cycle 2)"], by: blocker.key },
       });
+    });
+
+    it("skips a deleted project quietly but logs any other failure to read it (CDEN-244)", async () => {
+      const logs: string[] = [];
+      const withGet = (get: () => Project) =>
+        new LifecycleScheduler({
+          trackers: new TrackerRegistry([tracker]),
+          projects: { get },
+          store: { issues: () => current, phases: () => [C1, C2], prs: () => prs },
+          inbox: { find: () => undefined, put: (item) => item },
+          notify: (draft, wake) => notices.push({ draft, wake }),
+          log: (msg) => logs.push(msg),
+        });
+      const deleted = withGet(() => {
+        throw notFound("No project p1", "project_not_found");
+      });
+      expect(() => deleted.checkPhases("p1")).not.toThrow();
+      const broken = withGet(() => {
+        throw new Error("database is locked");
+      });
+      expect(() => broken.checkPhases("p1")).toThrow("database is locked");
+      const issue = { projectId: "p1", number: 1 } as TrackerIssue;
+      broken.onEvents([
+        { type: "issue.unblocked", payload: { issue, by: "TT-2" } } as unknown as RawEventEnvelope,
+      ]);
+      deleted.onEvents([
+        { type: "issue.unblocked", payload: { issue, by: "TT-2" } } as unknown as RawEventEnvelope,
+      ]);
+      await new Promise((r) => setImmediate(r));
+      expect(logs).toEqual([
+        "lifecycle scheduler: database is locked",
+        "lifecycle scheduler: phase check: database is locked",
+      ]);
+      expect(notices).toHaveLength(0);
     });
 
     it("leaves trackers without a lifecycle alone (GitHub keeps today's behaviour)", async () => {
