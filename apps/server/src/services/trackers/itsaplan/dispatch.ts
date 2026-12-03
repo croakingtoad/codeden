@@ -7,7 +7,7 @@ import {
   type StartSessionRequestInit,
   type UserInput,
 } from "@codeden/contracts";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../../../db/client";
 import { items, itsaplanRuns } from "../../../db/schema";
 import type { EventStore } from "../../../events/store";
@@ -19,11 +19,17 @@ import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunResult, ItsaplanTracker } from "./tracker";
 
 /**
- * What happened to a claimed run (`itsaplan_runs.status`): `pending` until dispatched;
- * `dispatched` once a session, the factory or an actor has it; `answering` while an actor works
- * on a request whose answer is the run's result; `finished` once its result was reported.
+ * What happened to a claimed run (`itsaplan_runs.status`), recorded after each step so a step
+ * that fails later never redoes an earlier one (CDEN-172): `pending` until dispatched; `handed`
+ * once a session or the factory has its issue (the move to started still to do); `replied` once
+ * an epic got its "can't decompose" comment (the result still to report); `dispatched` once
+ * a session, the factory or an actor has it; `answering` while an actor works on a request whose
+ * answer is the run's result; `finished` once its result was reported.
  */
-type RunStatus = "pending" | "dispatched" | "answering" | "finished";
+type RunStatus = "pending" | "handed" | "replied" | "dispatched" | "answering" | "finished";
+
+/** Runs with a step still to do on the next tick. */
+const OPEN: RunStatus[] = ["pending", "handed", "replied"];
 
 /** Ties an actor's turn to the run it answers, as `askMarker` does for `ask_pm`. */
 const runMarker = (runId: number) => `(itsaplan run ${runId})`;
@@ -37,7 +43,6 @@ export interface ItsaplanDispatchDeps {
   projects: () => Project[];
   settings: () => Settings;
   tracker: () => Pick<ItsaplanTracker, "finishRun" | "runIssue" | "comment" | "issueUrl">;
-  pending: () => ItsaplanClaimedRun[];
   sessions: { start(req: StartSessionRequestInit): Promise<unknown> };
   factory: {
     queueIssue(
@@ -84,9 +89,15 @@ export class ItsaplanRunDispatch {
     this.unsubscribe = null;
   }
 
-  /** Dispatch every pending run; resolves when all are handed over. */
+  /** Take every open run one step on (oldest first); resolves when all tried. */
   async tick(): Promise<void> {
-    await Promise.all(this.deps.pending().map((run) => this.dispatchOnce(run)));
+    const open = this.deps.db
+      .select()
+      .from(itsaplanRuns)
+      .where(inArray(itsaplanRuns.status, OPEN))
+      .orderBy(asc(itsaplanRuns.claimedAt), asc(itsaplanRuns.runId))
+      .all();
+    await Promise.all(open.map((run) => this.dispatchOnce(run)));
   }
 
   /** An actor's turn ended: the runs it answered (by marker) are finished with its answer. */
@@ -113,7 +124,7 @@ export class ItsaplanRunDispatch {
     try {
       await this.dispatch(run);
     } catch (error) {
-      // Left pending: the next tick tries again (itsaplan hands it out again if the lease ends).
+      // Left at its last step: the next tick does the rest (never a step done already).
       this.deps.log?.(`itsaplan: dispatching run ${run.runId} failed: ${errorMessage(error)}`);
     } finally {
       this.inFlight.delete(key);
@@ -141,11 +152,31 @@ export class ItsaplanRunDispatch {
     if (run.trigger === "mention") return this.request(run, route, ref.key, MENTION);
     if (!WORK_TRIGGERS.has(run.trigger)) return this.request(run, route, ref.key);
 
-    const found = await this.deps.tracker().runIssue(project, issue.number);
+    const epicReply = `${ref.key} has subtasks, so it is an epic. CodeDen can't decompose an epic yet: delegate its subtasks one by one instead.`;
+    if (run.status === "replied") return this.finish(run, { status: "success", output: epicReply });
+    if (run.status === "pending") await this.handOver(run, project, ref, epicReply);
+    // `replied` now if it was an epic; else handed over, so only the move is left.
+    if (this.statusOf(run) === "replied") {
+      return this.finish(run, { status: "success", output: epicReply });
+    }
+    await this.deps.statusMoves.move(project, ref, "started", {
+      onlyFrom: ["backlog", "unstarted"],
+    });
+    this.setStatus(run, "dispatched");
+  }
+
+  /** The one side effect of a delegated issue: the epic reply, or a session / factory item. */
+  private async handOver(
+    run: ItsaplanClaimedRun,
+    project: Project,
+    ref: { number: number; key: string },
+    epicReply: string,
+  ): Promise<void> {
+    const found = await this.deps.tracker().runIssue(project, ref.number);
     if (found.parent) {
-      const text = `${ref.key} has subtasks, so it is an epic. CodeDen can't decompose an epic yet: delegate its subtasks one by one instead.`;
-      await this.deps.tracker().comment(project, ref, text);
-      return this.finish(run, { status: "success", output: text });
+      await this.deps.tracker().comment(project, ref, epicReply);
+      this.setStatus(run, "replied");
+      return;
     }
     const url = this.deps.tracker().issueUrl(project, ref);
     if (isFactoryMode(project.autonomyMode)) {
@@ -164,10 +195,15 @@ export class ItsaplanRunDispatch {
         input: { ...framed(run), from: "codeden" },
       });
     }
-    await this.deps.statusMoves.move(project, ref, "started", {
-      onlyFrom: ["backlog", "unstarted"],
-    });
-    this.setStatus(run, "dispatched");
+    this.setStatus(run, "handed");
+  }
+
+  private statusOf(run: ItsaplanClaimedRun): string | undefined {
+    return this.deps.db
+      .select({ status: itsaplanRuns.status })
+      .from(itsaplanRuns)
+      .where(and(eq(itsaplanRuns.baseUrl, run.baseUrl), eq(itsaplanRuns.runId, run.runId)))
+      .get()?.status;
   }
 
   /**

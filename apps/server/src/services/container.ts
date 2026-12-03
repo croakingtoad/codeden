@@ -495,7 +495,6 @@ export function createServices(opts: ServicesOptions): AppServices {
     projects: () => projects.list(),
     settings: () => opts.settings.get(),
     tracker: () => itsaplanTrackerOf(trackers),
-    pending: () => itsaplanRunner.pending(),
     sessions,
     factory,
     statusMoves,

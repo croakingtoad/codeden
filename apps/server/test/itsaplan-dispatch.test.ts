@@ -35,6 +35,53 @@ let queued: Array<{ projectId: string; key: string; title: string }>;
 let sent: Array<{ role: string; projectId: string | null; text: string }>;
 let runner: ItsaplanRunner;
 let dispatch: ItsaplanRunDispatch;
+/** How many of the next calls of each later step throw, as a 5xx from itsaplan would. */
+let failNext: { move: number; finishRun: number };
+
+/** A dispatcher over the test's database; a new one is CodeDen after a restart. */
+function makeDispatch(): ItsaplanRunDispatch {
+  const failing = (step: keyof typeof failNext) => {
+    if (failNext[step] > 0) {
+      failNext[step]--;
+      throw new Error(`itsaplan answered 503 (${step})`);
+    }
+  };
+  return new ItsaplanRunDispatch({
+    db: database.db,
+    projects: () => projects,
+    settings: () => settings,
+    tracker: () => ({
+      runIssue: (project, number) => tracker.runIssue(project, number),
+      comment: (project, ref, body) => tracker.comment(project, ref, body),
+      issueUrl: (project, ref) => tracker.issueUrl(project, ref),
+      finishRun: async (project, runId, result) => {
+        failing("finishRun");
+        return tracker.finishRun(project, runId, result);
+      },
+    }),
+    sessions: {
+      start: async (req) => {
+        starts.push(req);
+        return { status: "started", sessionId: "s-1" };
+      },
+    },
+    factory: {
+      queueIssue: async (projectId, issue) => {
+        queued.push({ projectId, key: issue.key, title: issue.title });
+      },
+    },
+    // The real move: the tracker's status write, as `TrackerStatusMoves.move` makes it.
+    statusMoves: {
+      move: async (project, ref, status, opts) => {
+        failing("move");
+        return (await tracker.setStatus(project, ref, status, opts)) ? "moved" : "unchanged";
+      },
+    },
+    sendToRole: async (role, projectId, input: UserInput) => {
+      sent.push({ role, projectId, text: input.text });
+    },
+  });
+}
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "codeden-itsaplan-dispatch-"));
@@ -58,32 +105,8 @@ beforeEach(async () => {
     claim: (project) => tracker.claimRun(project),
     enabled: () => true,
   });
-  dispatch = new ItsaplanRunDispatch({
-    db: database.db,
-    projects: () => projects,
-    settings: () => settings,
-    tracker: () => tracker,
-    pending: () => runner.pending(),
-    sessions: {
-      start: async (req) => {
-        starts.push(req);
-        return { status: "started", sessionId: "s-1" };
-      },
-    },
-    factory: {
-      queueIssue: async (projectId, issue) => {
-        queued.push({ projectId, key: issue.key, title: issue.title });
-      },
-    },
-    // The real move: the tracker's status write, as `TrackerStatusMoves.move` makes it.
-    statusMoves: {
-      move: async (project, ref, status, opts) =>
-        (await tracker.setStatus(project, ref, status, opts)) ? "moved" : "unchanged",
-    },
-    sendToRole: async (role, projectId, input: UserInput) => {
-      sent.push({ role, projectId, text: input.text });
-    },
-  });
+  failNext = { move: 0, finishRun: 0 };
+  dispatch = makeDispatch();
 });
 
 afterEach(async () => {
@@ -244,6 +267,79 @@ describe("ItsaplanRunDispatch", () => {
       }),
     ]);
     expect(status(13)).toBe("finished");
+  });
+
+  describe("when a later step fails (CDEN-172)", () => {
+    it("starts one session when the move to started fails, and moves it on a later tick", async () => {
+      failNext.move = 1;
+      const issue = fake.addIssue({ title: "Fix the login" });
+      await claimAndDispatch({
+        id: 20,
+        trigger: "delegation",
+        issueIdentifier: `${fake.projectKey}-${issue.sequenceNumber}`,
+      });
+      expect(starts).toHaveLength(1);
+      expect(status(20)).toBe("handed");
+      expect(columnState(issue.sequenceNumber)).toBe("backlog");
+
+      // A restart in between: the step is read back from the run's row.
+      dispatch = makeDispatch();
+      await dispatch.tick();
+      await dispatch.tick();
+      expect(starts).toHaveLength(1);
+      expect(columnState(issue.sequenceNumber)).toBe("started");
+      expect(status(20)).toBe("dispatched");
+    });
+
+    it("queues one factory item when the move to started fails", async () => {
+      failNext.move = 2;
+      projects = [{ ...projects[0], autonomyMode: "software_factory" } as Project];
+      const issue = fake.addIssue({ title: "Add export" });
+      await claimAndDispatch({
+        id: 21,
+        trigger: "status",
+        issueIdentifier: `${fake.projectKey}-${issue.sequenceNumber}`,
+      });
+      await dispatch.tick();
+      expect(status(21)).toBe("handed");
+      await dispatch.tick();
+      expect(queued).toHaveLength(1);
+      expect(columnState(issue.sequenceNumber)).toBe("started");
+      expect(status(21)).toBe("dispatched");
+    });
+
+    it("posts one epic reply when reporting the result fails, and reports it later", async () => {
+      failNext.finishRun = 1;
+      const parent = fake.addIssue({ title: "Epic" });
+      const child = fake.addIssue({ title: "Part" });
+      fake.touch(child.id, (i) => {
+        i.parentId = parent.id;
+      });
+      await claimAndDispatch({
+        id: 22,
+        trigger: "delegation",
+        issueIdentifier: `${fake.projectKey}-${parent.sequenceNumber}`,
+      });
+      expect(status(22)).toBe("replied");
+      expect(fake.runResults).toEqual([]);
+
+      dispatch = makeDispatch();
+      await dispatch.tick();
+      await dispatch.tick();
+      expect(comments(parent.id)).toHaveLength(1);
+      expect(fake.runResults).toEqual([expect.objectContaining({ runId: 22, status: "success" })]);
+      expect(status(22)).toBe("finished");
+    });
+
+    it("reports an unmapped project's failure later, with nothing else done", async () => {
+      failNext.finishRun = 1;
+      await claimAndDispatch({ id: 23, trigger: "delegation", issueIdentifier: "OTHER-3" });
+      expect(status(23)).toBe("pending");
+      await dispatch.tick();
+      expect(fake.runResults).toEqual([expect.objectContaining({ runId: 23, status: "failed" })]);
+      expect(starts).toEqual([]);
+      expect(sent).toEqual([]);
+    });
   });
 
   describe("a run with no issue", () => {
