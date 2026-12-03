@@ -65,7 +65,7 @@ function briefs(): Record<string, string> {
     }),
     pm: rolePrompt("pm"),
     orchestrator: rolePrompt("orchestrator"),
-    agent: agentPrompt(agent, { kind: "github" }),
+    agent: agentPrompt(agent, { kind: "github", tracker: { kind: "github" } }),
   };
 }
 

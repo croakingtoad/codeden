@@ -141,6 +141,13 @@ export type AutomationListItem = z.infer<typeof AutomationListItem>;
 export const AutomationFileError = z.object({ path: z.string(), message: z.string() });
 export type AutomationFileError = z.infer<typeof AutomationFileError>;
 
+/**
+ * `GET /api/automations/templates?projectId=`: with a project, only the templates it can run
+ * (the code host and tracker they need, `templateNeeds`); without one, every template.
+ */
+export const ListTemplatesQuery = z.object({ projectId: Id.optional() });
+export type ListTemplatesQuery = z.infer<typeof ListTemplatesQuery>;
+
 /** `GET /api/automations?projectId=`. */
 export const ListAutomationsQuery = z.object({ projectId: Id.optional() });
 export type ListAutomationsQuery = z.infer<typeof ListAutomationsQuery>;

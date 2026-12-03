@@ -30,7 +30,7 @@ You are running the scheduled **dependency update** of {{project.name}} ({{date}
 
 ## 3. Deliver
 - Open one pull request with `create_pull_request` titled `chore(deps): weekly dependency updates`. The body has a table of package, from, to, and type (patch/minor/security), the commands you ran and their results, and a "Not updated" section with the reason for each skipped package. Attach the test output with `attach_evidence`.
-- For each major update worth doing and each package that broke the tests, open (or update, if one exists) a GitHub issue with `gh issue create` labelled `dependencies`, containing the breaking changes, the affected files and a suggested migration plan.
+- For each major update worth doing and each package that broke the tests, if the project has an issue tracker (the `create_issue` tool is listed), file an issue with `create_issue` labelled `dependencies`, containing the breaking changes, the affected files and a suggested migration plan. Look for an existing one first with `list_issues`; if one is open, update it with `comment_on_issue` instead. Without a tracker, put them in the PR's "Not updated" section.
 - If nothing is outdated, do not open a PR.
 
 ## 4. Finish

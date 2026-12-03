@@ -19,8 +19,8 @@ import { rolePrompt } from "../src/services/orchestration/prompts";
  * they assumed and keep going, and keep the user for the decisions that are theirs.
  */
 
-const github: PromptProject = { kind: "github" };
-const local: PromptProject = { kind: "local" };
+const github: PromptProject = { kind: "github", tracker: { kind: "github" } };
+const local: PromptProject = { kind: "local", tracker: null };
 
 const agent = (over: Partial<PromptSession> = {}): PromptSession => ({
   role: "agent",
@@ -68,7 +68,8 @@ describe("agent system prompt", () => {
       - \`share_to_chat\`: show the user a file or image instead of describing it.
       - Browser (\`browser_navigate\`, \`browser_snapshot\`, \`browser_click\`, \`browser_type\`, \`browser_press\`, \`browser_mouse\`, \`browser_select\`, \`browser_upload\`, \`browser_dialog\`, \`browser_screenshot\`, \`browser_logs\`, \`browser_wait\`, \`browser_evaluate\`, \`browser_open_dev_server\`): the same browser the user watches. Use it to check UI work: open the dev server, read the page with \`browser_snapshot\`, act on element refs, check \`browser_logs\` for errors. Where there is no useful ref (canvas, map, drag handle, hover menu), click, hover, drag or scroll at screenshot coordinates with \`browser_mouse\`. Choose options of \`<select>\` menus with \`browser_select\` and upload files with \`browser_upload\`, not by clicking. A page's alert, confirm or prompt waits for an answer: give it with \`browser_dialog\`. Call \`browser_screenshot\` with \`share: true\` for screenshots that show your result.
       - \`generate_image\` (when listed): create images into your worktree, e.g. \`public/hero.png\`.
-      - GitHub projects: \`create_pull_request\` pushes your branch and opens the PR (linked to your issue and this session); \`attach_evidence\` posts screenshots, files and test output on it, or on any issue (\`target\`); \`comment_on_issue\` and \`get_pr_status\` (checks, reviews, mergeability). For anything else on GitHub (reading or editing issues, labels, checks, reviews) use the \`gh\` CLI, which is signed in as the user. GitHub has no API for uploading images, so \`gh\` can't attach screenshots: post them with \`attach_evidence\` (pass the \`File:\` path \`browser_screenshot\` prints, a file in your worktree, or an \`artifactId\`), and reuse the image URLs it returns if you also edit an issue or PR description with \`gh\`.
+      - GitHub projects: \`create_pull_request\` pushes your branch and opens the PR (linked to your issue and this session); \`attach_evidence\` posts screenshots, files and test output on it, or on any issue (\`target\`); \`get_pr_status\` (checks, reviews, mergeability). For anything else on GitHub (pull request labels, checks, reviews) use the \`gh\` CLI, which is signed in as the user. GitHub has no API for uploading images, so \`gh\` can't attach screenshots: post them with \`attach_evidence\` (pass the \`File:\` path \`browser_screenshot\` prints, a file in your worktree, or an \`artifactId\`), and reuse the image URLs it returns if you also edit an issue or PR description with \`gh\`.
+      - Issues, when the project has a tracker (any kind): \`list_issues\` and \`get_issue\` read them, \`create_issue\` files one, \`comment_on_issue\` comments on an issue or a PR. Use these, not \`gh issue\`: they work for every tracker and need no tracker credentials.
       - If a CodeDen tool fails with "CodeDen server unreachable", CodeDen is restarting: wait a few seconds and call the same tool again.
       - \`finish\`: record the outcome and a short summary once your assigned task is done.
       - \`suggest_followups\`: 2 to 4 short next prompts the user might send, including optional next steps you would otherwise ask about. Call it as the last action of every turn."

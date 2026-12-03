@@ -14,6 +14,7 @@ import {
   type ImportAutomationsResponse,
   ListAutomationRunsQuery,
   ListAutomationsQuery,
+  ListTemplatesQuery,
   RunAutomationRequest,
   SetAutomationEnabledRequest,
   StarterSetRequest,
@@ -27,6 +28,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { zipAutomations } from "../services/automations/import";
 import { exportAutomation } from "../services/automations/markdown";
+import { templateFits } from "../services/automations/sources";
 import type { AppServices } from "../services/container";
 import { jsonBody, queryOf } from "./validate";
 
@@ -59,7 +61,13 @@ export function automationRoutes(s: AppServices) {
       a.refresh();
       return c.json(itemOf(s, created), 201);
     })
-    .get("/templates", (c) => c.json(a.sources.templates()))
+    .get("/templates", queryOf(ListTemplatesQuery), (c) => {
+      const { projectId } = c.req.valid("query");
+      const templates = a.sources.templates();
+      if (!projectId) return c.json(templates);
+      const project = s.projects.get(projectId);
+      return c.json(templates.filter((t) => templateFits(t, project)));
+    })
     .get("/export", queryOf(ExportAutomationsQuery), (c) => {
       const { projectId } = c.req.valid("query");
       const list = a.list(projectId).automations.map((i) => i.automation);

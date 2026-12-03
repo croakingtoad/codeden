@@ -34,9 +34,9 @@ Discard anything you cannot point to in the code. Rate each confirmed finding: c
 
 ## 3. Act on the findings
 - **Small, safe fixes** (an obvious missing escape, a dependency patch bump with no breaking changes, a flag): fix them on your branch, add or update a test that proves the fix, run the test suite, and open one pull request with `create_pull_request`. The PR body lists each fix with the file, the risk and how it was verified.
-- **Everything else:** if the project is on GitHub, open one issue per finding with `gh issue create` using the label `security` (create it if missing). Each issue has: severity, affected files with line numbers, the exploit scenario, and a suggested fix. Do not include working exploit code or full secrets. Before creating an issue, search open issues (`gh issue list --search`) to avoid duplicates.
+- **Everything else:** if the project has an issue tracker (the `create_issue` tool is listed), file one issue per finding with `create_issue` using the label `security`. Each issue has: severity, affected files with line numbers, the exploit scenario, and a suggested fix. Do not include working exploit code or full secrets. Before creating an issue, search open issues with `list_issues` to avoid duplicates; add new evidence to an open one with `comment_on_issue`.
 - Attach the audit command output as evidence with `attach_evidence` on the PR when you open one.
-- If the project has no GitHub remote, put the findings in your final summary instead.
+- If the project has no issue tracker, put the findings in your final summary instead.
 
 ## 4. Finish
 Call `finish` with outcome `success` (or `partial` if a tool could not run), a summary listing counts by severity, and links to every issue and PR you created. If nothing was found, say which areas you checked so the next audit can go deeper elsewhere.

@@ -6,6 +6,7 @@ import {
   AutomationListResponse,
   CreateAutomationRequest,
   hasIssueTracker,
+  ListTemplatesQuery,
   RunAutomationResponse,
   TriageDecisionResponse,
   TriagePolicy,
@@ -166,5 +167,14 @@ describe("automations API (§10)", () => {
         start: null,
       }).start,
     ).toBeNull();
+  });
+});
+
+describe("ListTemplatesQuery", () => {
+  it("round-trips with and without a project", () => {
+    for (const q of [{}, { projectId: "p1" }]) {
+      expect(ListTemplatesQuery.parse(JSON.parse(JSON.stringify(q)))).toEqual(q);
+    }
+    expect(ListTemplatesQuery.safeParse({ projectId: "" }).success).toBe(false);
   });
 });
