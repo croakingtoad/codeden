@@ -6,8 +6,16 @@ import type {
   BreakdownRevision,
   Project,
 } from "@codeden/contracts";
+import { breakdownProposals } from "../../db/schema";
 import type { AppServices } from "../container";
 import { badRequest, conflict, errorMessage, notFound, ServiceError } from "../errors";
+import {
+  applyRevision,
+  BreakdownApplyStopped,
+  type BreakdownServices,
+  oneAtATime,
+  stoppedText,
+} from "./breakdown-apply";
 import { appliedMessage, appliedRevision, breakdownRevisions, decideRevision } from "./breakdowns";
 import type { IssueTracker } from "./types";
 
@@ -19,10 +27,8 @@ import type { IssueTracker } from "./types";
  * the edited source). A dark factory approves by itself and records it as a factory decision.
  */
 
-export type BreakdownServices = Pick<
-  AppServices,
-  "db" | "store" | "inbox" | "trackers" | "projects" | "orchestration" | "factory"
->;
+export type { BreakdownServices };
+export { BreakdownApplyStopped, stoppedText };
 
 /** The inbox item of an issue's breakdown; every revision reuses it. */
 export const breakdownInboxId = (projectId: string, issueKey: string) =>
@@ -88,71 +94,6 @@ function closeInbox(s: BreakdownServices, project: Project, issueKey: string, no
   if (open?.status === "open") s.inbox.close(open, "resolved", { note });
 }
 
-/** What a stopped approval left behind, in words: which children exist and what is missing. */
-export function stoppedText(
-  proposal: Pick<BreakdownProposal, "issueKey" | "children">,
-  createdKeys: string[],
-  error: string,
-): string {
-  const total = proposal.children.length;
-  const created =
-    createdKeys.length > 0
-      ? `created ${createdKeys.length} of ${total} children (${createdKeys.join(", ")})`
-      : `created none of its ${total} children`;
-  return `The approval ${created}, then the tracker failed: ${error}. The other ${total - createdKeys.length} were not created. CodeDen can't resume a stopped approval yet: create the rest under ${proposal.issueKey} in the tracker.`;
-}
-
-/**
- * Create an approved revision's children in the tracker, in order, under the issue; each
- * `blockedBy` names the keys of the siblings created before it. The approval is recorded first,
- * so a second approval of the same revision is refused, then again with the keys created. When
- * the tracker fails part way, that record carries its error (`applyError`, CDEN-246) and this
- * throws a 502 saying which children exist.
- */
-async function applyRevision(
-  s: BreakdownServices,
-  project: Project,
-  tracker: IssueTracker,
-  proposal: BreakdownProposal,
-  by: BreakdownDecision["by"],
-): Promise<string[]> {
-  const at = new Date().toISOString();
-  const approved = { state: "approved", by, at, feedback: null } as const;
-  decideRevision(s.store, proposal, { ...approved, createdKeys: [] });
-  const keys: string[] = [];
-  try {
-    for (const child of proposal.children) {
-      const created = await tracker.createIssue(project, {
-        title: child.title,
-        body: child.body,
-        labels: [],
-        type: child.type ?? undefined,
-        parent: proposal.issueKey,
-        phase: child.phase ?? undefined,
-        blockedBy: child.blockedBy.map((i) => keys[i]).filter((k): k is string => !!k),
-        checklist: child.checklist,
-      });
-      keys.push(created.key);
-    }
-  } catch (error) {
-    const applyError = errorMessage(error) || "unknown error";
-    decideRevision(s.store, proposal, { ...approved, createdKeys: keys, applyError });
-    throw new BreakdownApplyStopped(stoppedText(proposal, keys, applyError), keys);
-  }
-  decideRevision(s.store, proposal, { ...approved, createdKeys: keys });
-  return keys;
-}
-
-/** An approval that stopped part way: the message says which children exist (CDEN-246). */
-export class BreakdownApplyStopped extends ServiceError {
-  constructor(
-    message: string,
-    readonly createdKeys: string[],
-  ) {
-    super(502, "breakdown_apply_failed", message);
-  }
-}
-
 /**
  * Route a proposal the PM just stored (FR-L8 mode rule): a dark factory approves it and records
  * the decision, including an approval that stopped part way; every other mode puts it in the
@@ -179,7 +120,10 @@ export async function routeProposal(
     "A dark factory approves breakdowns by itself. To change it, edit the children in the tracker.";
   let createdKeys: string[];
   try {
-    createdKeys = await applyRevision(s, project, tracker, proposal, "factory");
+    const approval = { by: "factory" as const, at: new Date().toISOString(), createdKeys: [] };
+    createdKeys = await oneAtATime(s, project, proposal.issueKey, () =>
+      applyRevision(s, project, tracker, proposal, approval, false),
+    );
   } catch (error) {
     if (error instanceof BreakdownApplyStopped) {
       s.factory.recordProjectDecision(project.id, {
@@ -231,44 +175,92 @@ export async function decideBreakdown(
       "breakdown_changed",
     );
   }
-  if (latest.decision?.applyError) {
+  if (req.decision === "resume") {
+    if (!resumable(latest)) {
+      throw conflict(
+        `Revision ${latest.revision} of ${issueKey}'s breakdown has no stopped approval to resume`,
+        "breakdown_not_pending",
+      );
+    }
+  } else if (latest.decision?.applyError) {
     throw conflict(
       stoppedText(latest, latest.decision.createdKeys, latest.decision.applyError),
       "breakdown_apply_failed",
     );
-  }
-  if (!NEXT[latest.decision?.state ?? "none"].includes(req.decision)) {
+  } else if (!NEXT[latest.decision?.state ?? "none"].includes(req.decision)) {
     throw conflict(
       `Revision ${latest.revision} of ${issueKey}'s breakdown is ${latest.decision?.state}; it can't be ${req.decision}`,
       "breakdown_not_pending",
     );
   }
   // One decision per issue at a time: a second one, on any revision, waits for the first to end.
-  const deciding = inFlight(s);
-  const lock = `${project.id}#${issueKey}`;
-  if (deciding.has(lock)) {
-    throw conflict(
-      `A decision on ${issueKey}'s breakdown is still being carried out: wait for it, then decide again`,
-      "breakdown_busy",
-    );
-  }
-  deciding.add(lock);
-  try {
-    await decide(s, project, tracker, latest, req);
-  } finally {
-    deciding.delete(lock);
-  }
+  await oneAtATime(s, project, issueKey, () => decide(s, project, tracker, latest, req));
   return { issueKey, revisions: breakdownRevisions(s.db, project.id, issueKey) };
 }
 
-/** The issues with a decision being carried out, per server (keyed by its event store). */
-const decidingByStore = new WeakMap<BreakdownServices["store"], Set<string>>();
-function inFlight(s: BreakdownServices): Set<string> {
-  const known = decidingByStore.get(s.store);
-  if (known) return known;
-  const set = new Set<string>();
-  decidingByStore.set(s.store, set);
-  return set;
+/**
+ * An approval that stopped part way: the tracker failed (`applyError`), or a restart cut it short
+ * (approved, not every child recorded, no error). While an apply runs it looks the same; the
+ * per-issue lock refuses a resume of that one.
+ */
+function resumable(r: BreakdownRevision): boolean {
+  const d = r.decision;
+  return d?.state === "approved" && (!!d.applyError || d.createdKeys.length < r.children.length);
+}
+
+/**
+ * Create an approved revision's children, or resume them; the card closes only once every child
+ * exists, and a stop keeps it open saying what is missing and that it can be resumed.
+ */
+async function carryOut(
+  s: BreakdownServices,
+  project: Project,
+  tracker: IssueTracker,
+  latest: BreakdownRevision,
+  approval: Pick<BreakdownDecision, "by" | "at" | "createdKeys">,
+  resume: boolean,
+): Promise<void> {
+  try {
+    await applyRevision(s, project, tracker, latest, approval, resume);
+  } catch (error) {
+    if (error instanceof BreakdownApplyStopped) {
+      putInbox(s, project, tracker, latest, {
+        title: `Approval stopped part way: ${latest.issueKey}`,
+        body: `${error.message}\n\n${proposalText(latest)}`,
+      });
+    }
+    throw error;
+  }
+  closeInbox(s, project, latest.issueKey, "Approved");
+}
+
+/**
+ * At startup, resume the approvals a restart cut short (NFR-5): nothing is in flight yet, and the
+ * children already under each epic are found, so none is created twice. One the tracker stopped
+ * (`applyError`) waits for a person to resume it from the card, so a failing tracker isn't retried
+ * on every start. Errors are logged; the card says what is missing.
+ */
+export async function resumeInterruptedApprovals(
+  s: BreakdownServices,
+  log: (msg: string) => void = () => undefined,
+): Promise<void> {
+  for (const row of s.db.select().from(breakdownProposals).all()) {
+    const d = row.decision;
+    if (d?.state !== "approved" || d.applyError || d.createdKeys.length >= row.children.length) {
+      continue;
+    }
+    try {
+      const project = s.projects.get(row.projectId);
+      const tracker = hierarchyTracker(s, project);
+      if (!tracker) continue;
+      const latest = { ...row, decision: d, superseded: false };
+      await oneAtATime(s, project, row.issueKey, () =>
+        carryOut(s, project, tracker, latest, d, true),
+      );
+    } catch (error) {
+      log(`breakdown of ${row.issueKey}: resume after restart stopped: ${errorMessage(error)}`);
+    }
+  }
 }
 
 async function decide(
@@ -297,22 +289,13 @@ async function decide(
   };
   const replan = `Call plan_epic with number ${issueNumber} to read it again with its earlier revisions, then call it with the revised children: the new revision goes back to the inbox.`;
   switch (req.decision) {
-    case "approve": {
-      // The card closes only once every child exists; a stop keeps it open, saying what is missing.
-      try {
-        await applyRevision(s, project, tracker, latest, "user");
-      } catch (error) {
-        if (error instanceof BreakdownApplyStopped) {
-          putInbox(s, project, tracker, latest, {
-            title: `Approval stopped part way: ${issueKey}`,
-            body: `${error.message}\n\n${proposalText(latest)}`,
-          });
-        }
-        throw error;
-      }
-      closeInbox(s, project, issueKey, "Approved");
+    case "approve":
+      await carryOut(s, project, tracker, latest, { by: "user", at, createdKeys: [] }, false);
       return;
-    }
+    case "resume":
+      // Resumed as approved then: same approver and time; the stored keys until the tracker is read.
+      if (latest.decision) await carryOut(s, project, tracker, latest, latest.decision, true);
+      return;
     case "request_changes": {
       const quoted = req.feedback
         .split("\n")

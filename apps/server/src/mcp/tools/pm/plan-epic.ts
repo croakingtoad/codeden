@@ -66,6 +66,26 @@ export const planEpic = defineTool({
     );
     const key = issue.key;
     if (children) {
+      // Each child's cycle must be one of the project's (CDEN-189): an unknown one is refused
+      // here, before it is stored or shown for approval, rather than failing the tracker write.
+      if (children.some((c) => c.phase !== null)) {
+        const cycles =
+          tracker.capabilities.phases && tracker.listPhases
+            ? await tracker.listPhases(project)
+            : [];
+        const ids = new Set(cycles.map((p) => p.id));
+        const unknown = children.flatMap((c, i) =>
+          c.phase === null || ids.has(c.phase)
+            ? []
+            : [`child ${i} ("${c.title}") names cycle ${c.phase}`],
+        );
+        if (unknown.length > 0) {
+          const known = cycles.map((p) => `${p.id} (${p.name})`).join(", ") || "none";
+          throw new ToolError(
+            `Unknown cycle: ${unknown.join("; ")}. The project's cycles are: ${known}. Use one of their ids, or null for no cycle. Nothing was stored.`,
+          );
+        }
+      }
       // Refused once a revision is approved (CDEN-247): the children are created at most once.
       const proposal = toolError(() =>
         proposeBreakdown(services, {

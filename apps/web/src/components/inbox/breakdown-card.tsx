@@ -71,7 +71,10 @@ function decidedText(revision: BreakdownRevision): string | null {
           d.createdKeys.length > 0
             ? `created ${d.createdKeys.length} of ${total} children (${d.createdKeys.join(", ")})`
             : `created none of its ${total} children`;
-        return `Approved ${when}, but it stopped: it ${made}, then the tracker failed (${d.applyError}). The other ${total - d.createdKeys.length} were not created and CodeDen can't resume a stopped approval yet: create them in the tracker.`;
+        return `Approved ${when}, but it stopped: it ${made}, then the tracker failed (${d.applyError}). The other ${total - d.createdKeys.length} were not created: Resume creates them, and none is created twice.`;
+      }
+      if (d.createdKeys.length < revision.children.length) {
+        return `Approved ${when}, but it didn't finish (CodeDen stopped while creating the children): Resume creates the missing ones, and none is created twice.`;
       }
       return d.by === "factory"
         ? `Approved by the dark factory ${when}.`
@@ -101,7 +104,13 @@ function Proposal({
   }
   const before = revisions.at(-2);
   const editing = latest.decision?.state === "editing";
-  const waiting = item.status === "open" && !latest.superseded && (!latest.decision || editing);
+  const open = item.status === "open" && !latest.superseded;
+  const waiting = open && (!latest.decision || editing);
+  const d = latest.decision;
+  const stopped =
+    open &&
+    d?.state === "approved" &&
+    (!!d.applyError || d.createdKeys.length < latest.children.length);
   const decided = decidedText(latest);
   return (
     <>
@@ -139,13 +148,22 @@ function Proposal({
         />
       ) : (
         <p className="flex items-start gap-2 text-2xs text-muted-foreground">
-          {latest.decision?.state === "approved" && !latest.decision.applyError ? (
+          {latest.decision?.state === "approved" && !stopped ? (
             <Check className="mt-px size-3.5 shrink-0 text-status-done" />
           ) : (
             <MessageSquareWarning className="mt-px size-3.5 shrink-0 text-status-waiting" />
           )}
           <span data-testid="breakdown-decided">{decided ?? "Resolved."}</span>
         </p>
+      )}
+      {stopped && (
+        <BreakdownDecisionControls
+          projectId={latest.projectId}
+          epic={epic}
+          revision={latest.revision}
+          editing={false}
+          stopped
+        />
       )}
     </>
   );

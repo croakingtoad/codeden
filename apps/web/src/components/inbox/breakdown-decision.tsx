@@ -5,7 +5,7 @@ import {
   type IssueRef,
 } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, PencilLine, SquarePen } from "lucide-react";
+import { Check, CheckCheck, PencilLine, RotateCw, SquarePen } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ const DONE: Record<Decision, string> = {
   request_changes: "Changes requested: the project manager revises the breakdown",
   edit_in_tracker: "Edit the epic in the tracker, then choose Done editing",
   edited: "The project manager proposes the breakdown again from the edited epic",
+  resume: "Approval resumed: the missing children are created under the epic",
 };
 
 /** A refused decision, in words: the breakdown moved on since the card showed it. */
@@ -53,13 +54,14 @@ function refusal(e: Error): { title: string; description: string } {
  * Approve the latest revision of an epic's breakdown, ask for changes (with what to change), or
  * edit the epic in the tracker first and come back with Done editing. The decision carries the
  * revision shown, so one made on a breakdown the PM revised since is refused (409) and the card
- * refreshes to the latest revision.
+ * refreshes to the latest revision. An approval that stopped part way offers Resume instead.
  */
 export function BreakdownDecisionControls({
   projectId,
   epic,
   revision,
   editing,
+  stopped = false,
 }: {
   projectId: string;
   epic: IssueRef & { key: string };
@@ -67,6 +69,8 @@ export function BreakdownDecisionControls({
   revision: number;
   /** The person chose to edit in the tracker first: Done editing replaces that button. */
   editing: boolean;
+  /** The approval stopped part way: only Resume is offered. */
+  stopped?: boolean;
 }) {
   const client = useClient();
   const queryClient = useQueryClient();
@@ -105,6 +109,15 @@ export function BreakdownDecisionControls({
   const busy = decide.isPending;
   const text = feedback.trim();
 
+  if (stopped) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5" data-testid="breakdown-decision">
+        <Button size="sm" onClick={() => send("resume")} disabled={busy}>
+          <RotateCw /> {pending === "resume" ? "Resuming…" : "Resume"}
+        </Button>
+      </div>
+    );
+  }
   return (
     <div className="space-y-2" data-testid="breakdown-decision">
       <div className="flex flex-wrap items-center gap-1.5">

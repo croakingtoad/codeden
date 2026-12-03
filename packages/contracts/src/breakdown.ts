@@ -82,8 +82,9 @@ export const BreakdownDecision = z.object({
   /** Keys of the children created in the tracker, in proposal order (`approved`). */
   createdKeys: z.array(z.string().min(1)).default([]),
   /**
-   * Why creating the children stopped (`approved`): the tracker's error. The children after
-   * `createdKeys` were not created, and the approval can't be resumed yet. Absent when it finished.
+   * Why creating the children stopped (`approved`): the tracker's error. The children not in
+   * `createdKeys` were not created; `resume` creates them. Absent when it finished, and while it
+   * runs (an approval a restart cut short has neither this nor every key).
    */
   applyError: z.string().min(1).nullable().optional(),
 });
@@ -108,6 +109,8 @@ export const BREAKDOWN_FEEDBACK_MAX = 4000;
  * - `request_changes`: the PM revises the proposal with `feedback` and proposes it again.
  * - `edit_in_tracker`: the person edits the epic or its PRD in the tracker first; the item waits.
  * - `edited`: after `edit_in_tracker`, the PM re-proposes from the edited source.
+ * - `resume`: an approval that stopped part way (a tracker error, or a restart) creates the
+ *   children it still lacks; the ones already under the epic are found and not created again.
  */
 export const BreakdownDecisionRequest = z.discriminatedUnion("decision", [
   z.object({ decision: z.literal("approve"), revision: z.int().positive() }),
@@ -118,6 +121,7 @@ export const BreakdownDecisionRequest = z.discriminatedUnion("decision", [
   }),
   z.object({ decision: z.literal("edit_in_tracker"), revision: z.int().positive() }),
   z.object({ decision: z.literal("edited"), revision: z.int().positive() }),
+  z.object({ decision: z.literal("resume"), revision: z.int().positive() }),
 ]);
 export type BreakdownDecisionRequest = z.infer<typeof BreakdownDecisionRequest>;
 

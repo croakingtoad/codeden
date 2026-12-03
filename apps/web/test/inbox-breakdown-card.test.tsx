@@ -166,7 +166,13 @@ describe("the breakdown card", () => {
 
   it("shows a dark factory's approval without controls", async () => {
     setup(async () =>
-      decided({ state: "approved", by: "factory", at, feedback: null, createdKeys: [] }),
+      decided({
+        state: "approved",
+        by: "factory",
+        at,
+        feedback: null,
+        createdKeys: ["NOTES-13", "NOTES-14", "NOTES-15"],
+      }),
     );
     expect(text(await screen.findByTestId("breakdown-decided"))).toContain(
       "Approved by the dark factory",
@@ -174,8 +180,8 @@ describe("the breakdown card", () => {
     expect(screen.queryByTestId("breakdown-decision")).toBeNull();
   });
 
-  it("shows an approval that stopped part way: what was created and that the rest wasn't (CDEN-246)", async () => {
-    setup(async () =>
+  it("shows an approval that stopped part way: what was created, and Resume (CDEN-246, CDEN-67)", async () => {
+    const { decide } = setup(async () =>
       decided({
         state: "approved",
         by: "user",
@@ -188,8 +194,24 @@ describe("the breakdown card", () => {
     const shown = text(await screen.findByTestId("breakdown-decided"));
     expect(shown).toMatch(/it created 1 of \d+ children \(NOTES-13\), then the tracker failed/);
     expect(shown).toContain("itsaplan answered 503");
-    expect(shown).toContain("can't resume a stopped approval yet");
-    expect(screen.queryByTestId("breakdown-decision")).toBeNull();
+    expect(shown).toContain("Resume creates them");
+    expect(screen.queryByRole("button", { name: /^Approve$/ })).toBeNull();
+    decide.mockResolvedValueOnce(response());
+    fireEvent.click(button(/^Resume$/));
+    await waitFor(() =>
+      expect(decide).toHaveBeenCalledWith("p-notes", "NOTES-12", {
+        decision: "resume",
+        revision: 2,
+      }),
+    );
+  });
+
+  it("offers Resume on an approval a restart cut short (approved, keys missing, no error)", async () => {
+    setup(async () =>
+      decided({ state: "approved", by: "user", at, feedback: null, createdKeys: ["NOTES-13"] }),
+    );
+    expect(text(await screen.findByTestId("breakdown-decided"))).toContain("didn't finish");
+    expect(button(/^Resume$/).disabled).toBe(false);
   });
 
   it("on 502 breakdown_apply_failed says the approval stopped, with the server's account", async () => {

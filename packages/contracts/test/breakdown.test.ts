@@ -78,6 +78,7 @@ describe("breakdown proposals (FR-L7)", () => {
       { decision: "request_changes", revision: 2, feedback: "Split it." },
       { decision: "edit_in_tracker", revision: 2 },
       { decision: "edited", revision: 2 },
+      { decision: "resume", revision: 2 },
     ]) {
       expect(BreakdownDecisionRequest.parse(req)).toEqual(req);
     }
