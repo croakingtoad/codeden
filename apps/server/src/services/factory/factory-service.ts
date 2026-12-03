@@ -352,9 +352,10 @@ export class FactoryService {
   }
 
   /**
-   * Change the autonomy mode. The software and dark factory need a GitHub project, a vision
-   * file and limits with a daily budget (in the request, or saved while already in a factory
-   * mode); a request without them throws at once. The tuning in the request is merged into the
+   * Change the autonomy mode. The software and dark factory need a GitHub code host (409
+   * `code_host_required`), an issue tracker of any kind (409 `tracker_required`), a vision file
+   * and limits with a daily budget (in the request, or saved while already in a factory mode); a
+   * request without them throws at once. The tuning in the request is merged into the
    * saved one after the ticks already queued, so a tick in flight never overwrites it.
    */
   setMode(projectId: string, req: SetAutonomyModeRequest): Promise<SetAutonomyModeResponse> {
