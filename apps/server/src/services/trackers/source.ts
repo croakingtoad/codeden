@@ -42,8 +42,10 @@ export function projectResetKey(project: Project | undefined): string | null {
  * (FR-S11): the check `project.updated` makes in the projector, before it is appended.
  */
 export function projectSourceChanged(before: Project, next: Project): boolean {
-  const key = projectSourceKey(next);
-  return key !== null && key !== projectSourceKey(before);
+  return trackerSourceChanged(
+    { tracker: before.tracker, github: before.kind === "github" ? before.github : null },
+    next,
+  );
 }
 
 /**
@@ -57,5 +59,18 @@ export function trackerSourceChanged(
 ): boolean {
   if (!before) return false;
   const key = projectSourceKey(next);
-  return key !== null && key !== trackerSourceKey(before.tracker, before.github);
+  if (key === null) return false;
+  const was = trackerSourceKey(before.tracker, before.github);
+  return key !== was && !refOfBareKey(before.tracker, next.tracker, was);
+}
+
+/**
+ * A tracker saved by a bare itsaplan key, now named by a ref with that key (`<team>.<key>`): the
+ * same project, picked again once another team started using the key (CDEN-117). It keeps its
+ * synced issues; only the stored name changes. A tracker saved with a ref is compared by its ref.
+ */
+function refOfBareKey(before: ProjectTracker, next: ProjectTracker, was: string | null): boolean {
+  if (before?.kind !== "itsaplan" || before.projectRef) return false;
+  if (next?.kind !== "itsaplan" || !next.projectRef) return false;
+  return trackerSourceKey({ ...next, projectRef: undefined }, null) === was;
 }

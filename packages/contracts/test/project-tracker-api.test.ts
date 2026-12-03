@@ -45,6 +45,17 @@ describe("project tracker contracts (CDEN-31)", () => {
         },
       ],
       [
+        ProjectTrackerResponse,
+        {
+          tracker: oldTracker,
+          availability: {
+            state: "unavailable",
+            reason: "itsaplan_project_ambiguous",
+            message: "m",
+          },
+        },
+      ],
+      [
         ItsaplanProjectsResponse,
         { projects: [{ key: "CDEN", ref: "team.CDEN", name: "CodeDen", teamName: "Team" }] },
       ],

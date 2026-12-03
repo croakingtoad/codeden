@@ -359,6 +359,109 @@ describe("a project key several teams use (CDEN-31)", () => {
   });
 });
 
+describe("a bare key that another team starts using (CDEN-117)", () => {
+  /** A local project on itsaplan by a unique key (stored bare), synced once. */
+  async function onBareKey() {
+    fake.addIssue({ title: "Team's issue", author: "ann" });
+    const id = env.localProject.id;
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: fake.projectKey },
+      confirmReset: true,
+    });
+    expect(projects.get(id).tracker).not.toHaveProperty("projectRef");
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+    return id;
+  }
+
+  it("reports the tracker as ambiguous instead of ready", async () => {
+    const id = await onBareKey();
+    expect((await service.get(id)).availability).toEqual({ state: "ready" });
+
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    const { availability } = await service.get(id);
+    expect(availability).toMatchObject({
+      state: "unavailable",
+      reason: "itsaplan_project_ambiguous",
+    });
+    expect(availability.state === "unavailable" && availability.message).toContain(`team.${key}`);
+    expect(availability.state === "unavailable" && availability.message).toContain(`ops.${key}`);
+    // A GitHub project and a project saved by its ref stay ready.
+    expect((await service.get(env.githubProject.id)).availability).toEqual({ state: "ready" });
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+    expect((await service.get(id)).availability).toEqual({ state: "ready" });
+  });
+
+  it("re-picking the same project by its ref keeps its rows, stores the ref and syncs on", async () => {
+    const id = await onBareKey();
+    const key = fake.projectKey;
+    extraProjects = [
+      { key, ref: `ops.${key}` },
+      { key: "OTHER", ref: "team.OTHER" },
+    ];
+
+    const saved = await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+    expect(saved).toMatchObject({ reset: false, availability: { state: "ready" } });
+    expect(projects.get(id).tracker).toMatchObject({ projectKey: key, projectRef: `team.${key}` });
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+
+    // The next sync goes on from there, naming the project by its ref.
+    fake.addIssue({ title: "Newer issue", author: "ann" });
+    sentPaths = [];
+    await env.service.trackerSync.syncProject(id);
+    expect(issueTitles(id).sort()).toEqual(["Newer issue", "Team's issue"]);
+    const projectPaths = sentPaths.filter((p) => p.startsWith("/projects/"));
+    expect(projectPaths.length).toBeGreaterThan(0);
+    expect(projectPaths.every((p) => p.startsWith(`/projects/team.${key}`))).toBe(true);
+
+    // Once the ref is stored, the other team's project is another source; so is another key.
+    for (const projectKey of [`ops.${key}`, "OTHER"]) {
+      await expect(
+        service.set(id, { tracker: { kind: "itsaplan", projectKey }, confirmReset: false }),
+      ).rejects.toMatchObject({ status: 409, code: "tracker_reset_required" });
+    }
+    expect(issueTitles(id).sort()).toEqual(["Newer issue", "Team's issue"]);
+  });
+
+  it("a bare key still resets when another key is picked", async () => {
+    const id = await onBareKey();
+    extraProjects = [{ key: "OTHER", ref: "team.OTHER" }];
+    await expect(
+      service.set(id, { tracker: { kind: "itsaplan", projectKey: "OTHER" }, confirmReset: false }),
+    ).rejects.toMatchObject({ status: 409, code: "tracker_reset_required" });
+    expect(issueTitles(id)).toEqual(["Team's issue"]);
+  });
+
+  it("replays the bare key → ref change without dropping the rows (NFR-1)", async () => {
+    const id = await onBareKey();
+    const key = fake.projectKey;
+    extraProjects = [{ key, ref: `ops.${key}` }];
+    await service.set(id, {
+      tracker: { kind: "itsaplan", projectKey: `team.${key}` },
+      confirmReset: false,
+    });
+
+    const log: RawEventEnvelope[] = env.store.listAfter(0);
+    const replayed = openDatabase(join(env.dir, "replayed-117.db"));
+    try {
+      new EventStore(replayed.db).append(
+        log.map(({ type, sessionId, payload }) => ({ type, sessionId, payload })) as never,
+      );
+      const titles = new GithubStore(replayed.db).issues(id, "all").map((i) => i.title);
+      expect(titles).toEqual(["Team's issue"]);
+    } finally {
+      replayed.close();
+    }
+  });
+});
+
 describe("replay (NFR-1)", () => {
   it("project events written before the tracker options existed replay unchanged", () => {
     // A tracker as PR B stored it: no typeOverrides or phase toggles.
