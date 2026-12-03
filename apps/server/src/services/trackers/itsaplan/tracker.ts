@@ -15,14 +15,22 @@ import type {
   IssueTracker,
   LabelChange,
   LabelResult,
+  LinkedDocument,
   SetStatusOptions,
   TrackerCapabilities,
   TrackerCursor,
+  TrackerDocument,
   TrackerIssueFull,
   TrackerRef,
   TrackerSyncResult,
 } from "../types";
 import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
+import {
+  attachDocument,
+  type DocumentsTarget,
+  type IssueWithAncestors,
+  linkedDocuments,
+} from "./documents";
 import { checklistItemsOf, childrenOf, issueLinksOf } from "./lifecycle";
 import { type ItsaplanIssue, issueUrl, toTrackerIssue } from "./map";
 import { ItsaplanSync } from "./sync";
@@ -49,6 +57,7 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   runnerClaim: false,
   statusColumns: true,
   relations: true,
+  documents: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
@@ -161,6 +170,22 @@ export class ItsaplanTracker implements IssueTracker {
     });
   }
 
+  /** The Docs linked to the issue and its ancestors, for its brief; read only when one is built. */
+  async linkedDocuments(project: Project, ref: TrackerRef): Promise<LinkedDocument[]> {
+    const issue = await this.issueWithAncestors(project, ref);
+    return linkedDocuments(await this.documentsTarget(project), issue);
+  }
+
+  /** A new Doc in the project, linked to the issue (a leaf's spec). */
+  async attachDocument(
+    project: Project,
+    ref: TrackerRef,
+    doc: { title: string; content: string },
+  ): Promise<TrackerDocument> {
+    const issue = await this.issueWithAncestors(project, ref);
+    return attachDocument(await this.documentsTarget(project), issue.id, doc);
+  }
+
   issueAuthor(project: Project, ref: TrackerRef) {
     return this.writerOf(project).issueAuthor(ref);
   }
@@ -232,6 +257,24 @@ export class ItsaplanTracker implements IssueTracker {
   private async rememberTeam(project: Project): Promise<void> {
     const map = await this.syncOf(project).projectCache(project).get();
     this.teamRefs.set(pathKeyOf(project), map.raw.project.teamRef);
+  }
+
+  private issueWithAncestors(project: Project, ref: TrackerRef): Promise<IssueWithAncestors> {
+    return this.clientOf(project).get<IssueWithAncestors>(
+      `/projects/${encodeURIComponent(pathKeyOf(project))}/issues/${ref.number}`,
+    );
+  }
+
+  private async documentsTarget(project: Project): Promise<DocumentsTarget> {
+    const { baseUrl, projectKey } = configOf(project);
+    const map = await this.syncOf(project).projectCache(project).get();
+    return {
+      client: this.clientOf(project),
+      pathKey: pathKeyOf(project),
+      projectKey,
+      webBaseUrl: baseUrl,
+      teamRef: map.raw.project.teamRef,
+    };
   }
 
   private entry(project: Project) {

@@ -70,6 +70,11 @@ export interface TrackerCapabilities {
    * Absent means false: the issue is only open or closed (GitHub Issues), as CodeDen left it.
    */
   statusColumns?: boolean;
+  /**
+   * Documents (PRD, spec, ADR) link to issues: `linkedDocuments` and `attachDocument` work
+   * (FR-L10). Absent means false: briefs carry no documents and a spec is posted as a comment.
+   */
+  documents?: boolean;
 }
 
 /** The kind of status column an issue sits in, whatever the tracker names the column. */
@@ -130,6 +135,14 @@ export interface TrackerLink {
 export interface TrackerDocument {
   title: string;
   url: string;
+}
+
+/** A linked document with its text, for an agent's brief (FR-L10). */
+export interface LinkedDocument extends TrackerDocument {
+  /** Markdown content. */
+  content: string;
+  /** Key of the issue it is linked to: the leaf or one of its ancestors. */
+  issueKey: string;
 }
 
 /** An issue with its lifecycle detail, where the tracker has it. */
@@ -230,6 +243,17 @@ export interface IssueTracker {
   ): Promise<void>;
   /** Present when `capabilities.dependencies` or `capabilities.relations`. */
   link?(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void>;
+  /**
+   * Present when `capabilities.documents`: the documents linked to the issue and to each of its
+   * ancestors, the issue's first, then its parent's, up to the top; each document once.
+   */
+  linkedDocuments?(project: Project, ref: TrackerRef): Promise<LinkedDocument[]>;
+  /** Present when `capabilities.documents`: create a document and link it to the issue. */
+  attachDocument?(
+    project: Project,
+    ref: TrackerRef,
+    doc: { title: string; content: string },
+  ): Promise<TrackerDocument>;
 
   // linkage
   /** Where a person opens the issue in the tracker, without asking it (no network). */

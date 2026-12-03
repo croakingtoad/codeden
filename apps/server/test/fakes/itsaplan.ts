@@ -96,6 +96,14 @@ export class FakeItsaplan {
   readonly checklists: FakeChecklist[] = [];
   readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
   readonly cycles: Array<{ id: number; name: string; startDate: string; endDate: string }> = [];
+  /** Docs (CDEN-45): `issueIds` are the issues each is linked to. */
+  readonly documents: Array<{
+    id: number;
+    title: string;
+    content: string;
+    archived: boolean;
+    issueIds: number[];
+  }> = [];
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
   private readonly users = new Map<string, FakeUser>();
@@ -249,6 +257,13 @@ export class FakeItsaplan {
     return this.log(this.mustIssue(issueId).id, "comment", this.user(author), body);
   }
 
+  /** A Doc in the project, linked to the given issues (by internal id). */
+  addDocument(title: string, content: string, issueIds: number[] = [], archived = false) {
+    const doc = { id: this.id(), title, content, archived, issueIds };
+    this.documents.push(doc);
+    return doc;
+  }
+
   /** The issue by its project number. */
   byNumber(number: number): FakeIssue | undefined {
     return [...this.issues.values()].find((i) => i.sequenceNumber === number);
@@ -341,6 +356,33 @@ export class FakeItsaplan {
         return { status: 201, body: this.addItems(n, body) };
       case "PATCH /checklists/items/:n":
         return { body: this.patchItem(n, body) };
+      case `GET /projects/${this.projectKey}/documents/for-issue/:n`:
+        return {
+          body: this.documents
+            .filter((d) => d.issueIds.includes(this.mustIssue(n).id))
+            .map((d) => ({
+              documentId: d.id,
+              title: d.title,
+              icon: null,
+              isPrivate: false,
+              archived: d.archived,
+              createdAt: "2026-12-01T00:00:00.000Z",
+            })),
+        };
+      case `GET /projects/${this.projectKey}/documents/:n`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        return { body: { id: d.id, title: d.title, content: d.content } };
+      }
+      case `POST /projects/${this.projectKey}/documents`:
+        return {
+          status: 201,
+          body: this.addDocument(String(body.title ?? ""), String(body.content ?? "")),
+        };
+      case `POST /projects/${this.projectKey}/documents/:n/issues`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        d.issueIds.push(this.mustIssue(Number(body.issueId)).id);
+        return { status: 201, body: {} };
+      }
       case `GET /projects/${this.projectKey}/cycles`:
         return {
           body: this.cycles.map((c) => ({
@@ -576,11 +618,21 @@ export class FakeItsaplan {
           issue: linked(l.from === issue.id ? l.to : l.from),
         })),
       parent: issue.parentId === null ? null : linked(issue.parentId),
+      ancestors: this.ancestorsOf(issue).map((i) => linked(i.id)),
       subtasks: [...this.issues.values()]
         .filter((i) => i.parentId === issue.id)
         .map((i) => linked(i.id)),
       checklists: this.checklists.filter((c) => c.issueId === issue.id),
     };
+  }
+
+  /** From the top level down to the parent, as itsaplan lists them. */
+  private ancestorsOf(issue: FakeIssue): FakeIssue[] {
+    const up: FakeIssue[] = [];
+    for (let at = issue.parentId; at !== null; at = this.mustIssue(at).parentId) {
+      up.unshift(this.mustIssue(at));
+    }
+    return up;
   }
 
   private meUser() {

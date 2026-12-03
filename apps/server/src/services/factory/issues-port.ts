@@ -4,7 +4,13 @@ import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
-import type { Commenter, IssueAuthor, IssueTracker } from "../trackers/types";
+import type {
+  Commenter,
+  IssueAuthor,
+  IssueTracker,
+  LinkedDocument,
+  TrackerDocument,
+} from "../trackers/types";
 import { addEvidence, type MergedPr, type PrEvidence } from "./github-port";
 
 /**
@@ -50,6 +56,20 @@ export interface FactoryIssues {
   issueOnCodeHost(projectId: string): boolean;
   /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
   issueEvidence(projectId: string, number: number): Promise<PrEvidence>;
+  /**
+   * The documents linked to an issue and its ancestors, for a builder's brief (FR-L10); empty when
+   * the tracker has no documents (`capabilities.documents`). Read when a brief is built only.
+   */
+  linkedDocuments?(projectId: string, number: number): Promise<LinkedDocument[]>;
+  /**
+   * Post a document linked to the issue (a leaf's spec); null when the tracker has no documents,
+   * and the caller comments instead.
+   */
+  attachDocument?(
+    projectId: string,
+    number: number,
+    doc: { title: string; content: string },
+  ): Promise<TrackerDocument | null>;
 }
 
 export interface TrackerFactoryIssuesDeps {
@@ -137,6 +157,30 @@ export class TrackerFactoryIssues implements FactoryIssues {
     ]);
     addEvidence(found, comments, viewer);
     return found;
+  }
+
+  async linkedDocuments(projectId: string, number: number): Promise<LinkedDocument[]> {
+    const t = this.documents(projectId);
+    return t?.tracker.linkedDocuments
+      ? t.tracker.linkedDocuments(t.project, this.ref(projectId, number))
+      : [];
+  }
+
+  async attachDocument(
+    projectId: string,
+    number: number,
+    doc: { title: string; content: string },
+  ): Promise<TrackerDocument | null> {
+    const t = this.documents(projectId);
+    return t?.tracker.attachDocument
+      ? t.tracker.attachDocument(t.project, this.ref(projectId, number), doc)
+      : null;
+  }
+
+  /** The project's tracker when it has documents (FR-L10); null for GitHub (NFR-3). */
+  private documents(projectId: string): { project: Project; tracker: IssueTracker } | null {
+    const t = this.tracker(projectId);
+    return t?.tracker.capabilities.documents ? t : null;
   }
 
   private async setLabels(
