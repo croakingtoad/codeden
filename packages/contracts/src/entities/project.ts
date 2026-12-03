@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Timestamp } from "../common";
+import {
+  AutonomyLevel,
+  Id,
+  ProviderId,
+  ReasoningEffort,
+  Timestamp,
+  type TrackerKind,
+} from "../common";
 import { ProjectExecution } from "../execution";
 import { AutonomyMode, DEFAULT_VISION_PATH, FactoryLimits } from "../factory";
 import { TrackerIssueType } from "../trackers";
@@ -181,7 +188,9 @@ export function trackerOptions(tracker: ProjectTracker): TrackerOptions {
  * True when the tracker's issues live on the project's code host (GitHub Issues, in its GitHub
  * repository): it needs a GitHub project, and GitHub lists its issues together with the PRs.
  */
-export function trackerOnCodeHost(tracker: ProjectTracker): boolean {
+export function trackerOnCodeHost<T extends { kind: TrackerKind } | null>(
+  tracker: T,
+): tracker is Extract<T, { kind: "github" }> {
   return tracker?.kind === "github";
 }
 
