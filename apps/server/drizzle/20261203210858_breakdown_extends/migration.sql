@@ -1,0 +1,1 @@
+ALTER TABLE `breakdown_proposals` ADD `extends_revision` integer;

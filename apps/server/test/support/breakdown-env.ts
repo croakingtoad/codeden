@@ -61,10 +61,14 @@ export function createBreakdownEnv() {
   services.orchestration.messagePm = toPm as unknown as AppServices["orchestration"]["messagePm"];
 
   /** Call plan_epic as the PM; the raw tool result. */
-  const planEpic = async (number: number, children: unknown[] = BREAKDOWN_CHILDREN) =>
+  const planEpic = async (
+    number: number,
+    children: unknown[] = BREAKDOWN_CHILDREN,
+    extend?: boolean,
+  ) =>
     (await services.tools.call(
       "plan_epic",
-      { number, children },
+      { number, children, extend },
       {
         role: "pm",
         sessionId: "pm",
