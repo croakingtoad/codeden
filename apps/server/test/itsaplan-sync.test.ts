@@ -168,6 +168,7 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      stateTypes: true,
     });
   });
 
@@ -295,13 +296,30 @@ describe("ItsaplanSync.sync", () => {
     fake.issue(1, { updatedAt: T1 });
     fake.issue(2, { updatedAt: T1, archivedAt: T2 });
     // Written before CDEN-99: no archived list, so the archive is all news once.
-    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2] });
+    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2], stateTypes: true });
     fake.rev = "2";
     const upgraded = await sync.sync(project, old);
     expect(upgraded.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-2", "closed"]]);
     expect(JSON.parse(upgraded.cursor ?? "")).toMatchObject({ archived: [2] });
     fake.rev = "3";
     expect((await sync.sync(project, upgraded.cursor)).issues).toEqual([]);
+  });
+
+  it("lists every issue again, once, from a cursor older than CDEN-241", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1, columnId: 46 }); // Backlog
+    fake.issue(2, { updatedAt: T1, columnId: 47 }); // Todo
+    // Written before stored issues carried a stateType; the board marker hasn't moved since.
+    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2], archived: [] });
+    const upgraded = await sync.sync(project, old);
+    expect(fake.listCalls()).toMatchObject([{ updatedFrom: undefined }]);
+    expect(upgraded.issues.map((i) => [i.key, i.stateType])).toEqual([
+      ["CDEN-1", "backlog"],
+      ["CDEN-2", "unstarted"],
+    ]);
+    expect(JSON.parse(upgraded.cursor ?? "")).toMatchObject({ stateTypes: true });
+    // Once is enough: the new cursor is incremental again.
+    expect(await sync.sync(project, upgraded.cursor)).toMatchObject({ issues: [], changed: false });
   });
 
   it("imports archived issues as closed on the first sync, once", async () => {
@@ -373,6 +391,7 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      stateTypes: true,
     });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/CDEN sync cursor is unreadable/);

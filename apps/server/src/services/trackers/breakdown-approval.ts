@@ -42,7 +42,10 @@ export function hierarchyTracker(s: Pick<AppServices, "trackers">, project: Proj
 
 /** The proposal as the inbox shows it: each child with its type, cycle, waits and checklist. */
 function proposalText(proposal: BreakdownProposal): string {
-  const lines = [`Revision ${proposal.revision}: ${proposal.children.length} children.`, ""];
+  const head = proposal.extendsRevision
+    ? `Revision ${proposal.revision} adds ${proposal.children.length} children to the approved breakdown (revision ${proposal.extendsRevision}); the children already created stay as they are.`
+    : `Revision ${proposal.revision}: ${proposal.children.length} children.`;
+  const lines = [head, ""];
   proposal.children.forEach((c, i) => {
     const meta = [
       c.type,
@@ -110,7 +113,9 @@ export async function routeProposal(
   const name = `${proposal.issueKey} ${issueTitle}`.trim();
   if (project.autonomyMode !== "dark_factory") {
     putInbox(s, project, tracker, proposal, {
-      title: `Approve the breakdown of ${name}`,
+      title: proposal.extendsRevision
+        ? `Approve more children for ${name}`
+        : `Approve the breakdown of ${name}`,
       body: proposalText(proposal),
     });
     return { approved: false };
@@ -164,9 +169,10 @@ export async function decideBreakdown(
   const revisions = breakdownRevisions(s.db, project.id, issueKey);
   const latest = revisions.at(-1);
   if (!latest) throw notFound(`No breakdown proposed for ${issueKey}`, "breakdown_not_found");
-  // Applied once (CDEN-247): from the stored decisions, so it holds after a restart too.
+  // Applied once (CDEN-247): from the stored decisions, so it holds after a restart too. Only an
+  // extension, proposed as one after the approval, adds to it (CDEN-250).
   const applied = appliedRevision(revisions);
-  if (applied && applied.revision !== latest.revision) {
+  if (applied && applied.revision !== latest.revision && !latest.extendsRevision) {
     throw conflict(appliedMessage(applied), "breakdown_applied");
   }
   if (req.revision !== latest.revision) {
@@ -287,7 +293,8 @@ async function decide(
       );
     }
   };
-  const replan = `Call plan_epic with number ${issueNumber} to read it again with its earlier revisions, then call it with the revised children: the new revision goes back to the inbox.`;
+  const extend = latest.extendsRevision ? " and extend: true (only the new children)" : "";
+  const replan = `Call plan_epic with number ${issueNumber} to read it again with its earlier revisions, then call it with the revised children${extend}: the new revision goes back to the inbox.`;
   switch (req.decision) {
     case "approve":
       await carryOut(s, project, tracker, latest, { by: "user", at, createdKeys: [] }, false);

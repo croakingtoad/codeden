@@ -53,6 +53,11 @@ export const BreakdownProposal = z.object({
   revision: z.int().positive(),
   children: BreakdownChildren,
   proposedAt: Timestamp,
+  /**
+   * The approved revision this one adds to (CDEN-250): its children are new ones only, created
+   * under the issue next to those already created. Null for the breakdown itself.
+   */
+  extendsRevision: z.int().positive().nullable().default(null),
 });
 export type BreakdownProposal = z.infer<typeof BreakdownProposal>;
 

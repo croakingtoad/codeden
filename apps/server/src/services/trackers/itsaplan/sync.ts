@@ -56,6 +56,12 @@ const ItsaplanCursor = z.object({
    * before CDEN-39 (those issues are read again as they change).
    */
   issueRevs: z.record(z.string(), z.string()).optional(),
+  /**
+   * Set once a listing has given every stored issue its column's stateType. Absent in cursors
+   * written before CDEN-241: their issues were stored without one, so the next sync lists them all
+   * again and `TrackerSync` fills it in silently.
+   */
+  stateTypes: z.literal(true).optional(),
 });
 type ItsaplanCursor = z.infer<typeof ItsaplanCursor>;
 
@@ -153,7 +159,14 @@ export class ItsaplanSync {
     // Only open issues are watched for link and checklist changes.
     for (const raw of listed) if (!isOpen(map, raw)) delete revs[raw.id];
     for (const id of moved) if (!listed.some((raw) => raw.id === id)) delete revs[id];
-    const next: ItsaplanCursor = { rev, updatedAt, ids, archived: archive.ids, issueRevs: revs };
+    const next: ItsaplanCursor = {
+      rev,
+      updatedAt,
+      ids,
+      archived: archive.ids,
+      issueRevs: revs,
+      stateTypes: true,
+    };
     return { issues, cursor: JSON.stringify(next), changed: true };
   }
 
@@ -204,7 +217,7 @@ export class ItsaplanSync {
       value = null;
     }
     const parsed = ItsaplanCursor.safeParse(value);
-    if (parsed.success) return parsed.data;
+    if (parsed.success) return parsed.data.stateTypes ? parsed.data : null;
     const warn = this.deps.warn ?? defaultWarn;
     warn(`itsaplan: ${key} sync cursor is unreadable, syncing everything again`);
     return null;
