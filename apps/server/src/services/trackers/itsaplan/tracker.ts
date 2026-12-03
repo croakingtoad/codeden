@@ -44,7 +44,7 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   priority: false,
   conditionalPolling: true,
   nativePrLinking: false,
-  runnerClaim: false,
+  runnerClaim: true,
   statusColumns: true,
   relations: true,
 };

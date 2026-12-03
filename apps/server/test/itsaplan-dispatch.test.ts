@@ -16,6 +16,7 @@ import { MemorySecretStore } from "../src/services/secrets";
 import { ItsaplanRunDispatch } from "../src/services/trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "../src/services/trackers/itsaplan/runner";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
+import { TrackerRegistry } from "../src/services/trackers/registry";
 import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
 import { removeTree } from "./support/remove-tree";
 
@@ -102,6 +103,7 @@ beforeEach(async () => {
   runner = new ItsaplanRunner({
     db: database.db,
     projects: () => projects,
+    trackers: new TrackerRegistry([tracker]),
     claim: (project) => tracker.claimRun(project),
     enabled: () => true,
   });

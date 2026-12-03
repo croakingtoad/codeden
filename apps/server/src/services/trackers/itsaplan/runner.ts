@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Db } from "../../../db/client";
 import { itsaplanRuns } from "../../../db/schema";
 import { errorMessage, ServiceError } from "../../errors";
+import type { TrackerRegistry } from "../registry";
 import { ItsaplanUnreadableError } from "./connection";
 
 /**
@@ -34,6 +35,8 @@ export type ItsaplanClaimedRun = typeof itsaplanRuns.$inferSelect;
 export interface ItsaplanRunnerDeps {
   db: Db;
   projects: () => Project[];
+  /** Picks the projects to claim for: those whose tracker has `capabilities.runnerClaim` (FR-S2). */
+  trackers: Pick<TrackerRegistry, "forProject">;
   /** `POST /agent-runs/claim` with the key of the agent `project` maps (`ItsaplanTracker.claimRun`). */
   claim: (project: Project) => Promise<unknown>;
   /** Whether itsaplan is synced at all; default: unless `CODEDEN_ITSAPLAN_SYNC=0`. */
@@ -115,6 +118,8 @@ export class ItsaplanRunner {
   /** Claim once for `project`'s agent now (the tick calls this when the agent is due). */
   async claimFor(project: Project, state = this.stateOf(project)): Promise<void> {
     const tracker = project.tracker;
+    if (!this.deps.trackers.forProject(project)?.capabilities.runnerClaim) return;
+    // The claim's own config (agent, base URL) is the itsaplan tracker's; nothing else claims.
     if (tracker?.kind !== "itsaplan") return;
     const interval = this.deps.intervalMs ?? 60_000;
     state.running = true;
@@ -180,7 +185,8 @@ export class ItsaplanRunner {
     const out = new Map<string, Project>();
     if (!enabled()) return out;
     for (const project of this.deps.projects()) {
-      if (project.archivedAt !== null || project.tracker?.kind !== "itsaplan") continue;
+      if (project.archivedAt !== null) continue;
+      if (!this.deps.trackers.forProject(project)?.capabilities.runnerClaim) continue;
       const key = agentKey(project);
       if (!out.has(key)) out.set(key, project);
     }

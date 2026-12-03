@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/client";
 import { EventStore } from "../src/events/store";
 import { MemorySecretStore } from "../src/services/secrets";
+import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
 import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
 import { ItsaplanRunner } from "../src/services/trackers/itsaplan/runner";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
+import { TrackerRegistry } from "../src/services/trackers/registry";
 import { TrackerSync } from "../src/services/trackers/sync";
+import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanProject } from "./fakes/itsaplan";
 import { removeTree } from "./support/remove-tree";
 
@@ -24,6 +27,7 @@ let dir: string;
 let database: Database;
 let fake: FakeItsaplan;
 let tracker: ItsaplanTracker;
+let trackers: TrackerRegistry;
 let projects: Project[];
 let clock: number;
 const logs: string[] = [];
@@ -32,6 +36,7 @@ function runnerOn(db: Database): ItsaplanRunner {
   return new ItsaplanRunner({
     db: db.db,
     projects: () => projects,
+    trackers,
     claim: (project) => tracker.claimRun(project),
     enabled: () => true,
     intervalMs: INTERVAL,
@@ -59,6 +64,8 @@ beforeEach(async () => {
     savedBaseUrl: () => FAKE_ITSAPLAN_URL,
     fetch: fake.fetch,
   });
+  // The registry the server builds: claims follow `capabilities.runnerClaim` (FR-S2).
+  trackers = new TrackerRegistry([tracker, new GithubIssuesTracker({} as never)]);
   projects = [{ ...itsaplanProject(fake), archivedAt: null }];
   clock = Date.parse("2026-12-03T10:00:00.000Z");
   logs.length = 0;
@@ -86,12 +93,30 @@ describe("ItsaplanRunner", () => {
   it("claims nothing without an itsaplan project, or for archived and GitHub projects", async () => {
     projects = [
       { ...itsaplanProject(fake), archivedAt: "2026-12-01T00:00:00.000Z" },
-      { id: "p-gh", name: "GH", archivedAt: null, tracker: null } as unknown as Project,
+      { id: "p-none", name: "None", archivedAt: null, tracker: null } as unknown as Project,
+      // GitHub Issues has no runner claim (NFR-3): its projects are never claimed for.
+      { id: "p-gh", name: "GH", archivedAt: null, tracker: { kind: "github" } } as Project,
     ];
     const runner = runnerOn(database);
     await tick(runner);
     expect(claims()).toBe(0);
     expect(runner.status()).toEqual({ state: "off", detail: null, since: null });
+  });
+
+  it("claims for a project whose tracker has runnerClaim, and only then (FR-S2)", async () => {
+    const runner = runnerOn(database);
+    await tick(runner);
+    expect(claims()).toBe(1);
+    expect(runner.status().state).toBe("polling");
+
+    // The same project, its tracker without the capability: no claim, whatever its kind.
+    trackers = new TrackerRegistry([new TestTracker({ capabilities: { runnerClaim: false } })]);
+    const off = runnerOn(database);
+    clock += INTERVAL;
+    await tick(off);
+    await off.claimFor(itsaplanProject(fake));
+    expect(claims()).toBe(1);
+    expect(off.status()).toEqual({ state: "off", detail: null, since: null });
   });
 
   it("stores a claimed run as pending, with itsaplan's fields", async () => {
@@ -170,6 +195,7 @@ describe("ItsaplanRunner", () => {
     const runner = new ItsaplanRunner({
       db: database.db,
       projects: () => projects,
+      trackers,
       claim: async () => {
         calls++;
         throw new Error("itsaplan request failed: fetch failed");
@@ -195,6 +221,7 @@ describe("ItsaplanRunner", () => {
     const runner = new ItsaplanRunner({
       db: database.db,
       projects: () => projects,
+      trackers,
       claim: async () => ({ run: { id: 1 } }),
       enabled: () => true,
       now: () => clock,
