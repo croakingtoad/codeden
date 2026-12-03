@@ -7,6 +7,7 @@ import { AutonomyDialog } from "@/components/factory/autonomy-dialog";
 import { ProjectPullRequests } from "@/components/github/project-pulls";
 import { createMockClient } from "@/lib/api/mock";
 import { projects as fixtureProjects } from "@/lib/api/mock/fixtures/world";
+import { invalidateFactory } from "@/lib/factory";
 import { snapshotKey, useProject } from "@/lib/queries";
 import { applyDomainEvent } from "@/lib/snapshot-reducer";
 import { renderWithClient } from "./utils";
@@ -99,19 +100,29 @@ describe("Check again (re-detect the GitHub remote)", () => {
   it("meets the dark factory's GitHub requirement after checking again", async () => {
     const success = vi.spyOn(toast, "success").mockImplementation(() => "t");
     const client = createMockClient();
+    // The server's factory status says what the project lacks: the code host until it's connected.
+    let hasRemote = false;
+    const status = client.factory.status.bind(client.factory);
+    vi.spyOn(client.factory, "status").mockImplementation(async (id) => ({
+      ...(await status(id)),
+      needs: hasRemote ? "tracker" : "code_host",
+    }));
     const { queryClient } = renderWithClient(<LiveAutonomy projectId={local.id} />, client, {
       withRouter: true,
     });
     client.refreshProject = async () => {
+      hasRemote = true;
       serverEvent(queryClient, connected);
+      // As the realtime socket does: a project update refetches the factory status.
+      invalidateFactory(queryClient, { type: "project.updated" } as EventEnvelope);
       return response({ project: connected, outcome: "github_connected", changed: true });
     };
     const githubRequirement = () =>
       within(screen.getByTestId("mode-requirements")).getAllByRole("listitem")[0];
 
     await screen.findByTestId("mode-requirements");
+    await waitFor(() => expect(githubRequirement()?.textContent).toContain("no GitHub remote"));
     expect(githubRequirement()?.getAttribute("data-ok")).toBe("false");
-    expect(githubRequirement()?.textContent).toContain("no GitHub remote");
     fireEvent.click(
       within(githubRequirement() as HTMLElement).getByRole("button", { name: /Check again/ }),
     );

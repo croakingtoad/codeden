@@ -1,6 +1,7 @@
 import {
   type AutonomyMode,
   type FactoryLimits,
+  hasIssueTracker,
   isFactoryMode,
   type Project,
   ROOT_VISION_FILE,
@@ -22,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { useClient } from "@/lib/api";
 import { factoryKeys, modeErrorText, useFactoryStatus, useVision } from "@/lib/factory";
+import { KIND_LABELS } from "@/lib/project-tracker";
 import { cn } from "@/lib/utils";
 import { hasBudget, LimitsEditor, type TuningDraft, tuningDraft } from "./limits-editor";
 import { MODE_LABEL, MODES } from "./meta";
@@ -57,8 +59,9 @@ function Requirement({ ok, children }: { ok: boolean; children: ReactNode }) {
 
 /**
  * Pick a project's autonomy mode (§10.1). The software and dark factory are experimental and need
- * a GitHub project, a vision file and limits with a daily budget; the dialog shows what is
- * missing and edits the limits in place.
+ * a GitHub code host, an issue tracker of any kind (FR-A3: the factory status's `needs`), a vision
+ * file and limits with a daily budget; the dialog shows what is missing, links to the fix, and
+ * edits the limits in place.
  */
 export function AutonomyDialog({
   project,
@@ -91,10 +94,14 @@ export function AutonomyDialog({
   }, [open, savedTuning]);
 
   const factory = isFactoryMode(mode);
-  const github = project.kind === "github";
+  // The server says what the project lacks, code host first; until it answers, nothing is ready.
+  const needs = status.data ? status.data.needs : undefined;
+  const codeHostOk = needs !== undefined && needs !== "code_host";
+  const trackerOk = needs !== undefined && needs !== "tracker" && hasIssueTracker(project);
+  const repo = project.kind === "github" ? project.github : null;
   const visionOk = vision.data?.exists ?? false;
   const budgetOk = hasBudget(limits);
-  const ready = !factory || (github && visionOk && budgetOk);
+  const ready = !factory || (codeHostOk && trackerOk && visionOk && budgetOk);
   const same = mode === project.autonomyMode;
 
   const save = useMutation({
@@ -158,15 +165,34 @@ export function AutonomyDialog({
                 Before {MODE_LABEL[mode].toLowerCase()} can run
               </p>
               <ul className="mt-2 space-y-1.5" data-testid="mode-requirements">
-                <Requirement ok={github}>
+                <Requirement ok={codeHostOk}>
                   A GitHub project{" "}
                   <span className="text-muted-foreground">
-                    {project.kind === "github"
-                      ? `(${project.github.owner}/${project.github.repo})`
-                      : "— this folder has no GitHub remote, so there are no issues or PRs to merge"}
+                    {needs === "code_host"
+                      ? "— this folder has no GitHub remote, so there are no PRs to merge"
+                      : repo && `(${repo.owner}/${repo.repo})`}
                   </span>
-                  {project.kind !== "github" && (
+                  {needs === "code_host" && (
                     <CheckRemoteButton projectId={project.id} layout="inline" className="mt-1.5" />
+                  )}
+                </Requirement>
+                <Requirement ok={trackerOk}>
+                  An issue tracker{" "}
+                  <span className="text-muted-foreground">
+                    {project.tracker
+                      ? `(${KIND_LABELS[project.tracker.kind]})`
+                      : "— none chosen, so there are no issues to build"}
+                  </span>{" "}
+                  {!project.tracker && (
+                    <Link
+                      to="/projects/$projectId"
+                      params={{ projectId: project.id }}
+                      search={{ tab: "settings" }}
+                      onClick={() => onOpenChange(false)}
+                      className="text-primary hover:underline"
+                    >
+                      Choose one in Settings →
+                    </Link>
                   )}
                 </Requirement>
                 <Requirement ok={visionOk}>

@@ -175,11 +175,12 @@ export const CODE_HOST_SITES = {
       "the GitHub repository is part of a project's reset key",
     ],
   ],
-  // Web: repository, PRs, remotes, factory gating (FR-A3 moves that to the code host + any tracker)
+  // Web: repository, PRs, remotes. Factory gating reads the factory status's `needs` (FR-A3).
   "apps/web/src/components/factory/autonomy-dialog.tsx": [
-    ['const github = project.kind === "github";', "factory modes need a GitHub project"],
-    ['{project.kind === "github"', "factory modes need a GitHub project"],
-    ['{project.kind !== "github" && (', "factory modes need a GitHub project"],
+    [
+      'const repo = project.kind === "github" ? project.github : null;',
+      "shows the GitHub repository (owner/repo) beside the factory's code-host requirement",
+    ],
   ],
   "apps/web/src/components/github/project-pulls.tsx": [
     [
