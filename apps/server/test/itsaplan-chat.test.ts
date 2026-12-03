@@ -263,3 +263,30 @@ describe("ItsaplanChatRelay claims (NFR-2, CDEN-236)", () => {
     expect(chatClaims()).toBe(2);
   });
 });
+
+describe("ItsaplanChatRelay stop (CDEN-238)", () => {
+  it("does not ask the PM for a message itsaplan hands out after stop", async () => {
+    queueChat(12);
+    const release = holdClaims();
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(1);
+
+    relay.stop();
+    release();
+    await settle();
+    expect(sent).toEqual([]);
+    // Nothing is reported for it: itsaplan hands it out again when its lease runs out.
+    expect(fake.chatEvents.get(12)).toBeUndefined();
+    expect(fake.chatResults).toEqual([]);
+  });
+
+  it("makes no new claims after stop", async () => {
+    relay.stop();
+    queueChat(13);
+    await relay.tick();
+    await settle();
+    expect(chatClaims()).toBe(0);
+    expect(fake.chatQueue).toHaveLength(1);
+  });
+});
