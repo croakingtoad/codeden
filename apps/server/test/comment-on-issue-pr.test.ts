@@ -155,6 +155,44 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
     expect(onHost(pr.number)).toEqual([expect.stringContaining("Looks good")]);
   });
 
+  it("comments a tracker issue the projection lacks on the issue, not on the PR sharing its number (CDEN-122)", async () => {
+    setupTracker();
+    // TT-1 exists on the tracker but is not synced yet; PR #1 is in the projection.
+    const issue = tt.seed(project, { title: "Not synced yet" });
+    const pr = env.gh.addPr("codeden/other");
+    await services.github.syncNow(project.id);
+    expect(pr.number).toBe(issue.number);
+    expect(services.github.data.issue(project.id, issue.number)).toBeUndefined();
+
+    const res = await comment({ number: issue.number, body: "On the issue" });
+    expect(res.isError).toBe(false);
+    expect(res.text).toContain(`Commented on ${issue.key}`);
+    expect((await tt.getIssue(project, issue)).recentComments.map((c) => c.body)).toEqual([
+      "On the issue",
+    ]);
+    expect(onHost(pr.number)).toEqual([]);
+
+    // `pr: true` still reaches the PR.
+    expect((await comment({ number: pr.number, pr: true, body: "On the PR" })).text).toContain(
+      `Commented on PR #${pr.number}`,
+    );
+    expect(onHost(pr.number)).toEqual([expect.stringContaining("On the PR")]);
+  });
+
+  it("refuses a PR number the tracker cannot check, instead of guessing (CDEN-122)", async () => {
+    setupTracker();
+    const pr = env.gh.addPr("codeden/other");
+    await services.github.syncNow(project.id);
+    tt.getIssue = async () => {
+      throw new Error("tracker offline");
+    };
+
+    const res = await comment({ number: pr.number, body: "Which?" });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("pass pr: true");
+    expect(onHost(pr.number)).toEqual([]);
+  });
+
   it("asks which one when the number is both a synced issue and a PR, and follows `pr`", async () => {
     setupTracker();
     const issue = tt.seed(project, { title: "Shares the number" });
