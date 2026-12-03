@@ -11,19 +11,22 @@ import {
   trackerOnCodeHost,
   trackerOptions,
 } from "@codeden/contracts";
+import type { Tx } from "../../events/projection-db";
 import type { EventStore } from "../../events/store";
 import { badRequest, conflict, ServiceError } from "../errors";
 import type { ProjectService } from "../projects/project-service";
 import type { ItsaplanConnection } from "./itsaplan/connection";
 import { sameUrl } from "./itsaplan/tracker";
 import type { TrackerRegistry } from "./registry";
-import { projectSourceChanged } from "./source";
+import { projectSourceChanged, syncedItsaplanTeams } from "./source";
 
 export interface ProjectTrackerDeps {
   projects: Pick<ProjectService, "get">;
   store: Pick<EventStore, "append">;
   trackers: Pick<TrackerRegistry, "get">;
   itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects">;
+  /** The projection database, to read which team a bare key's synced issues came from. */
+  db: Pick<Tx, "select">;
 }
 
 /**
@@ -44,7 +47,9 @@ export class ProjectTrackerService {
     // Read again after the itsaplan requests, so a concurrent edit of the project isn't undone.
     const current = this.deps.projects.get(projectId);
     const next = { ...current, tracker, updatedAt: new Date().toISOString() } as Project;
-    const reset = projectSourceChanged(current, next);
+    const reset = projectSourceChanged(current, next, () =>
+      syncedItsaplanTeams(this.deps.db, projectId),
+    );
     if (reset && !req.confirmReset) {
       throw conflict(
         "Changing the issue tracker re-imports this project's issues: confirm to continue",
