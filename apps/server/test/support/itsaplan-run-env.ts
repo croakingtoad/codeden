@@ -37,6 +37,9 @@ export const env = {} as {
   failStatus: number;
 };
 
+/** The `retry-after` (seconds) of the 429s `failNext` answers when `failStatus` is 429. */
+export const RETRY_AFTER_S = 120;
+
 export function makeDispatch(
   extra: Partial<ConstructorParameters<typeof ItsaplanRunDispatch>[0]> = {},
 ): ItsaplanRunDispatch {
@@ -45,7 +48,9 @@ export function makeDispatch(
     env.failNext[step]--;
     const status = env.failStatus;
     const body = JSON.stringify({ error: `answered ${status} (${step})` });
-    throw await toItsaplanError(new Response(body, { status }));
+    // A 429 says when to try again, as itsaplan's rate limit does.
+    const headers = status === 429 ? { "retry-after": String(RETRY_AFTER_S) } : undefined;
+    throw await toItsaplanError(new Response(body, { status, headers }));
   };
   return new ItsaplanRunDispatch({
     db: env.database.db,
