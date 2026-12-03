@@ -16,6 +16,7 @@ const fixture = (name: string) =>
 const projectRaw: ItsaplanProject = fixture("project.json").response.body;
 const row: ItsaplanIssue = fixture("issues-list.json").response.body[0];
 const QWENNY = "19055cdf-2eef-48b5-ba75-be215b08cf73";
+const GARY = projectRaw.assignees.find((a) => a.username === "gary")?.userId ?? "";
 const T1 = "2026-12-01T10:00:00.000Z";
 const T2 = "2026-12-01T11:00:00.000Z";
 
@@ -47,6 +48,8 @@ interface Comment {
   replyToId: number | null;
   createdAt: string;
   actorUserId: string | null;
+  actorName?: string;
+  body?: string;
 }
 
 /** An in-memory itsaplan answering the read routes the sync uses, as the fixtures show them. */
@@ -113,8 +116,8 @@ class FakeItsaplan {
         ...c,
         kind: "comment",
         action: null,
-        actorName: "Someone",
-        body: `comment ${c.id}`,
+        actorName: c.actorName ?? "Someone",
+        body: c.body ?? `comment ${c.id}`,
       }));
       const more = start + 2 < top.length;
       return { items, nextCursor: more ? { index: start + 2 } : null };
@@ -386,11 +389,49 @@ describe("ItsaplanSync.newComments", () => {
         url: "https://plan.example.com/team/issue/CDEN-1#comment-13",
         // qwenny is the project's mapped agent: CodeDen's own comment (CDEN-32).
         fromCodeden: true,
+        byCodedenAccount: true,
       },
       expect.objectContaining({ id: 12 }),
     ]);
     // The issue id came from its number, as no sync had listed it.
     expect(fake.calls.some((call) => call.path === "/projects/CDEN/issues/1")).toBe(true);
+  });
+
+  it("knows CodeDen's account and members by user id, never by a display name (CDEN-124)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    const at = "2026-12-01T10:01:00.000Z";
+    const marker = "<!-- codeden -->";
+    fake.comments.set(1, [
+      { id: 1, replyToId: null, createdAt: at, actorUserId: QWENNY, actorName: "Qwenny" },
+      // A non-member whose display name is the agent's username, even with CodeDen's marker.
+      { id: 2, replyToId: null, createdAt: at, actorUserId: "u-x", actorName: "qwenny" },
+      {
+        id: 3,
+        replyToId: null,
+        createdAt: at,
+        actorUserId: "u-x",
+        actorName: "qwenny",
+        body: `hi ${marker}`,
+      },
+      // Another member.
+      { id: 4, replyToId: null, createdAt: at, actorUserId: GARY, actorName: "Gary GitHub" },
+    ]);
+    const listed = await sync.newComments(project, { number: 1, key: "CDEN-1" }, 0);
+    expect(
+      listed.map(({ id, author, fromCodeden, byCodedenAccount }) => ({
+        id,
+        author,
+        fromCodeden,
+        byCodedenAccount,
+      })),
+    ).toEqual([
+      { id: 1, author: "qwenny", fromCodeden: true, byCodedenAccount: true },
+      { id: 2, author: null, fromCodeden: false, byCodedenAccount: false },
+      // The marker still keeps automations off it, but it isn't the work of CodeDen's account.
+      { id: 3, author: null, fromCodeden: true, byCodedenAccount: false },
+      { id: 4, author: "gary", fromCodeden: false, byCodedenAccount: false },
+    ]);
   });
 
   it("orders comments that arrive out of order by time, then id", async () => {

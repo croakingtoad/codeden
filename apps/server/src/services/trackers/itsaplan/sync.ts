@@ -124,7 +124,10 @@ export class ItsaplanSync {
   /**
    * The comments after the first `sinceCount`, oldest first. A comment is CodeDen's own
    * (`fromCodeden`) when its author's user id is the project's mapped agent, never by a name (a
-   * non-member's display name can be anything), or when it carries CodeDen's marker.
+   * non-member's display name can be anything), or when it carries CodeDen's marker; only the
+   * user id makes it the work of CodeDen's account (`byCodedenAccount`). The author is a
+   * member's username, never a display name, so a non-member can't pass as a member (or as
+   * CodeDen) by name: a non-member's comment has no author.
    */
   async newComments(
     project: Project,
@@ -138,17 +141,19 @@ export class ItsaplanSync {
     // A page lists top-level comments with their replies after them: order by time.
     comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
     const url = issueUrl(this.deps.webBaseUrl, map.raw.project.teamRef, ref.key);
-    const self =
-      project.tracker?.kind === "itsaplan" ? project.tracker.identity.itsaplanUserId : null;
+    const identity = project.tracker?.kind === "itsaplan" ? project.tracker.identity : null;
     return comments.slice(sinceCount).map((c) => {
       const body = c.body ?? "";
+      const mine = identity !== null && c.actorUserId === identity.itsaplanUserId;
+      const member = c.actorUserId ? map.usernames.get(c.actorUserId) : undefined;
       return TrackerComment.parse({
         id: c.id,
-        author: (c.actorUserId && map.usernames.get(c.actorUserId)) || c.actorName || null,
+        author: member || (mine ? identity.username : null),
         body: withoutMarker(body),
         createdAt: c.createdAt,
         url: `${url}#comment-${c.id}`,
-        fromCodeden: (self !== null && c.actorUserId === self) || isCodedenComment(body),
+        fromCodeden: mine || isCodedenComment(body),
+        byCodedenAccount: mine,
       });
     });
   }
