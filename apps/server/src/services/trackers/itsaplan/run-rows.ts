@@ -30,6 +30,12 @@ export const OPEN: RunStatus[] = ["pending", "handed", "replied"];
 export const WORKING: RunStatus[] = ["dispatched", "answering"];
 /** Failed tries of a run's next step in a row (about ten sync ticks) before it is given up. */
 export const MAX_FAILURES = 10;
+/**
+ * A worked-on run whose work can't be found (no session or factory item for its issue, no turn or
+ * queued message carrying its request) this long after its row last changed is finished as
+ * failed, so heartbeats never keep a run nobody works on leased for ever (CDEN-198).
+ */
+export const LOST_AFTER_MS = 60 * 60_000;
 
 /** Claimed runs in `status`, oldest first. */
 export function runRows(db: Db, status: RunStatus[]): ItsaplanClaimedRun[] {
@@ -68,6 +74,14 @@ export function countFailure(db: Db, run: ItsaplanClaimedRun, reason: string): n
       .returning({ failures: itsaplanRuns.failures })
       .get()?.failures ?? 0
   );
+}
+
+/**
+ * The run's next step worked: its count starts over. `updated_at` is left alone, so a run that
+ * only heartbeats still ages toward `LOST_AFTER_MS`.
+ */
+export function clearFailures(db: Db, run: ItsaplanClaimedRun): void {
+  db.update(itsaplanRuns).set({ failures: 0, lastError: null }).where(same(run)).run();
 }
 
 /** A project that maps the run's agent: its key reports for the run. */

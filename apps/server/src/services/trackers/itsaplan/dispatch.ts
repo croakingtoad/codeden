@@ -15,12 +15,14 @@ import { errorMessage } from "../../errors";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { OrchestrationRole } from "../../orchestration/role-sessions";
 import type { TrackerStatusMoves } from "../status-moves";
-import { endedAnswer, milestones, runMarker, runWork } from "./progress";
+import { endedAnswer, milestones, type RunWork, requestSeen, runMarker, runWork } from "./progress";
 import {
   agentProject,
+  clearFailures,
   countFailure,
   issueOf,
   issueProject,
+  LOST_AFTER_MS,
   MAX_FAILURES,
   OPEN,
   type RunStatus,
@@ -56,6 +58,7 @@ export interface ItsaplanDispatchDeps {
   sendToRole(role: OrchestrationRole, projectId: string | null, input: UserInput): Promise<unknown>;
   /** Actor turns, once `start` subscribes: an answer that goes in a run's result. */
   events?: Pick<EventStore, "subscribe">;
+  now?: () => number;
   log?: (message: string) => void;
 }
 
@@ -75,7 +78,8 @@ interface Route {
  * - anything else (schedule, manual, …): a request to the actor.
  * A request's (and a mention's) answer is the run's result. A run CodeDen can't place is finished
  * at once as failed, saying why. While a run is worked on, each tick keeps it leased and reports
- * its progress (FR-R3): the session's start, its PR and the PR's checks, then the result.
+ * its progress (FR-R3): the session's start, its PR and the PR's checks, then the result. One
+ * whose work can't be found for `LOST_AFTER_MS` is finished as failed (CDEN-198).
  */
 export class ItsaplanRunDispatch {
   private readonly inFlight = new Set<string>();
@@ -136,7 +140,7 @@ export class ItsaplanRunDispatch {
     this.inFlight.add(key);
     try {
       await step();
-      if (run.failures > 0) updateRun(this.deps.db, run, { failures: 0, lastError: null });
+      if (run.failures > 0) clearFailures(this.deps.db, run);
     } catch (error) {
       // Left at its last step: the next tick does the rest (never a step done already).
       await this.failed(run, `${what} it failed: ${errorMessage(error)}`);
@@ -190,8 +194,30 @@ export class ItsaplanRunDispatch {
       updateRun(this.deps.db, run, { eventOffset: ack.nextOffset });
     }
     if (work?.result) return this.finish(run, work.result);
+    const lost = this.lostWork(run, work);
+    if (lost) return this.finish(run, failed(lost));
     const { canceled } = await tracker.heartbeatRun(project, run.runId, run.attempts);
     if (canceled) this.setStatus(run, "canceled");
+  }
+
+  /**
+   * Why a worked-on run's work is lost: none was found (no session or factory item for its issue,
+   * no turn or queued message carrying its request) and its row has not changed for
+   * `LOST_AFTER_MS`. Null while the work exists or may still appear. A lost request is not sent
+   * again: its message may have been removed from the queue on purpose, and itsaplan can run it
+   * again.
+   */
+  private lostWork(run: ItsaplanClaimedRun, work: RunWork | null): string | null {
+    const age = (this.deps.now?.() ?? Date.now()) - Date.parse(run.updatedAt);
+    if (age < LOST_AFTER_MS) return null;
+    const minutes = Math.round(age / 60_000);
+    if (run.status === "answering") {
+      if (requestSeen(this.deps.db, run.runId)) return null;
+      return `CodeDen lost this run's request: no turn or queued message has carried it for ${minutes} minutes (CodeDen stopped before sending it, or the message was removed), so no answer will come. Run it again.`;
+    }
+    if (work) return null;
+    const what = run.issueIdentifier ?? "its issue";
+    return `CodeDen lost the work on this run: no session or factory item for ${what} has existed for ${minutes} minutes (it was removed, or the project is no longer mapped). Run it again.`;
   }
 
   private async dispatch(run: ItsaplanClaimedRun): Promise<void> {

@@ -1,7 +1,14 @@
 import type { FactoryItemStage, GitHubPrRef } from "@codeden/contracts";
 import { and, desc, eq, gte, like } from "drizzle-orm";
 import type { Db } from "../../../db/client";
-import { factoryItems, githubPrs, items, sessions, turns } from "../../../db/schema";
+import {
+  factoryItems,
+  githubPrs,
+  items,
+  queuedMessages,
+  sessions,
+  turns,
+} from "../../../db/schema";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunEvent, ItsaplanRunResult } from "./tracker";
@@ -35,6 +42,26 @@ export function endedAnswer(db: Db, runId: number): ItsaplanRunResult | null {
       : { status: "failed", error: answer };
   }
   return null;
+}
+
+/**
+ * Whether an answering run's request reached its actor: a turn carries its marker, or the message
+ * still waits in a session's queue. False once it was lost (CodeDen stopped before queueing it,
+ * or the queued message was removed), so the run can be finished instead of leased for ever.
+ */
+export function requestSeen(db: Db, runId: number): boolean {
+  const marker = `%${runMarker(runId)}%`;
+  const turn = db
+    .select({ id: items.id })
+    .from(items)
+    .where(and(eq(items.kind, "user_message"), like(items.data, marker)))
+    .get();
+  if (turn) return true;
+  return !!db
+    .select({ id: queuedMessages.id })
+    .from(queuedMessages)
+    .where(like(queuedMessages.input, marker))
+    .get();
 }
 
 /** Where a handed-over issue's work stands, read from CodeDen's own tables (no tracker calls). */

@@ -34,7 +34,9 @@ export const env = {} as {
   failNext: { finishRun: number; heartbeatRun: number; runEvents: number };
 };
 
-export function makeDispatch(): ItsaplanRunDispatch {
+export function makeDispatch(
+  extra: Partial<ConstructorParameters<typeof ItsaplanRunDispatch>[0]> = {},
+): ItsaplanRunDispatch {
   const failing = (step: keyof typeof env.failNext) => {
     if (env.failNext[step] <= 0) return;
     env.failNext[step]--;
@@ -67,6 +69,7 @@ export function makeDispatch(): ItsaplanRunDispatch {
     sendToRole: async (_role, _projectId, input) => {
       env.sent.push(input.text);
     },
+    ...extra,
   });
 }
 

@@ -1,13 +1,17 @@
 import type { RawEventEnvelope } from "@codeden/contracts";
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { MAX_FAILURES } from "../src/services/trackers/itsaplan/run-rows";
+import { itsaplanRuns, queuedMessages } from "../src/db/schema";
+import { LOST_AFTER_MS, MAX_FAILURES } from "../src/services/trackers/itsaplan/run-rows";
 import {
+  at,
   delegate,
   endTurn,
   env,
   makeDispatch,
   project,
   row,
+  session,
   useRunEnv,
   waitFor,
 } from "./support/itsaplan-run-env";
@@ -15,7 +19,8 @@ import {
 /**
  * CDEN-173: a run whose answer is its result is finished even when the result report fails or
  * the actor's turn ends while CodeDen is down. CDEN-181: a step that keeps failing is tried a
- * bounded number of times, then the run is given up with its reason.
+ * bounded number of times, then the run is given up with its reason. CDEN-198: a worked-on run
+ * whose work never appears is finished as failed after a while instead of heartbeated for ever.
  */
 
 useRunEnv();
@@ -123,5 +128,79 @@ describe("giving up an itsaplan run whose step keeps failing (CDEN-181)", () => 
     expect(row(52)?.failures).toBe(MAX_FAILURES - 1);
     await ticks(1);
     expect(row(52)).toMatchObject({ status: "dispatched", failures: 0, lastError: null });
+  });
+});
+
+describe("finishing an itsaplan run whose work never appears (CDEN-198)", () => {
+  /** The run's row last changed `ms` ago. */
+  function aged(runId: number, ms: number): void {
+    env.database.db
+      .update(itsaplanRuns)
+      .set({ updatedAt: at(-ms) })
+      .where(eq(itsaplanRuns.runId, runId))
+      .run();
+  }
+
+  it("fails an answering run whose request never reached the actor, once it is old enough", async () => {
+    await schedule(60); // the fake actor records the text but no turn or queued message carries it
+    aged(60, LOST_AFTER_MS - 60_000);
+    await env.dispatch.tick();
+    expect(row(60)?.status).toBe("answering");
+    expect(env.fake.runResults).toEqual([]);
+
+    aged(60, LOST_AFTER_MS);
+    await env.dispatch.tick();
+    expect(row(60)?.status).toBe("finished");
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({
+        runId: 60,
+        status: "failed",
+        error: expect.stringContaining("CodeDen lost this run's request"),
+      }),
+    ]);
+  });
+
+  it("keeps an answering run whose request still waits in a session's queue", async () => {
+    const text = await schedule(61);
+    env.database.db
+      .insert(queuedMessages)
+      .values({ id: "q-61", sessionId: "pm-1", input: { text, attachments: [] }, createdAt: at() })
+      .run();
+    aged(61, LOST_AFTER_MS * 3);
+    await env.dispatch.tick();
+    expect(row(61)?.status).toBe("answering");
+    expect(env.fake.runResults).toEqual([]);
+  });
+
+  it("fails a dispatched run whose session never appeared, and keeps one whose session exists", async () => {
+    const lost = await delegate(62); // the fake sessions service records nothing
+    const kept = await delegate(63);
+    session("s-63", kept);
+    aged(62, LOST_AFTER_MS);
+    aged(63, LOST_AFTER_MS);
+    await env.dispatch.tick();
+    expect(row(62)?.status).toBe("finished");
+    expect(row(63)?.status).toBe("dispatched");
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({
+        runId: 62,
+        status: "failed",
+        error: expect.stringContaining(`no session or factory item for ${lost}`),
+      }),
+    ]);
+  });
+
+  it("ages a heartbeated run even when a failed heartbeat was followed by a good one", async () => {
+    await delegate(64);
+    aged(64, LOST_AFTER_MS);
+    const since = row(64)?.updatedAt;
+    env.failNext.heartbeatRun = 1;
+    env.dispatch = makeDispatch({ now: () => Date.parse(since ?? "") + LOST_AFTER_MS - 60_000 });
+    await env.dispatch.tick();
+    await env.dispatch.tick(); // succeeds: the failure count starts over, the age does not
+    expect(row(64)).toMatchObject({ status: "dispatched", failures: 0, updatedAt: since });
+    env.dispatch = makeDispatch();
+    await env.dispatch.tick();
+    expect(row(64)?.status).toBe("finished");
   });
 });
