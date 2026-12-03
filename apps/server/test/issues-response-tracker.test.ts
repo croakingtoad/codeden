@@ -1,0 +1,157 @@
+import { defaultSettings, type Project, type Settings } from "@codeden/contracts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ProjectService } from "../src/services/projects/project-service";
+import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
+import { ProjectTrackerService } from "../src/services/trackers/project-tracker";
+import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanTracker } from "./fakes/itsaplan";
+import { createGithubEnv, type GithubEnv } from "./support/github-env";
+
+/**
+ * CDEN-121: the issues response of a project whose tracker isn't on the code host (itsaplan)
+ * reports that tracker's availability and sync, not GitHub's, and "Sync now" syncs it, also for
+ * a local folder. GitHub Issues projects answer exactly as before.
+ */
+
+const ts = "2026-11-07T10:00:00.000Z";
+
+let env: GithubEnv;
+let fake: FakeItsaplan;
+let trackers: ProjectTrackerService;
+let realFetch: typeof fetch;
+
+const fakeFetch: typeof fetch = async (input, init) => {
+  const url = new URL(String(input));
+  if (url.origin !== FAKE_ITSAPLAN_URL) return new Response("{}", { status: 404 });
+  return fake.fetch(url.toString(), init);
+};
+
+function settings(): Settings {
+  const defaults = defaultSettings();
+  const itsaplan = { ...defaults.integrations.itsaplan, baseUrl: env.itsaplanBaseUrl };
+  return { ...defaults, integrations: { ...defaults.integrations, itsaplan } };
+}
+
+beforeEach(async () => {
+  fake = new FakeItsaplan();
+  realFetch = globalThis.fetch;
+  globalThis.fetch = fakeFetch;
+  env = createGithubEnv({ trackerAvailability: (project) => trackers.availability(project) });
+  await env.secrets.set("itsaplan.token", fake.key);
+  const projects = new ProjectService({
+    db: env.db.db,
+    store: env.store,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }) as never,
+    projectsDir: env.dir,
+  });
+  const itsaplan = new ItsaplanConnection({
+    secrets: env.secrets,
+    settings: { get: settings, update: () => settings() },
+    store: env.store,
+    projects: () => projects.list({ includeArchived: true }),
+    fetch: fakeFetch,
+  });
+  trackers = new ProjectTrackerService({
+    projects,
+    store: env.store,
+    trackers: env.service.trackers,
+    itsaplan,
+    db: env.db.db,
+  });
+});
+
+afterEach(async () => {
+  globalThis.fetch = realFetch;
+  await env.close();
+});
+
+function onItsaplan(project: Project): string {
+  const next = { ...project, tracker: itsaplanTracker(fake), updatedAt: ts };
+  env.store.append([{ type: "project.updated", sessionId: null, payload: { project: next } }]);
+  return project.id;
+}
+
+/** `gh` has no token: GitHub reads as not connected. */
+function signOutOfGithub() {
+  env.ghTokens = [""];
+}
+
+describe("issues response and sync now for a tracker off the code host (CDEN-121)", () => {
+  it("a local folder on itsaplan reports itsaplan's state and syncs on demand, with gh signed out", async () => {
+    signOutOfGithub();
+    fake.addIssue({ title: "Plan issue", author: "ann" });
+    const id = onItsaplan(env.localProject);
+
+    const before = await env.service.issuesResponse(id, "open", 100);
+    expect(before.connection).toEqual({
+      connected: true,
+      source: null,
+      login: null,
+      message: null,
+    });
+    expect(before.availability).toEqual({ state: "ready" });
+    expect(before.sync).toMatchObject({ projectId: id, lastSyncAt: null, lastError: null });
+
+    // No 409 for a local project: the tracker syncs.
+    await env.service.syncNow(id);
+    const after = await env.service.issuesResponse(id, "open", 100);
+    expect(after.issues.map((i) => i.title)).toEqual(["Plan issue"]);
+    expect(after.sync?.lastSyncAt).not.toBeNull();
+    expect(after.sync?.lastError).toBeNull();
+    // GitHub's sync state was never touched.
+    expect(env.service.sync.status(id).lastSyncAt).toBeNull();
+  });
+
+  it("reports an unusable itsaplan as not connected, and a failed sync now as its own error", async () => {
+    const id = onItsaplan(env.localProject);
+    env.itsaplanBaseUrl = null;
+
+    const res = await env.service.issuesResponse(id, "open", 100);
+    expect(res.availability).toMatchObject({
+      state: "unavailable",
+      reason: "itsaplan_not_connected",
+    });
+    expect(res.connection).toMatchObject({ connected: false, source: null, login: null });
+    expect(res.connection.message).toContain("itsaplan is not connected");
+
+    await expect(env.service.syncNow(id)).rejects.toThrow();
+    // The first sync's failure is recorded, so the response shows it.
+    const failed = await env.service.issuesResponse(id, "open", 100);
+    expect(failed.sync?.lastError).toBeTruthy();
+    expect(failed.sync?.lastSyncAt).not.toBeNull();
+  });
+
+  it("a GitHub project on itsaplan: sync now polls GitHub and syncs itsaplan; the response is itsaplan's", async () => {
+    fake.addIssue({ title: "Plan issue", author: "ann" });
+    env.gh.addPr("codeden/fix", { body: "Work" });
+    const id = onItsaplan(env.githubProject);
+
+    await env.service.syncNow(id);
+    expect(env.service.listPrs(id).map((p) => p.number)).toHaveLength(1);
+    const res = await env.service.issuesResponse(id, "open", 100);
+    expect(res.issues.map((i) => i.title)).toEqual(["Plan issue"]);
+    expect(res.connection).toEqual({ connected: true, source: null, login: null, message: null });
+    expect(res.sync?.lastSyncAt).not.toBeNull();
+    expect(res.sync).toEqual(env.service.trackerSync.status(id));
+  });
+
+  it("GitHub Issues projects keep GitHub's connection, sync and sync now", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    const id = env.githubProject.id;
+    await env.service.syncNow(id);
+    const res = await env.service.issuesResponse(id, "open", 100);
+    expect(res.connection).toMatchObject({ connected: true, source: "gh", login: "octo" });
+    expect(res.sync).toEqual(env.service.sync.status(id));
+    expect(res.sync?.lastSyncAt).not.toBeNull();
+    expect(res.issues.map((i) => i.title)).toEqual(["Bug"]);
+    expect(res.availability).toEqual({ state: "ready" });
+  });
+
+  it("a local folder without a tracker still answers 409 not_a_github_project", async () => {
+    await expect(env.service.syncNow(env.localProject.id)).rejects.toMatchObject({
+      status: 409,
+      code: "not_a_github_project",
+    });
+    const res = await env.service.issuesResponse(env.localProject.id, "open", 100);
+    expect(res).toMatchObject({ connection: { connected: false }, sync: null, issues: [] });
+  });
+});

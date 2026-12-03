@@ -18,8 +18,10 @@ import {
   type RawEventEnvelope,
   type Session,
   type SessionGithubResponse,
+  type TrackerAvailability,
   type TriageIssueRequest,
   type TriageIssueResult,
+  trackerOnCodeHost,
 } from "@codeden/contracts";
 import type { Db } from "../../db/client";
 import type { EventStore } from "../../events/store";
@@ -77,6 +79,12 @@ export interface GithubServiceDeps extends RunnerDeps {
   trackers?: TrackerRegistry;
   /** Settings → Integrations' itsaplan URL, the only one the itsaplan key goes to (none: no requests). */
   itsaplanBaseUrl?: () => string | null;
+  /**
+   * Whether a project's tracker can be used now, as `GET /api/projects/:id/tracker` reports it
+   * (`ProjectTrackerService.availability`). The issues response of a tracker that isn't on the
+   * code host reports it instead of GitHub's connection (CDEN-121). Default: ready.
+   */
+  trackerAvailability?: (project: Project) => Promise<TrackerAvailability>;
   log?: (message: string) => void;
 }
 
@@ -436,10 +444,23 @@ export class GithubService {
         : localConnection();
       return { connection, sync: null, issues: [] };
     }
+    const availability: TrackerAvailability = (await this.deps.trackerAvailability?.(project)) ?? {
+      state: "ready",
+    };
+    if (trackerOnCodeHost(project.tracker)) {
+      return {
+        connection: await this.connection(),
+        sync: this.sync.status(projectId),
+        issues: this.data.issues(projectId, state, limit),
+        availability,
+      };
+    }
+    // Another tracker (itsaplan): its own state, not GitHub's, which may be signed out (CDEN-121).
     return {
-      connection: await this.connection(),
-      sync: this.sync.status(projectId),
+      connection: trackerConnection(availability),
+      sync: this.trackerSync.status(projectId),
       issues: this.data.issues(projectId, state, limit),
+      availability,
     };
   }
 
@@ -457,10 +478,27 @@ export class GithubService {
     };
   }
 
-  /** Sync a project now; errors surface (not connected, rate limited). */
+  /**
+   * Sync a project now; errors surface (not connected, rate limited). A GitHub project polls its
+   * PRs (and GitHub Issues) as before; a tracker that isn't on the code host (itsaplan) is synced
+   * too, so a local folder on itsaplan can sync and a GitHub project's itsaplan issues refresh
+   * (CDEN-121). A local project without such a tracker answers `409 not_a_github_project`.
+   */
   async syncNow(projectId: string): Promise<void> {
-    this.githubRepo(projectId);
-    await this.sync.syncProject(projectId);
+    const project = this.deps.projects.get(projectId);
+    const ownTracker = project.tracker !== null && !trackerOnCodeHost(project.tracker);
+    if (!ownTracker) {
+      this.githubRepo(projectId);
+      await this.sync.syncProject(projectId);
+      return;
+    }
+    const results = await Promise.allSettled([
+      // GitHub's poll (PRs) of a GitHub project; it resolves at once for a local folder.
+      this.sync.syncProject(projectId),
+      this.trackerSync.syncProject(projectId),
+    ]);
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) throw failed.reason;
   }
 
   // ------------------------------------------------------------ helpers
@@ -517,6 +555,16 @@ export class GithubService {
     const { runner, runners, repo, git } = this.deps;
     return { ...this.issueDeps(), runner, runners, repo, git };
   }
+}
+
+/** A tracker that isn't on the code host, in the connection shape of the issues response. */
+function trackerConnection(availability: TrackerAvailability): GithubConnection {
+  return {
+    connected: availability.state === "ready",
+    source: null,
+    login: null,
+    message: availability.state === "unavailable" ? availability.message : null,
+  };
 }
 
 function localConnection(

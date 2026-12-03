@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GitHubIssueRef, GitHubPrRef, Id, Timestamp } from "./common";
+import { TrackerAvailability } from "./project-tracker-api";
 import {
   TrackerComment,
   TrackerIssue,
@@ -305,10 +306,22 @@ export const GithubListQuery = z.object({
 });
 export type GithubListQuery = z.infer<typeof GithubListQuery>;
 
+/**
+ * `GET /api/projects/:id/github/issues`: the project's issues and the state of the service they
+ * come from. For a tracker on the code host (GitHub Issues) `connection` and `sync` are GitHub's;
+ * for any other tracker (itsaplan) they are the tracker's own: `connection.connected` is whether
+ * the tracker is ready, with `source` and `login` null and the reason in `message`, and `sync` is
+ * that tracker's poll (CDEN-121).
+ */
 export const GithubIssuesResponse = z.object({
   connection: GithubConnection,
   sync: GithubSyncStatus.nullable(),
   issues: z.array(GithubIssue),
+  /**
+   * The project's tracker availability, as `GET /api/projects/:id/tracker` reports it; absent
+   * from servers that predate it.
+   */
+  availability: TrackerAvailability.optional(),
 });
 export type GithubIssuesResponse = z.infer<typeof GithubIssuesResponse>;
 
