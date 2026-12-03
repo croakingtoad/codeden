@@ -15,6 +15,7 @@ import { errorMessage } from "../../errors";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { OrchestrationRole } from "../../orchestration/role-sessions";
 import type { TrackerStatusMoves } from "../status-moves";
+import { ItsaplanRateLimitError } from "./client";
 import { endedAnswer, milestones, type RunWork, requestSeen, runMarker, runWork } from "./progress";
 import {
   agentProject,
@@ -84,6 +85,11 @@ interface Route {
  */
 export class ItsaplanRunDispatch {
   private readonly inFlight = new Set<string>();
+  /**
+   * When itsaplan's rate limit ends, by base URL (one API key per itsaplan): until then no step
+   * calls it for runs there, and each run is left as it is for after the wait (CDEN-234).
+   */
+  private readonly limitedUntil = new Map<string, number>();
   private unsubscribe: (() => void) | null = null;
 
   constructor(private readonly deps: ItsaplanDispatchDeps) {}
@@ -138,11 +144,15 @@ export class ItsaplanRunDispatch {
   private async once(run: ItsaplanClaimedRun, what: string, step: () => Promise<void>) {
     const key = `${run.baseUrl}#${run.runId}`;
     if (this.inFlight.has(key)) return;
+    if (this.limited(run)) return;
     this.inFlight.add(key);
     try {
       await step();
       if (run.failures > 0) clearFailures(this.deps.db, run);
     } catch (error) {
+      if (error instanceof ItsaplanRateLimitError) {
+        this.limitedUntil.set(run.baseUrl, error.resetAt);
+      }
       // Left at its last step: the next tick does the rest (never a step done already).
       await this.failed(run, `${what} it failed: ${errorMessage(error)}`, failureWeight(error));
     } finally {
@@ -162,9 +172,9 @@ export class ItsaplanRunDispatch {
     const why = `CodeDen gave up on this run: its next step kept failing. Last: ${reason}`;
     updateRun(this.deps.db, run, { status: "given_up", lastError: why });
     this.deps.log?.(`itsaplan: run ${run.runId}: ${why}`);
-    // Told once, best effort: when reporting is what fails, the given-up row and the log say why.
+    // Told once, best effort (not during a rate limit): else the given-up row and the log say why.
     const project = agentProject(this.deps.projects(), run);
-    if (!project) return;
+    if (!project || this.limited(run)) return;
     await this.deps
       .tracker()
       .finishRun(project, run.runId, { attempt: run.attempts, ...failed(why) })
@@ -366,6 +376,11 @@ export class ItsaplanRunDispatch {
         ? [...row.data.input.text.matchAll(MARKER)].map((m) => Number(m[1]))
         : [],
     );
+  }
+
+  /** Whether itsaplan's rate limit for the run's key is still in force. */
+  private limited(run: ItsaplanClaimedRun): boolean {
+    return (this.limitedUntil.get(run.baseUrl) ?? 0) > (this.deps.now?.() ?? Date.now());
   }
 
   private setStatus(run: ItsaplanClaimedRun, status: RunStatus): void {
