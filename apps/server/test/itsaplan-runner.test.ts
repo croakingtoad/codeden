@@ -266,3 +266,46 @@ describe("settings API", () => {
     expect((await connection.status()).runner).toMatchObject({ state: "endpoint_url" });
   });
 });
+
+describe("stop (CDEN-255)", () => {
+  it("does not store a run itsaplan hands out after stop, so it is never dispatched", async () => {
+    fake.queueRun({ trigger: "delegation", issueId: 7, issueIdentifier: "CDEN-7" });
+    // itsaplan has handed the run out, but its answer arrives only after the server stops.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const runner = new ItsaplanRunner({
+      db: database.db,
+      projects: () => projects,
+      trackers,
+      claim: async (project) => {
+        const body = await tracker.claimRun(project);
+        await held;
+        return body;
+      },
+      enabled: () => true,
+      intervalMs: INTERVAL,
+      now: () => clock,
+    });
+    await tick(runner);
+    expect(claims()).toBe(1);
+
+    runner.stop();
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    // Not stored: dispatch has nothing to take, and itsaplan hands it out again after its lease.
+    expect(runner.pending()).toEqual([]);
+  });
+
+  it("makes no new claims after stop", async () => {
+    fake.queueRun({ trigger: "delegation", issueId: 7, issueIdentifier: "CDEN-7" });
+    const runner = runnerOn(database);
+    runner.stop();
+    await tick(runner);
+    clock += INTERVAL;
+    await tick(runner);
+    expect(claims()).toBe(0);
+    expect(runner.pending()).toEqual([]);
+  });
+});

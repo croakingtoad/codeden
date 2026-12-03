@@ -456,6 +456,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       services.statusMoves.stop();
       services.itsaplanDispatch.stop();
       services.itsaplanChat.stop();
+      services.itsaplanRunner.stop();
       services.generatedImages.stop();
       services.prFeedback.stop();
       services.autoRetry.stop();

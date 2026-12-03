@@ -71,11 +71,23 @@ const MAX_BACKOFF_MS = 15 * 60_000;
  */
 export class ItsaplanRunner {
   private readonly agents = new Map<string, AgentState>();
+  /** Set by `stop()`: no new claims, and a run claimed late is not stored. */
+  private stopped = false;
 
   constructor(private readonly deps: ItsaplanRunnerDeps) {}
 
+  /**
+   * Stop taking new work (server shutdown). A claim itsaplan still holds is not aborted, but a run
+   * it hands out after this is not stored, so it is never dispatched: itsaplan has no way to give
+   * a claim back, so the run is left to its lease and handed out again.
+   */
+  stop(): void {
+    this.stopped = true;
+  }
+
   /** One sync tick: claim for every agent that is due. */
   tick(): void {
+    if (this.stopped) return;
     const now = this.now();
     for (const [key, project] of this.mapped()) {
       const state = this.agents.get(key);
@@ -127,7 +139,8 @@ export class ItsaplanRunner {
     try {
       const parsed = ClaimBody.safeParse(await this.deps.claim(project));
       if (!parsed.success) throw new ItsaplanUnreadableError("/agent-runs/claim");
-      if (parsed.data.run) {
+      // Stopped while itsaplan held the claim: leave the run to its lease (see `stop`).
+      if (parsed.data.run && !this.stopped) {
         this.save(tracker.baseUrl, tracker.identity.itsaplanUserId, parsed.data.run);
       }
       state.failures = 0;
