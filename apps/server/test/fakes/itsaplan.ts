@@ -333,12 +333,14 @@ export class FakeItsaplan {
       }
       case "POST /agent-chats/:n/events": {
         if (this.canceledChats.has(n)) return { body: { canceled: true } };
+        this.openChat(n);
         const events = this.chatEvents.get(n) ?? [];
         events.push(...(body.events as Array<Record<string, unknown>>));
         this.chatEvents.set(n, events);
         return { body: { canceled: false } };
       }
       case "POST /agent-chats/:n/heartbeat":
+        if (!this.canceledChats.has(n)) this.openChat(n);
         this.chatHeartbeats.push(n);
         return { body: { canceled: this.canceledChats.has(n) } };
       case "POST /agent-chats/:n/result": {
@@ -354,6 +356,9 @@ export class FakeItsaplan {
         return { status: 204, body: null };
       }
       case "POST /agent-runs/:n/heartbeat":
+        if (!this.canceledRuns.has(n) && this.runFinished(n)) {
+          throw new HttpError(404, "Run not found");
+        }
         this.heartbeats.push({ runId: n, attempt: body.attempt });
         return { body: { canceled: this.canceledRuns.has(n) } };
       case "POST /agent-runs/:n/events": {
@@ -364,10 +369,12 @@ export class FakeItsaplan {
         if (this.canceledRuns.has(n)) {
           return { body: { nextOffset: offset, truncated: false, canceled: true } };
         }
+        if (this.runFinished(n)) throw new HttpError(404, "Active run attempt not found");
         if (offset > trace.length) throw new HttpError(409, "Unexpected trace offset");
         const events = body.events as Array<Record<string, unknown>>;
         trace.push(...events.slice(trace.length - offset));
-        return { body: { nextOffset: offset + events.length, truncated: false, canceled: false } };
+        // A replayed batch answers the stored trace's length, not its own end.
+        return { body: { nextOffset: trace.length, truncated: false, canceled: false } };
       }
       case "POST /issues/:n/links":
         return { status: 201, body: this.link(this.mustIssue(n).id, body) };
@@ -380,6 +387,18 @@ export class FakeItsaplan {
         return { status: 201, body: this.addItems(n, body) };
       default:
         throw new HttpError(404, "Not found");
+    }
+  }
+
+  /** A run with a result is no longer leased: itsaplan answers 404 to its heartbeats and events. */
+  private runFinished(runId: number): boolean {
+    return this.runResults.some((r) => r.runId === runId);
+  }
+
+  /** A chat answer with a result is no longer leased: 404, as itsaplan answers. */
+  private openChat(messageId: number): void {
+    if (this.chatResults.some((r) => r.messageId === messageId)) {
+      throw new HttpError(404, "Message not found");
     }
   }
 
