@@ -10,7 +10,7 @@ import { inTrackerProject } from "./available";
 export const commentOnIssueTool = defineTool({
   name: "comment_on_issue",
   description:
-    "Post a Markdown comment on an issue in your project's tracker, or on a pull request on the code host. Without `number` it goes to your session's issue, else to your session's PR. `number` is an issue number of the tracker (the 12 of CDEN-12, or #12 on GitHub) or a PR number; where issues live outside GitHub and a number is both a synced issue and a PR, pass `pr` to say which (true: the PR, false: the issue). Keep it short and factual; use attach_evidence for screenshots and test output.",
+    "Post a Markdown comment on an issue in your project's tracker, or on a pull request on the code host. Without `number` it goes to your session's issue, else to your session's PR; with `pr` and no `number`, true picks your session's PR and false its issue (refused when the session has none). `number` is an issue number of the tracker (the 12 of CDEN-12, or #12 on GitHub) or a PR number; where issues live outside GitHub and a number is both a synced issue and a PR, pass `pr` to say which (true: the PR, false: the issue). Keep it short and factual; use attach_evidence for screenshots and test output.",
   roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -26,7 +26,7 @@ export const commentOnIssueTool = defineTool({
       .boolean()
       .optional()
       .describe(
-        "true: `number` is a pull request on the code host; false: an issue in the tracker",
+        "true: `number` is a pull request on the code host; false: an issue in the tracker. Without `number`: true comments on your session's PR, false on its issue",
       ),
     body: z.string().min(1).max(60_000),
   }),
@@ -76,6 +76,15 @@ async function commentTarget(
   // an explicit `pr: true` reaches the code host there, and that refuses a local-only project.
   const separate = services.trackers.forProject(project)?.capabilities.nativePrLinking === false;
   if (input.number === undefined) {
+    // `pr` chooses between the session's issue and its PR, never silently ignored (CDEN-123).
+    if (input.pr === true) {
+      if (session?.pr) return { kind: separate ? "pr" : "issue", number: session.pr.number };
+      throw new ToolError("Your session has no PR: pass the PR number with pr: true");
+    }
+    if (input.pr === false) {
+      if (session?.issue) return { kind: "issue", number: session.issue.number };
+      throw new ToolError("Your session has no issue: pass the issue number");
+    }
     if (session?.issue) return { kind: "issue", number: session.issue.number };
     if (session?.pr) return { kind: separate ? "pr" : "issue", number: session.pr.number };
     throw new ToolError("Pass the issue or PR number");

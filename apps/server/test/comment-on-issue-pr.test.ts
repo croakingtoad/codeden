@@ -7,6 +7,7 @@ import { type AppServices, createServices } from "../src/services/container";
 import type { Exec } from "../src/services/exec";
 import type { RunnerPort } from "../src/services/runner-port";
 import { MemorySecretStore } from "../src/services/secrets";
+import { CODEDEN_COMMENT_MARKER } from "../src/services/trackers/github/issues";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import { SettingsStore } from "../src/settings-store";
@@ -138,7 +139,11 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
     );
     expect(res.isError).toBe(false);
     expect(res.text).toContain(`Commented on PR #${pr.number}`);
-    expect(onHost(pr.number)[0]).toContain("Ready for review");
+    const posted = onHost(pr.number)[0];
+    expect(posted).toContain("Ready for review");
+    // Every CodeDen comment is marked, and an agent's carries its session (CDEN-123).
+    expect(posted).toContain(CODEDEN_COMMENT_MARKER);
+    expect(posted).toContain(`CodeDen session \`${session.id}\``);
     expect((await tt.getIssue(project, issue)).recentComments).toEqual([]);
   });
 
@@ -153,6 +158,7 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
     expect(res.isError).toBe(false);
     expect(res.text).toContain(`Commented on PR #${pr.number}`);
     expect(onHost(pr.number)).toEqual([expect.stringContaining("Looks good")]);
+    expect(onHost(pr.number)[0]).toContain(CODEDEN_COMMENT_MARKER);
   });
 
   it("comments a tracker issue the projection lacks on the issue, not on the PR sharing its number (CDEN-122)", async () => {
@@ -245,6 +251,57 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
     expect(res.text).toContain(`Commented on ${issue.key}`);
     expect((await tt.getIssue(project, issue)).recentComments[0]?.body).toContain("Progress");
     expect(onHost(pr.number)).toEqual([]);
+  });
+
+  it("uses `pr` without a number to pick the session's PR or issue, and refuses what it lacks (CDEN-123)", async () => {
+    setupTracker();
+    const issue = tt.seed(project, { title: "The task" });
+    const pr = env.gh.addPr("codeden/task");
+    await services.github.trackerSync.syncProject(project.id);
+    const both = agentSession({
+      issue: { number: issue.number, key: issue.key, url: "https://plan.test/TT-1" },
+      pr: { number: pr.number, url: prUrl(pr.number), state: "open" },
+    });
+
+    const onPr = await comment(
+      { pr: true, body: "On the PR" },
+      { role: "agent", sessionId: both.id },
+    );
+    expect(onPr.text).toContain(`Commented on PR #${pr.number}`);
+    const posted = onHost(pr.number)[0];
+    expect(posted).toContain("On the PR");
+    expect(posted).toContain(CODEDEN_COMMENT_MARKER);
+    expect(posted).toContain(`CodeDen session \`${both.id}\``);
+
+    const onIssue = await comment(
+      { pr: false, body: "On the issue" },
+      { role: "agent", sessionId: both.id },
+    );
+    expect(onIssue.text).toContain(`Commented on ${issue.key}`);
+    expect((await tt.getIssue(project, issue)).recentComments.map((c) => c.body)).toEqual([
+      expect.stringContaining("On the issue"),
+    ]);
+
+    const issueOnly = agentSession({
+      issue: { number: issue.number, key: issue.key, url: "https://plan.test/TT-1" },
+    });
+    const refused = await comment(
+      { pr: true, body: "Nowhere" },
+      { role: "agent", sessionId: issueOnly.id },
+    );
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("has no PR");
+
+    const prOnly = agentSession({
+      pr: { number: pr.number, url: prUrl(pr.number), state: "open" },
+    });
+    const noIssue = await comment(
+      { pr: false, body: "Nowhere" },
+      { role: "agent", sessionId: prOnly.id },
+    );
+    expect(noIssue.isError).toBe(true);
+    expect(noIssue.text).toContain("has no issue");
+    expect(onHost(pr.number)).toHaveLength(1);
   });
 });
 
