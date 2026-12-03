@@ -66,18 +66,12 @@ export const planEpic = defineTool({
     );
     const key = issue.key;
     if (children) {
-      // Each child's cycle must be one of the project's (CDEN-189): an unknown one is refused
-      // here, before it is stored or shown for approval, rather than failing the tracker write.
-      if (children.some((c) => c.phase !== null)) {
-        const cycles =
-          tracker.capabilities.phases && tracker.listPhases
-            ? await tracker.listPhases(project)
-            : [];
+      // A child's cycle must be one the project has now (CDEN-189), not found out at approval.
+      if (tracker.capabilities.phases && tracker.listPhases && children.some((c) => c.phase)) {
+        const cycles = await tracker.listPhases(project);
         const ids = new Set(cycles.map((p) => p.id));
         const unknown = children.flatMap((c, i) =>
-          c.phase === null || ids.has(c.phase)
-            ? []
-            : [`child ${i} ("${c.title}") names cycle ${c.phase}`],
+          c.phase && !ids.has(c.phase) ? [`child ${i} ("${c.title}") names cycle ${c.phase}`] : [],
         );
         if (unknown.length > 0) {
           const known = cycles.map((p) => `${p.id} (${p.name})`).join(", ") || "none";
