@@ -111,6 +111,23 @@ describe("create pull request", () => {
     expect(pullRequestBody("Fixes TT-4", closing, session).match(/TT-4/g)).toHaveLength(1);
     expect(pullRequestBody("Done.", null, session)).not.toContain("Fixes");
   });
+
+  it("adds 'Part of <epic>' only for a leaf with a parent on a tracker with hierarchy", () => {
+    const session = { id: "s1", title: null } as never;
+    const ref = { number: 4, key: "TT-4" };
+    const tracker = new TestTracker();
+    const today = pullRequestBody("Done.", { ref, tracker }, session);
+    expect(pullRequestBody("Done.", { ref, tracker, parentKey: "TT-1" }, session)).toBe(
+      today.replace("Fixes TT-4", "Fixes TT-4\n\nPart of TT-1"),
+    );
+    expect(pullRequestBody("Done.", { ref, tracker, parentKey: null }, session)).toBe(today);
+    // GitHub Issues is flat: its body is today's even if a parent were known.
+    const github = new GithubIssuesTracker({} as never);
+    const gh = { ref: { number: 4, key: "#4" }, tracker: github };
+    expect(pullRequestBody("Done.", { ...gh, parentKey: "#1" }, session)).toBe(
+      pullRequestBody("Done.", gh, session),
+    );
+  });
 });
 
 describe("attach evidence", () => {
