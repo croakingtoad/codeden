@@ -269,8 +269,17 @@ export class TrackerSync {
       this.deps.store.savePhases(project.id, phases);
       this.phasesAt.set(project.id, this.now());
     } catch (error) {
-      // The issues synced; the phases are read again at the next poll.
+      // The issues synced; the stored phases stay and are read again at the next poll. The error
+      // shows as the sync's last error until then, so a lost permission is not silent (CDEN-161).
       this.deps.log?.(`tracker sync ${project.name}: phases: ${errorMessage(error)}`);
+      const state = this.deps.store.trackerState(project.id);
+      if (state.tracker === tracker.kind) {
+        this.deps.store.saveTrackerState(project.id, {
+          ...state,
+          tracker: tracker.kind,
+          lastError: `phases: ${errorMessage(error)}`,
+        });
+      }
     }
   }
 

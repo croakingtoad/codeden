@@ -184,6 +184,7 @@ describe("lifecycle projection (CDEN-39)", () => {
   let sync: TrackerSync;
   let now: number;
   let github: GithubStore;
+  let logs: string[];
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "codeden-lifecycle-"));
@@ -191,6 +192,7 @@ describe("lifecycle projection (CDEN-39)", () => {
     events = new EventStore(database.db);
     github = new GithubStore(database.db);
     fake = new FakeItsaplan();
+    logs = [];
     now = Date.parse("2026-12-03T10:00:00.000Z");
     sync = new TrackerSync({
       trackers: new TrackerRegistry([adapter(fake)]),
@@ -199,6 +201,7 @@ describe("lifecycle projection (CDEN-39)", () => {
       projects: () => database.db.select().from(projects).all().map(rowToProject),
       phaseIntervalMs: 15 * 60_000,
       now: () => now,
+      log: (line) => logs.push(line),
     });
     const project = Project.parse({
       id: itsaplanProject(fake).id,
@@ -307,5 +310,48 @@ describe("lifecycle projection (CDEN-39)", () => {
     await sync.syncProject(projectId());
     expect(github.phases(projectId())).toEqual([]);
     expect(issue(one.sequenceNumber)?.phase?.id).toBe(String(cycle));
+  });
+
+  it("keeps the stored phases and reports it when the token lacks cycles:read (CDEN-161)", async () => {
+    fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14");
+    const one = fake.addIssue({ title: "One" });
+    await sync.syncProject(projectId());
+    expect(github.phases(projectId()).map((p) => p.name)).toEqual(["Cycle 1"]);
+
+    fake.cyclesDenied = "You do not have permission to read cycles";
+    // Two names a cycle the cached list lacks, so the issue read asks for the cycles too.
+    const two = fake.addIssue({ title: "Two" });
+    const later = fake.addCycle("Cycle 2", "2026-12-15", "2026-12-28");
+    fake.touch(two.id, (i) => (i.cycleId = later));
+    now += 15 * 60_000;
+    await sync.syncProject(projectId());
+    // The issues still sync; the phases are kept, logged and shown as the sync's last error.
+    expect(issue(two.sequenceNumber)?.title).toBe("Two");
+    expect(issue(one.sequenceNumber)).toBeDefined();
+    expect(github.phases(projectId()).map((p) => p.name)).toEqual(["Cycle 1"]);
+    expect(logs.at(-1)).toContain("plan");
+    expect(logs.at(-1)).toContain(fake.projectKey);
+    expect(logs.at(-1)).toContain("cycles:read");
+    expect(sync.status(projectId()).lastError).toContain("cycles:read");
+
+    // Permission back: the next poll reads the cycles and the error clears.
+    fake.cyclesDenied = null;
+    now += 60_000;
+    await sync.syncProject(projectId());
+    expect(sync.status(projectId()).lastError).toBeNull();
+  });
+
+  it("reads a project with cycles turned off as having no phases (CDEN-161)", async () => {
+    fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14");
+    fake.addIssue({ title: "One" });
+    await sync.syncProject(projectId());
+    expect(github.phases(projectId())).toHaveLength(1);
+
+    fake.cyclesDenied = "Cycles are turned off for this project";
+    now += 15 * 60_000;
+    await sync.syncProject(projectId());
+    expect(github.phases(projectId())).toEqual([]);
+    expect(sync.status(projectId()).lastError).toBeNull();
+    expect(logs).toEqual([]);
   });
 });

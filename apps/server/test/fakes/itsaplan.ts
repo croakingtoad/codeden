@@ -96,6 +96,8 @@ export class FakeItsaplan {
   readonly checklists: FakeChecklist[] = [];
   readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
   readonly cycles: Array<{ id: number; name: string; startDate: string; endDate: string }> = [];
+  /** When set, `GET .../cycles` answers 403 with this message (cycles off, or no permission). */
+  cyclesDenied: string | null = null;
   /** Docs (CDEN-45): `issueIds` are the issues each is linked to. */
   readonly documents: Array<{
     id: number;
@@ -384,6 +386,7 @@ export class FakeItsaplan {
         return { status: 201, body: {} };
       }
       case `GET /projects/${this.projectKey}/cycles`:
+        if (this.cyclesDenied) throw new HttpError(403, this.cyclesDenied);
         return {
           body: this.cycles.map((c) => ({
             ...c,

@@ -155,8 +155,11 @@ export function childrenOf(raw: ItsaplanDetailFields): TrackerRef[] {
 
 /**
  * A project's cycles as phases. Read on the slower tick (`listPhases`) and again when an issue
- * names a cycle the list lacks. A project with cycles turned off (403) has no phases.
+ * names a cycle the list lacks. A project with cycles turned off has no phases; any other 403
+ * (the token lacks `cycles:read`) is thrown, so the stored phases stay (CDEN-161).
  */
+const CYCLES_FORBIDDEN = "itsaplan_cycles_forbidden";
+
 export class ItsaplanCycles {
   private phases: Map<string, TrackerPhase> | null = null;
 
@@ -173,6 +176,15 @@ export class ItsaplanCycles {
       );
     } catch (error) {
       if (!(error instanceof ServiceError && error.status === 403)) throw error;
+      // itsaplan answers 403 both for "Cycles are turned off for this project" and for a
+      // missing permission; only the first means the project has no cycles.
+      if (!/turned off/i.test(error.message)) {
+        throw new ServiceError(
+          403,
+          CYCLES_FORBIDDEN,
+          `itsaplan: cannot read the cycles of project ${this.projectKey}; the token needs the cycles:read permission (${error.message})`,
+        );
+      }
       cycles = [];
     }
     const phases = cycles.map((c) => ({
@@ -189,7 +201,12 @@ export class ItsaplanCycles {
   async byId(ids: Array<number | null | undefined>): Promise<Map<string, TrackerPhase>> {
     const wanted = ids.filter((id): id is number => typeof id === "number").map(String);
     if (this.phases === null || wanted.some((id) => !this.phases?.has(id))) {
-      if (this.phases !== null || wanted.length > 0) await this.list();
+      if (this.phases !== null || wanted.length > 0) {
+        // Issues still sync without cycle access; the phases tick reports it.
+        await this.list().catch((error: unknown) => {
+          if (!(error instanceof ServiceError && error.code === CYCLES_FORBIDDEN)) throw error;
+        });
+      }
     }
     return this.phases ?? new Map();
   }
