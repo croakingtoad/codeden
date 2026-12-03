@@ -1,0 +1,163 @@
+import {
+  type ItsaplanIdentity,
+  type Project,
+  type ProjectTracker,
+  type ProjectTrackerChoice,
+  type ProjectTrackerResponse,
+  type SetProjectTrackerRequest,
+  type SetProjectTrackerResponse,
+  type TrackerAvailability,
+  type TrackerUnavailableReason,
+  trackerOnCodeHost,
+  trackerOptions,
+} from "@codeden/contracts";
+import type { EventStore } from "../../events/store";
+import { badRequest, conflict, ServiceError } from "../errors";
+import type { ProjectService } from "../projects/project-service";
+import type { ItsaplanConnection } from "./itsaplan/connection";
+import { sameUrl } from "./itsaplan/tracker";
+import type { TrackerRegistry } from "./registry";
+import { projectSourceChanged } from "./source";
+
+export interface ProjectTrackerDeps {
+  projects: Pick<ProjectService, "get">;
+  store: Pick<EventStore, "append">;
+  trackers: Pick<TrackerRegistry, "get">;
+  itsaplan: Pick<ItsaplanConnection, "status" | "test" | "projects">;
+}
+
+/**
+ * Project settings → Issue tracker (FR-U1): read and choose a project's tracker and its options.
+ * A change of source (FR-S11) goes through the `project.updated` reset in the projector, and
+ * only once the caller confirmed it; the itsaplan URL always comes from the saved integration.
+ */
+export class ProjectTrackerService {
+  constructor(private readonly deps: ProjectTrackerDeps) {}
+
+  async get(projectId: string): Promise<ProjectTrackerResponse> {
+    const project = this.deps.projects.get(projectId);
+    return { tracker: project.tracker, availability: await this.availability(project) };
+  }
+
+  async set(projectId: string, req: SetProjectTrackerRequest): Promise<SetProjectTrackerResponse> {
+    const tracker = await this.build(this.deps.projects.get(projectId), req.tracker);
+    // Read again after the itsaplan requests, so a concurrent edit of the project isn't undone.
+    const current = this.deps.projects.get(projectId);
+    const next = { ...current, tracker, updatedAt: new Date().toISOString() } as Project;
+    const reset = projectSourceChanged(current, next);
+    if (reset && !req.confirmReset) {
+      throw conflict(
+        "Changing the issue tracker re-imports this project's issues: confirm to continue",
+        "tracker_reset_required",
+      );
+    }
+    this.deps.store.append([
+      { type: "project.updated", sessionId: null, payload: { project: next } },
+    ]);
+    return { project: next, tracker, reset, availability: await this.availability(next) };
+  }
+
+  /** Whether the project's tracker can be used now; no request leaves CodeDen. */
+  async availability(project: Project): Promise<TrackerAvailability> {
+    const tracker = project.tracker;
+    if (!tracker) return { state: "none" };
+    if (!this.deps.trackers.get(tracker.kind)) {
+      return unavailable(
+        "adapter_missing",
+        `This CodeDen can't read ${tracker.kind} issues: its adapter isn't loaded`,
+      );
+    }
+    if (tracker.kind === "itsaplan") {
+      const { baseUrl, keySet } = await this.deps.itsaplan.status();
+      if (!baseUrl || !keySet) {
+        return unavailable(
+          "itsaplan_not_connected",
+          "itsaplan is not connected. Connect it in Settings → Integrations.",
+        );
+      }
+      if (!sameUrl(baseUrl, tracker.baseUrl)) {
+        return unavailable(
+          "itsaplan_url_mismatch",
+          `This project's itsaplan URL ${tracker.baseUrl} is not the one connected in Settings → Integrations (${baseUrl})`,
+        );
+      }
+    }
+    return { state: "ready" };
+  }
+
+  private async build(current: Project, choice: ProjectTrackerChoice): Promise<ProjectTracker> {
+    if (!choice) return null;
+    if (trackerOnCodeHost(choice)) {
+      if (current.kind !== "github") {
+        throw badRequest(
+          "GitHub Issues needs a GitHub project: this folder has no GitHub remote",
+          "tracker_needs_github",
+        );
+      }
+      return { kind: "github" };
+    }
+    const { baseUrl, keySet } = await this.deps.itsaplan.status();
+    if (!baseUrl || !keySet) {
+      throw new ServiceError(
+        409,
+        "itsaplan_not_connected",
+        "itsaplan is not connected. Connect it in Settings → Integrations first.",
+      );
+    }
+    const before = current.tracker?.kind === "itsaplan" ? current.tracker : null;
+    const picked = await this.resolve(choice.projectKey);
+    const options = trackerOptions(current.tracker);
+    return {
+      kind: "itsaplan",
+      baseUrl,
+      projectKey: picked.projectKey,
+      ...(picked.projectRef && { projectRef: picked.projectRef }),
+      identity: before?.identity ?? (await this.savedIdentity()),
+      missingLabels: choice.missingLabels ?? options.missingLabels,
+      typeOverrides: choice.typeOverrides ?? options.typeOverrides,
+      workAheadOfPhase: choice.workAheadOfPhase ?? options.workAheadOfPhase,
+      advancePhasesAutomatically:
+        choice.advancePhasesAutomatically ?? options.advancePhasesAutomatically,
+    };
+  }
+
+  /**
+   * The itsaplan project a key or ref names, among those the saved key can see (checked on every
+   * save, so a key that became shared is caught). The ref is kept only when several teams use
+   * the key: a unique key stays bare, so trackers saved before refs keep their source (FR-S11).
+   */
+  private async resolve(keyOrRef: string): Promise<{ projectKey: string; projectRef?: string }> {
+    const visible = await this.deps.itsaplan.projects();
+    const matches = visible.filter((p) => p.ref === keyOrRef || p.key === keyOrRef);
+    const [picked] = matches;
+    if (!picked) {
+      throw new ServiceError(
+        422,
+        "itsaplan_project_not_found",
+        `The connected itsaplan account can't see a project ${keyOrRef}`,
+      );
+    }
+    if (matches.length > 1) {
+      throw conflict(
+        `Several itsaplan teams have a project ${keyOrRef}: pick one of ${matches.map((p) => p.ref).join(", ")}`,
+        "itsaplan_project_ambiguous",
+      );
+    }
+    const shared = visible.filter((p) => p.key === picked.key).length > 1;
+    return shared ? { projectKey: picked.key, projectRef: picked.ref } : { projectKey: picked.key };
+  }
+
+  /** The account of the saved key: CodeDen writes as it until CDEN-32's identity picker. */
+  private async savedIdentity(): Promise<ItsaplanIdentity> {
+    const account = await this.deps.itsaplan.test({});
+    return {
+      itsaplanUserId: account.userId,
+      username: account.username ?? account.name,
+      actsAs: "pm",
+    };
+  }
+}
+
+function unavailable(reason: TrackerUnavailableReason, message: string): TrackerAvailability {
+  return { state: "unavailable", reason, message };
+}

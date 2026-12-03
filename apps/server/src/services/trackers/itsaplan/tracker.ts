@@ -107,7 +107,7 @@ export class ItsaplanTracker implements IssueTracker {
   }
 
   async getIssue(project: Project, ref: TrackerRef): Promise<TrackerIssueFull> {
-    const { projectKey } = configOf(project);
+    const projectKey = pathKeyOf(project);
     const raw = await this.clientOf(project).get<ItsaplanIssue>(
       `/projects/${encodeURIComponent(projectKey)}/issues/${ref.number}`,
     );
@@ -174,7 +174,7 @@ export class ItsaplanTracker implements IssueTracker {
    */
   issueUrl(project: Project, ref: TrackerRef): string {
     const { baseUrl, projectKey } = configOf(project);
-    const team = this.teamRefs.get(projectKey);
+    const team = this.teamRefs.get(pathKeyOf(project));
     if (team) return issueUrl(baseUrl, team, ref.key);
     return `${baseUrl.replace(/\/+$/, "")}/project/${encodeURIComponent(projectKey)}/issue/${ref.number}`;
   }
@@ -189,7 +189,7 @@ export class ItsaplanTracker implements IssueTracker {
 
   private async rememberTeam(project: Project): Promise<void> {
     const map = await this.syncOf(project).projectCache(project).get();
-    this.teamRefs.set(configOf(project).projectKey, map.raw.project.teamRef);
+    this.teamRefs.set(pathKeyOf(project), map.raw.project.teamRef);
   }
 
   private entry(project: Project) {
@@ -247,7 +247,7 @@ export class ItsaplanTracker implements IssueTracker {
     const writer = new ItsaplanWriter({
       client: this.clientOf(project),
       project: this.syncOf(project).projectCache(project),
-      projectKey: tracker.projectKey,
+      projectKey: pathKeyOf(project),
       projectId: project.id,
       webBaseUrl: tracker.baseUrl,
       missingLabels: tracker.missingLabels,
@@ -271,6 +271,12 @@ export function sameUrl(a: string, b: string): boolean {
   };
   const left = norm(a);
   return left !== null && left === norm(b);
+}
+
+/** How requests name the project: its ref when several teams share the key, else the key. */
+function pathKeyOf(project: Project): string {
+  const tracker = configOf(project);
+  return tracker.projectRef ?? tracker.projectKey;
 }
 
 function configOf(project: Project): ItsaplanConfig {

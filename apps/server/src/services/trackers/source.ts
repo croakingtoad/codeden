@@ -16,7 +16,8 @@ function trackerSourceKey(
       return github ? `github ${github.owner}/${github.repo}`.toLowerCase() : null;
     case "itsaplan": {
       const url = new URL(tracker.baseUrl);
-      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${tracker.projectKey}`;
+      const project = tracker.projectRef ?? tracker.projectKey;
+      return `itsaplan ${url.origin}${url.pathname.replace(/\/+$/, "")} ${project}`;
     }
   }
 }
@@ -34,6 +35,15 @@ export function projectResetKey(project: Project | undefined): string | null {
   if (!project) return null;
   const repo = project.kind === "github" ? `${project.github.owner}/${project.github.repo}` : "";
   return `${repo.toLowerCase()}\n${projectSourceKey(project) ?? ""}`;
+}
+
+/**
+ * True when saving `next` over `before` (the same project) points its issues at another source
+ * (FR-S11): the check `project.updated` makes in the projector, before it is appended.
+ */
+export function projectSourceChanged(before: Project, next: Project): boolean {
+  const key = projectSourceKey(next);
+  return key !== null && key !== projectSourceKey(before);
 }
 
 /**

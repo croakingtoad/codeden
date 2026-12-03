@@ -6,6 +6,7 @@ import {
   ProjectCommandsQuery,
   ReorderProjectsRequest,
   type SessionFileList,
+  SetProjectTrackerRequest,
   type SlashCommandList,
   UpdateProjectRequest,
 } from "@codeden/contracts";
@@ -46,6 +47,10 @@ export function projectRoutes(s: AppServices) {
       }
       return c.json(s.projects.update(c.req.param("id"), patch));
     })
+    .get("/:id/tracker", async (c) => c.json(await s.projectTrackers.get(c.req.param("id"))))
+    .put("/:id/tracker", jsonBody(SetProjectTrackerRequest), async (c) =>
+      c.json(await s.projectTrackers.set(c.req.param("id"), c.req.valid("json"))),
+    )
     .get("/:id/commands", queryOf(ProjectCommandsQuery), (c) =>
       c.json<SlashCommandList>(
         s.agentConfig.projectSlashCommands(c.req.param("id"), c.req.valid("query").provider),
