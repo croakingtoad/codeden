@@ -15,7 +15,7 @@ import { errorMessage } from "../../errors";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { OrchestrationRole } from "../../orchestration/role-sessions";
 import type { TrackerStatusMoves } from "../status-moves";
-import { milestones, runWork } from "./progress";
+import { endedAnswer, milestones, runMarker, runWork } from "./progress";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunResult, ItsaplanTracker } from "./tracker";
 
@@ -42,8 +42,6 @@ const OPEN: RunStatus[] = ["pending", "handed", "replied"];
 /** Runs being worked on: kept leased and reported on each tick (CDEN-59). */
 const WORKING: RunStatus[] = ["dispatched", "answering"];
 
-/** Ties an actor's turn to the run it answers, as `askMarker` does for `ask_pm`. */
-const runMarker = (runId: number) => `(itsaplan run ${runId})`;
 const MARKER = /\(itsaplan run (\d+)\)/g;
 
 /** Triggers that hand an issue over to be worked on. */
@@ -95,8 +93,15 @@ export class ItsaplanRunDispatch {
 
   constructor(private readonly deps: ItsaplanDispatchDeps) {}
 
+  /** Subscribe to turn ends, and finish the answers whose turn ended while CodeDen was down. */
   start(): void {
     this.unsubscribe ??= this.deps.events?.subscribe((events) => this.onEvents(events)) ?? null;
+    for (const run of this.rows(["answering"])) {
+      void this.once(run, "reporting", async () => {
+        const result = endedAnswer(this.deps.db, run.runId);
+        if (result) await this.finish(run, result);
+      });
+    }
   }
 
   stop(): void {
@@ -155,6 +160,9 @@ export class ItsaplanRunDispatch {
     const tracker = this.deps.tracker();
     const issueProject = run.status === "dispatched" ? this.issueProject(run) : undefined;
     const work = issueProject ? runWork(this.deps.db, run, issueProject.id) : null;
+    // An answer whose turn ended unseen (a restart) or whose report failed: reported now.
+    const answer = run.status === "answering" ? endedAnswer(this.deps.db, run.runId) : null;
+    if (answer) return this.finish(run, answer);
     const events = run.traceEvents ? milestones(work).slice(run.eventOffset) : [];
     if (events.length > 0) {
       const ack = await tracker.runEvents(project, run.runId, {

@@ -1,9 +1,41 @@
 import type { FactoryItemStage, GitHubPrRef } from "@codeden/contracts";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, like } from "drizzle-orm";
 import type { Db } from "../../../db/client";
-import { factoryItems, githubPrs, sessions } from "../../../db/schema";
+import { factoryItems, githubPrs, items, sessions, turns } from "../../../db/schema";
+import { finalAssistantMessage } from "../../orchestration/asks";
 import type { ItsaplanClaimedRun } from "./runner";
 import type { ItsaplanRunEvent, ItsaplanRunResult } from "./tracker";
+
+/** Ties an actor's turn to the run it answers, as `askMarker` does for `ask_pm`. */
+export const runMarker = (runId: number) => `(itsaplan run ${runId})`;
+
+/**
+ * The result of an answering run whose marked turn already ended (CDEN-173): the actor's final
+ * message, or a failure when the turn failed or was cut off. Null while no marked turn ended, so
+ * a turn missed while CodeDen was down, or a result whose report failed, is found again.
+ */
+export function endedAnswer(db: Db, runId: number): ItsaplanRunResult | null {
+  const asked = db
+    .select({ sessionId: items.sessionId, turnId: items.turnId })
+    .from(items)
+    .where(and(eq(items.kind, "user_message"), like(items.data, `%${runMarker(runId)}%`)))
+    .orderBy(desc(items.createdAt))
+    .all();
+  for (const { sessionId, turnId } of asked) {
+    const turn = db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.id, turnId)))
+      .get();
+    if (!turn || turn.status === "running") continue;
+    const answer =
+      finalAssistantMessage(db, sessionId, turnId) ?? "(The actor finished without an answer.)";
+    return turn.status === "completed"
+      ? { status: "success", output: answer }
+      : { status: "failed", error: answer };
+  }
+  return null;
+}
 
 /** Where a handed-over issue's work stands, read from CodeDen's own tables (no tracker calls). */
 export interface RunWork {
