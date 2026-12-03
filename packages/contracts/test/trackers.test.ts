@@ -153,6 +153,11 @@ describe("tracker contracts", () => {
     expect(TrackerComment.parse(JSON.parse(JSON.stringify(own)))).toEqual(own);
     expect(TrackerComment.parse(base)).toEqual(base);
     expect(TrackerComment.safeParse({ ...base, fromCodeden: "yes" }).success).toBe(false);
+    // CDEN-124: whether CodeDen's account wrote it, by user id; absent where the adapter can't say.
+    const agent: TrackerComment = { ...base, fromCodeden: true, byCodedenAccount: true };
+    expect(TrackerComment.parse(JSON.parse(JSON.stringify(agent)))).toEqual(agent);
+    expect(TrackerComment.parse(base).byCodedenAccount).toBeUndefined();
+    expect(TrackerComment.safeParse({ ...base, byCodedenAccount: 1 }).success).toBe(false);
   });
 
   it("parses phases and statuses", () => {
