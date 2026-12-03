@@ -1,4 +1,4 @@
-import type { TrackerIssueLinkKind, TrackerPhase } from "@codeden/contracts";
+import type { TrackerIssueLinkKind, TrackerPhase, TrackerStateType } from "@codeden/contracts";
 import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
@@ -49,6 +49,8 @@ export const trackerIssues = sqliteTable(
     assignee: text("assignee"),
     delegate: text("delegate"),
     statusName: text("status_name"),
+    /** The kind of status column (backlog, unstarted, ...); the scheduler reads it (FR-F2). */
+    stateType: text("state_type").$type<TrackerStateType>(),
     checklist: json<{ done: number; total: number }>("checklist"),
     /** Tracker-specific fields with no column of their own. */
     extra: json<Record<string, unknown>>("extra"),

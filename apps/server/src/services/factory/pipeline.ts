@@ -65,13 +65,12 @@ async function postSpecDocument(
     "",
     ...item.acceptanceCriteria.map((c) => `- ${c}`),
   ].join("\n");
-  const replaces = `Spec: ${item.issue.key} `;
-  const title = `${replaces}${item.title}`.slice(0, 255);
+  const title = `Spec: ${item.issue.key} ${item.title}`.slice(0, 255);
   try {
     return await ctx.issues.attachDocument(item.projectId, item.issue.number, {
       title,
       content,
-      replaces,
+      spec: true,
     });
   } catch (error) {
     ctx.log?.(`factory: spec document: ${errorMessage(error)}`);

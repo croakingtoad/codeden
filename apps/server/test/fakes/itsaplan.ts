@@ -105,6 +105,8 @@ export class FakeItsaplan {
     content: string;
     archived: boolean;
     issueIds: number[];
+    /** itsaplan's free-form Doc metadata: set on create, replaced whole by an update that sends it. */
+    metadata: Record<string, unknown>;
     /** itsaplan's optimistic-lock version: a PATCH sends the one it read. */
     version: number;
     /** A locked Doc refuses edits with 409, as itsaplan does. */
@@ -271,6 +273,7 @@ export class FakeItsaplan {
       content,
       archived,
       issueIds,
+      metadata: {},
       version: 1,
     };
     this.documents.push(doc);
@@ -384,21 +387,23 @@ export class FakeItsaplan {
         };
       case `GET /projects/${this.projectKey}/documents/:n`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
-        return { body: { id: d.id, title: d.title, content: d.content, version: d.version } };
+        const { id, title, content, metadata, version } = d;
+        return { body: { id, title, content, metadata, version } };
       }
       case `PATCH /projects/${this.projectKey}/documents/:n`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
         if (d.locked || body.version !== d.version) throw new HttpError(409, "Document changed");
         d.title = String(body.title ?? d.title);
         d.content = String(body.content ?? d.content);
+        if (body.metadata !== undefined) d.metadata = body.metadata as Record<string, unknown>;
         d.version += 1;
         return { body: { id: d.id, title: d.title, content: d.content, version: d.version } };
       }
-      case `POST /projects/${this.projectKey}/documents`:
-        return {
-          status: 201,
-          body: this.addDocument(String(body.title ?? ""), String(body.content ?? "")),
-        };
+      case `POST /projects/${this.projectKey}/documents`: {
+        const d = this.addDocument(String(body.title ?? ""), String(body.content ?? ""));
+        d.metadata = (body.metadata as Record<string, unknown> | undefined) ?? {};
+        return { status: 201, body: d };
+      }
       case `POST /projects/${this.projectKey}/documents/:n/issues`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
         d.issueIds.push(this.mustIssue(Number(body.issueId)).id);

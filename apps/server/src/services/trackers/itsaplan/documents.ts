@@ -57,29 +57,44 @@ export async function linkedDocuments(
   );
 }
 
+/** The `metadata` key that marks the factory's own spec Doc, with the issue key as its value. */
+const SPEC_MARK = "codedenSpec";
+
 /**
- * Create a document in the project and link it to the issue. With `replaces`, an unarchived Doc
- * already linked to the issue whose title starts with it is updated in place instead (CDEN-180):
- * itsaplan keeps its earlier versions as revisions, and only the current one reaches a brief.
+ * Create a document in the project and link it to the issue. With `spec`, the Doc is marked as the
+ * factory's spec for the issue (`metadata.codedenSpec` = its key), and an unarchived Doc linked to
+ * the issue that carries the same mark is updated in place instead (CDEN-180): itsaplan keeps its
+ * earlier versions as revisions, and only the current one reaches a brief. Only the mark counts,
+ * never the title, so a person's own Doc is never overwritten (CDEN-195).
  */
 export async function attachDocument(
   t: DocumentsTarget,
-  issueId: number,
-  { replaces, ...doc }: { title: string; content: string; replaces?: string },
+  issue: { id: number; identifier: string },
+  { spec, ...fields }: { title: string; content: string; spec?: boolean },
 ): Promise<TrackerDocument> {
   const base = `/projects/${encodeURIComponent(t.pathKey)}/documents`;
-  const old = replaces
-    ? (await t.client.get<IssueDocumentLink[]>(`${base}/for-issue/${issueId}`)).find(
-        (l) => !l.archived && l.title.startsWith(replaces),
-      )
-    : undefined;
-  if (old) {
-    const { version } = await t.client.get<{ version: number }>(`${base}/${old.documentId}`);
-    await t.client.patch(`${base}/${old.documentId}`, { version, ...doc });
-    return { title: doc.title, url: documentUrl(t, old.documentId) };
+  const mark = spec ? { [SPEC_MARK]: issue.identifier } : undefined;
+  const doc = mark ? { ...fields, metadata: mark } : fields;
+  if (mark) {
+    const links = await t.client.get<IssueDocumentLink[]>(`${base}/for-issue/${issue.id}`);
+    for (const link of links) {
+      if (link.archived) continue;
+      const { version, metadata } = await t.client.get<{
+        version: number;
+        metadata?: Record<string, unknown>;
+      }>(`${base}/${link.documentId}`);
+      if (metadata?.[SPEC_MARK] !== issue.identifier) continue;
+      // itsaplan replaces `metadata` on update: keep any other keys the Doc carries.
+      await t.client.patch(`${base}/${link.documentId}`, {
+        version,
+        ...doc,
+        metadata: { ...metadata, ...mark },
+      });
+      return { title: doc.title, url: documentUrl(t, link.documentId) };
+    }
   }
   const created = await t.client.post<{ id: number }>(base, doc);
-  await t.client.post(`${base}/${created.id}/issues`, { issueId });
+  await t.client.post(`${base}/${created.id}/issues`, { issueId: issue.id });
   return { title: doc.title, url: documentUrl(t, created.id) };
 }
 

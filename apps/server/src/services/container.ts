@@ -63,6 +63,7 @@ import { SetupService } from "./setup/setup-service";
 import { execLocate, type Locate } from "./setup/tool-lookup";
 import { ItsaplanConnection, type ItsaplanConnectionDeps } from "./trackers/itsaplan/connection";
 import { ItsaplanTracker } from "./trackers/itsaplan/tracker";
+import { LifecycleScheduler } from "./trackers/lifecycle-scheduler";
 import { ProjectTrackerService } from "./trackers/project-tracker";
 import type { TrackerRegistry } from "./trackers/registry";
 import { TrackerStatusMoves } from "./trackers/status-moves";
@@ -213,6 +214,8 @@ export interface AppServices {
   unwatchedApprovals: UnwatchedApprovals;
   /** Tracker issues moved as work is accepted, started, finished or dropped (plan §5.2). */
   statusMoves: TrackerStatusMoves;
+  /** The shared lifecycle scheduler (FR-L12): eligible leaves, their order, phase close. */
+  trackerScheduler: LifecycleScheduler;
   /** Images made with a provider's own tools: stored as artifacts and shown inline. */
   generatedImages: GeneratedImages;
   /** CI failures, requested changes and conflicts sent to user-started sessions' agents (§9). */
@@ -449,6 +452,16 @@ export function createServices(opts: ServicesOptions): AppServices {
     options: opts.orchestration,
     log: opts.log,
   });
+  const trackerScheduler = new LifecycleScheduler({
+    events: opts.store,
+    trackers,
+    projects,
+    store: github.data,
+    inbox,
+    notify: (draft, wake) => orchestration.notify(draft, wake),
+    spend: (day, projectId, sessionIds) => usage.spendSince(day, projectId, sessionIds).usd,
+    log: opts.log,
+  });
   const providerHistory = new ProviderHistoryService({ db: opts.db, runner: opts.runner, runners });
   const worktreeCleanup = new WorktreeCleanup({
     repo: sessionRepo,
@@ -582,6 +595,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     worktreeCleanup,
     unwatchedApprovals,
     statusMoves,
+    trackerScheduler,
     generatedImages: new GeneratedImages({
       db: opts.db,
       store: opts.store,

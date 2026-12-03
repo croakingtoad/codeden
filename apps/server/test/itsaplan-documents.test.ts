@@ -80,25 +80,30 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     fake.touch(leaf.id, (i) => (i.parentId = epic.id));
     fake.addDocument("PRD", "The plan", [epic.id]);
     const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
-    const replaces = `Spec: ${ref.key} `;
+    const prefix = `Spec: ${ref.key} `;
 
     const first = await tracker.attachDocument(project, ref, {
-      title: `${replaces}Leaf`,
+      title: `${prefix}Leaf`,
       content: "v1",
-      replaces,
+      spec: true,
     });
     const second = await tracker.attachDocument(project, ref, {
-      title: `${replaces}Leaf renamed`,
+      title: `${prefix}Leaf renamed`,
       content: "v2",
-      replaces,
+      spec: true,
     });
 
     expect(second.url).toBe(first.url);
     expect(fake.documents.filter((d) => d.title.startsWith("Spec:"))).toEqual([
-      expect.objectContaining({ title: `${replaces}Leaf renamed`, content: "v2", version: 2 }),
+      expect.objectContaining({
+        title: `${prefix}Leaf renamed`,
+        content: "v2",
+        version: 2,
+        metadata: { codedenSpec: ref.key },
+      }),
     ]);
     expect(await tracker.linkedDocuments(project, ref)).toMatchObject([
-      { title: `${replaces}Leaf renamed`, content: "v2" },
+      { title: `${prefix}Leaf renamed`, content: "v2" },
       { title: "PRD", content: "The plan" },
     ]);
   });
@@ -109,14 +114,44 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     const project = itsaplanProject(fake);
     const leaf = fake.addIssue({ title: "Leaf" });
     const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
-    const replaces = `Spec: ${ref.key} `;
-    const old = fake.addDocument(`${replaces}Leaf`, "v1", [leaf.id]);
+    const title = `Spec: ${ref.key} Leaf`;
+    const old = fake.addDocument(title, "v1", [leaf.id]);
+    old.metadata = { codedenSpec: ref.key };
     old.locked = true;
 
     await expect(
-      tracker.attachDocument(project, ref, { title: `${replaces}Leaf`, content: "v2", replaces }),
+      tracker.attachDocument(project, ref, { title, content: "v2", spec: true }),
     ).rejects.toThrow();
     expect(fake.documents).toEqual([expect.objectContaining({ content: "v1", version: 1 })]);
+  });
+
+  it("leaves a person's Doc with a spec-like title alone and attaches its own (CDEN-195)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const mine = fake.addDocument(`Spec: ${ref.key} draft notes`, "My notes", [leaf.id]);
+    const other = fake.addDocument("Spec: elsewhere", "Not mine", [leaf.id]);
+    other.metadata = { codedenSpec: `${fake.projectKey}-999` };
+
+    const posted = await tracker.attachDocument(project, ref, {
+      title: `Spec: ${ref.key} Leaf`,
+      content: "v1",
+      spec: true,
+    });
+
+    expect(mine).toMatchObject({ title: `Spec: ${ref.key} draft notes`, content: "My notes" });
+    expect(mine.version).toBe(1);
+    expect(other).toMatchObject({ content: "Not mine", version: 1 });
+    const created = fake.documents.at(-1);
+    expect(created).toMatchObject({
+      title: `Spec: ${ref.key} Leaf`,
+      content: "v1",
+      issueIds: [leaf.id],
+      metadata: { codedenSpec: ref.key },
+    });
+    expect(posted.url).toMatch(new RegExp(`/docs/${created?.id}$`));
   });
 
   it("never reads documents while syncing (NFR-2)", async () => {
