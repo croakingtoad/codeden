@@ -451,7 +451,7 @@ export class AutomationService implements AutomationPort {
       const project = this.deps.projects.list().find((p) => p.id === event.projectId);
       if (!project) continue;
       for (const automation of all) {
-        if (!triggerMatches(automation, event)) continue;
+        if (!triggerMatches(automation, event, project)) continue;
         if (!this.targets(automation).some((p) => p.id === project.id)) continue;
         if (!this.isEnabled(automation, project) || !this.firesOnItsOwn(project)) continue;
         if (this.schedules.get(automation.id, project.id)?.paused) continue;

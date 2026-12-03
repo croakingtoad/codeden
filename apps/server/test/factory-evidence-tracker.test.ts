@@ -1,7 +1,7 @@
 import { FactoryLimits, Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import type { FactoryContext } from "../src/services/factory/context";
-import { GithubFactoryCodeHost } from "../src/services/factory/github-port";
+import { addEvidence, GithubFactoryCodeHost } from "../src/services/factory/github-port";
 import { TrackerFactoryIssues } from "../src/services/factory/issues-port";
 import { findEvidence } from "../src/services/factory/verify";
 import { EVIDENCE_HEADING } from "../src/services/github/evidence";
@@ -124,6 +124,40 @@ describe("evidence on a project whose tracker is not GitHub (CDEN-90)", () => {
       testOutput: false,
     });
     expect(read).toEqual([7]);
+  });
+});
+
+describe("whose evidence counts (CDEN-124)", () => {
+  const none = () => ({ screenshots: false, testOutput: false });
+
+  it("on itsaplan, takes CodeDen's account by user id, never a lookalike display name", () => {
+    // What ItsaplanSync.newComments gives: a non-member named like the agent has no author and
+    // isn't CodeDen's account; the mapped agent's comment is, by its user id.
+    const lookalike = { author: "codeden", body: SCREENSHOT, byCodedenAccount: false };
+    const found = none();
+    addEvidence(
+      found,
+      [lookalike, { author: null, body: TESTS, byCodedenAccount: false }],
+      "codeden",
+    );
+    expect(found).toEqual(none());
+
+    addEvidence(found, [{ author: "codeden", body: TESTS, byCodedenAccount: true }], "codeden");
+    expect(found).toEqual({ screenshots: false, testOutput: true });
+    // The user id decides even when the name says otherwise, or nobody's login is known.
+    addEvidence(found, [{ author: "Qwenny", body: SCREENSHOT, byCodedenAccount: true }], null);
+    expect(found).toEqual({ screenshots: true, testOutput: true });
+  });
+
+  it("on GitHub, still goes by CodeDen's login (no user id from the adapter)", () => {
+    const found = none();
+    addEvidence(found, [{ author: "mallory", body: SCREENSHOT }], "codeden-gh");
+    expect(found).toEqual(none());
+    addEvidence(found, [{ author: "CodeDen-GH", body: TESTS }], "codeden-gh");
+    expect(found).toEqual({ screenshots: false, testOutput: true });
+    // Login unknown: any author, as before.
+    addEvidence(found, [{ author: "someone", body: SCREENSHOT }], null);
+    expect(found).toEqual({ screenshots: true, testOutput: true });
   });
 });
 

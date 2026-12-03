@@ -325,10 +325,19 @@ async function call<T>(
   }
 }
 
+/**
+ * An itsaplan answer that doesn't match its schema: still a `502 itsaplan_error` on the wire, but
+ * callers can tell it from an outage (CDEN-125).
+ */
+export class ItsaplanUnreadableError extends ServiceError {
+  constructor(what: string) {
+    super(502, "itsaplan_error", `itsaplan's ${what} answer was not understood`);
+    this.name = "ItsaplanUnreadableError";
+  }
+}
+
 function parse<T>(schema: z.ZodType<T>, body: unknown, what: string): T {
   const result = schema.safeParse(body);
-  if (!result.success) {
-    throw new ServiceError(502, "itsaplan_error", `itsaplan's ${what} answer was not understood`);
-  }
+  if (!result.success) throw new ItsaplanUnreadableError(what);
   return result.data;
 }

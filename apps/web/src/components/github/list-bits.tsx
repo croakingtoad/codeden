@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { GithubState } from "@/lib/api/feature-apis";
@@ -91,6 +91,43 @@ export function ListBox({ children, empty }: { children: ReactNode[]; empty: str
       ) : (
         <p className="px-3 py-6 text-center text-xs text-muted-foreground">{empty}</p>
       )}
+    </div>
+  );
+}
+
+/**
+ * In place of the list when the request for it failed: says so with the error, and offers a retry.
+ * A failed request must never read as an empty list.
+ */
+export function ListError({
+  what,
+  error,
+  onRetry,
+  retrying,
+}: {
+  /** What failed to load, e.g. `issues`. */
+  what: string;
+  error: Error | null;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-col items-center gap-2 rounded-xl border border-status-failed/40 bg-status-failed/5 px-6 py-6 text-center"
+      data-testid="list-error"
+    >
+      <AlertCircle className="size-5 text-status-failed" />
+      <p className="text-sm font-medium">Couldn't load {what}</p>
+      {error?.message && (
+        <p className="max-w-md break-words text-xs leading-relaxed text-muted-foreground">
+          {error.message}
+        </p>
+      )}
+      <Button size="xs" variant="outline" onClick={onRetry} disabled={retrying}>
+        <RefreshCw className={cn("size-3", retrying && "animate-spin")} />
+        {retrying ? "Retrying…" : "Retry"}
+      </Button>
     </div>
   );
 }

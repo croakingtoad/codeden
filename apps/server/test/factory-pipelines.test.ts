@@ -65,6 +65,37 @@ describe("the trust gate (§10.1)", () => {
     expect((await env.factory.status(env.project.id)).ignored).toHaveLength(1);
   });
 
+  it("trusts an author only on the project's own tracker (FR-ID4)", async () => {
+    // A bare entry is a GitHub login; `itsaplan:` ones are itsaplan users.
+    env = createFactoryEnv({ limits: { trustedAuthors: ["alice", "itsaplan:carol"] } });
+    env.updateProject({
+      tracker: {
+        kind: "itsaplan",
+        baseUrl: "https://plan.example.com",
+        projectKey: "APP",
+        identity: { itsaplanUserId: "u-agent", username: "codeden", actsAs: "pm" },
+        missingLabels: "create",
+      },
+    });
+    enable();
+    const carol = issue("Add JSON export", "carol");
+    const alice = issue("Add a webhook", "alice");
+    await tick();
+    expect(byIssue(carol.number).trust).toBe("trusted");
+    // GitHub's alice is someone else on itsaplan.
+    expect(byIssue(alice.number)).toMatchObject({ stage: "ignored", trust: "untrusted" });
+  });
+
+  it("does not trust an itsaplan user's name on GitHub (FR-ID4)", async () => {
+    env = createFactoryEnv({ limits: { trustedAuthors: ["github:alice", "itsaplan:carol"] } });
+    enable();
+    const carol = issue("Add JSON export", "carol");
+    const alice = issue("Add a webhook", "alice");
+    await tick();
+    expect(byIssue(alice.number).trust).toBe("trusted");
+    expect(byIssue(carol.number)).toMatchObject({ stage: "ignored", trust: "untrusted" });
+  });
+
   it("waits while the GitHub account is unknown instead of ignoring by mistake", async () => {
     env = createFactoryEnv();
     enable();

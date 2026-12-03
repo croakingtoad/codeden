@@ -18,13 +18,40 @@ describe("trusted authors (§10.1)", () => {
   const limits = FactoryLimits.parse({ trustedAuthors: ["Alice", "@bob"] });
 
   it("trusts the listed logins and the GitHub account, case-insensitively, and nobody else", () => {
-    const trusted = trustedLogins(limits, "Owner");
+    const trusted = trustedLogins(limits, "Owner", "github");
     expect(isTrustedAuthor("alice", trusted)).toBe(true);
     expect(isTrustedAuthor("BOB", trusted)).toBe(true);
     expect(isTrustedAuthor("owner", trusted)).toBe(true);
     expect(isTrustedAuthor("mallory", trusted)).toBe(false);
     expect(isTrustedAuthor(null, trusted)).toBe(false);
-    expect(isTrustedAuthor("owner", trustedLogins(limits, null))).toBe(false);
+    expect(isTrustedAuthor("owner", trustedLogins(limits, null, "github"))).toBe(false);
+  });
+
+  it("trusts a login only on its own tracker; a bare entry is a GitHub login (FR-ID4)", () => {
+    const mixed = FactoryLimits.parse({
+      trustedAuthors: ["alice", "github:@Bob", " itsaplan:qwenny ", "itsaplan:@orville"],
+    });
+    // Saved bare entries stay bare; qualified ones keep their qualifier, without the "@".
+    expect(mixed.trustedAuthors).toEqual([
+      "alice",
+      "github:Bob",
+      "itsaplan:qwenny",
+      "itsaplan:orville",
+    ]);
+
+    const onGithub = trustedLogins(mixed, "codeden-bot", "github");
+    expect([...onGithub].sort()).toEqual(["alice", "bob", "codeden-bot"]);
+    // itsaplan's qwenny is someone else on GitHub.
+    expect(isTrustedAuthor("qwenny", onGithub)).toBe(false);
+
+    const onItsaplan = trustedLogins(mixed, "agent", "itsaplan");
+    expect([...onItsaplan].sort()).toEqual(["agent", "orville", "qwenny"]);
+    // GitHub's alice and bob (bare or `github:`) are someone else on itsaplan.
+    expect(isTrustedAuthor("alice", onItsaplan)).toBe(false);
+    expect(isTrustedAuthor("bob", onItsaplan)).toBe(false);
+
+    // No tracker: only the account CodeDen uses.
+    expect([...trustedLogins(mixed, "me", null)]).toEqual(["me"]);
   });
 
   it("counts owners, organization members and collaborators as having write access", () => {
@@ -42,6 +69,10 @@ describe("trusted authors (§10.1)", () => {
   it("rejects things that are not GitHub logins", () => {
     expect(FactoryLimits.safeParse({ trustedAuthors: ["not a login"] }).success).toBe(false);
     expect(FactoryLimits.safeParse({ trustedAuthors: ["renovate[bot]"] }).success).toBe(true);
+    expect(FactoryLimits.safeParse({ trustedAuthors: ["github:not a login"] }).success).toBe(false);
+    expect(FactoryLimits.safeParse({ trustedAuthors: ["github:"] }).success).toBe(false);
+    expect(FactoryLimits.safeParse({ trustedAuthors: ["itsaplan:two words"] }).success).toBe(false);
+    expect(FactoryLimits.safeParse({ trustedAuthors: ["jira:alice"] }).success).toBe(false);
   });
 
   it("auto-merges only trusted work, and only with auto-merge on", () => {

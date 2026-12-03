@@ -193,19 +193,22 @@ const TEST_OUTPUT = /<summary>Test output<\/summary>/i;
 
 /**
  * Marks in `found` what CodeDen's own `attach_evidence` comments among `comments` hold. Only
- * comments by `viewer` (CodeDen's login where they were written) count, since anyone can comment;
- * with `viewer` unknown, any author does.
+ * CodeDen's own comments count, since anyone can comment: where the tracker tells by user id
+ * (`byCodedenAccount`, itsaplan: the mapped agent), that alone decides, never a name a
+ * non-member could take as their display name; elsewhere (GitHub) the author must be `viewer`,
+ * CodeDen's login where they were written, and with `viewer` unknown any author does.
  */
 export function addEvidence(
   found: PrEvidence,
-  comments: { author?: string | null; body?: string | null }[],
+  comments: { author?: string | null; body?: string | null; byCodedenAccount?: boolean }[],
   viewer: string | null,
 ): void {
   const me = viewer?.toLowerCase() ?? null;
   for (const c of comments) {
     const body = c.body ?? "";
     if (!body.startsWith(EVIDENCE_HEADING)) continue;
-    if (me && c.author?.toLowerCase() !== me) continue;
+    const mine = c.byCodedenAccount ?? (me === null || c.author?.toLowerCase() === me);
+    if (!mine) continue;
     if (IMAGE_LINK.test(body)) found.screenshots = true;
     if (TEST_OUTPUT.test(body)) found.testOutput = true;
   }

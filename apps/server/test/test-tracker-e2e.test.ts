@@ -265,7 +265,8 @@ describe("a factory item from a TestTracker issue", () => {
     await synced();
     await services.factory.setMode(P, {
       mode: "software_factory",
-      limits: FactoryLimits.parse({ trustedAuthors: ["ann"], dailyBudget: { usd: 10 } }),
+      // ann is a login on the project's tracker (itsaplan); a bare name would be GitHub's.
+      limits: FactoryLimits.parse({ trustedAuthors: ["itsaplan:ann"], dailyBudget: { usd: 10 } }),
     });
 
     // Labelled for the factory: TestTracker's clock runs before the factory was switched on.

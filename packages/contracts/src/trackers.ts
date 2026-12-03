@@ -108,6 +108,14 @@ export const TrackerComment = z.object({
    * before CDEN-32); the sync then checks the body for the marker.
    */
   fromCodeden: z.boolean().optional(),
+  /**
+   * Written by the account CodeDen writes as, told by the tracker's user id (itsaplan: the
+   * project's mapped agent, `identity.itsaplanUserId`); never by a name or the marker, which
+   * anyone can copy. Checks that must not be spoofed (the factory's evidence) read it. Absent
+   * where the adapter doesn't say (GitHub, where the login itself can't be taken): the author's
+   * login is compared instead.
+   */
+  byCodedenAccount: z.boolean().optional(),
 });
 export type TrackerComment = z.infer<typeof TrackerComment>;
 

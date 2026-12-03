@@ -205,8 +205,10 @@ describe("writes and self-recognition (FR-ID3)", () => {
     fake.touch(issueId);
     const { batch, triggers } = await triggersOfSync(project.id);
     const commented = batch.find((e) => e.type === "issue.commented");
+    // Not CodeDen's, and its display name isn't taken as a login either (CDEN-124): an authors
+    // filter or a trust check can't be met by naming oneself after someone.
     expect(commented?.payload).toMatchObject({
-      comments: [{ author: "codeden", fromCodeden: false }],
+      comments: [{ author: null, fromCodeden: false, byCodedenAccount: false }],
     });
     expect(triggers.filter((t) => t.event === "issue.commented")).toHaveLength(1);
   });

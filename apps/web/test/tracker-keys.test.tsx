@@ -197,6 +197,57 @@ describe("project Issues and Pull requests tabs", () => {
     expect(screen.queryByRole("button", { name: /Sync/ })).toBeNull();
   });
 
+  it("shows the error and a retry, not an empty list, when the issues request fails", async () => {
+    const client = createMockClient();
+    const issues = vi
+      .fn<typeof client.github.issues>()
+      .mockRejectedValueOnce(new Error("itsaplan is unreachable"))
+      .mockResolvedValueOnce(issuesResponse([trackerIssue(12, "CDEN-12", "Export")], false));
+    client.github.issues = issues;
+    renderWithClient(<ProjectIssues project={localItsaplan} />, client, { withRouter: true });
+
+    const error = await screen.findByTestId("list-error");
+    expect(within(error).getByText("Couldn't load issues")).toBeTruthy();
+    expect(within(error).getByText("itsaplan is unreachable")).toBeTruthy();
+    expect(screen.queryByText("No issues.")).toBeNull();
+
+    fireEvent.click(within(error).getByRole("button", { name: /Retry/ }));
+    expect(await screen.findByTestId("project-issue-row")).toBeTruthy();
+    expect(screen.queryByTestId("list-error")).toBeNull();
+    expect(issues).toHaveBeenCalledTimes(2);
+  });
+
+  it("still says No issues. for a tracker with no issues", async () => {
+    const client = createMockClient();
+    client.github.issues = async () => issuesResponse([], false);
+    renderWithClient(<ProjectIssues project={localItsaplan} />, client, { withRouter: true });
+
+    expect(await screen.findByText("No issues.")).toBeTruthy();
+    expect(screen.queryByTestId("list-error")).toBeNull();
+  });
+
+  it("shows the error and a retry, not an empty list, when the pull requests request fails", async () => {
+    const client = createMockClient();
+    const real = client.github.prs;
+    const prs = vi
+      .fn<typeof client.github.prs>()
+      .mockRejectedValueOnce(new Error("GitHub returned 500"))
+      .mockImplementation(real);
+    client.github.prs = prs;
+    renderWithClient(<ProjectPullRequests project={githubItsaplan} />, client, {
+      withRouter: true,
+    });
+
+    const error = await screen.findByTestId("list-error");
+    expect(within(error).getByText("Couldn't load pull requests")).toBeTruthy();
+    expect(within(error).getByText("GitHub returned 500")).toBeTruthy();
+    expect(screen.queryByText("No pull requests.")).toBeNull();
+
+    fireEvent.click(within(error).getByRole("button", { name: /Retry/ }));
+    expect((await screen.findAllByTestId("github-pr-row")).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("list-error")).toBeNull();
+  });
+
   it("opens the Pull requests tab from links to the old GitHub tab", () => {
     expect(projectSearch({ tab: "github" })).toEqual({ tab: "pulls" });
     expect(projectSearch({ tab: "issues" })).toEqual({ tab: "issues" });

@@ -12,7 +12,7 @@ import { type Database, openDatabase } from "../../src/db/client";
 import { EventStore } from "../../src/events/store";
 import { ArtifactService } from "../../src/services/artifacts";
 import type { Exec } from "../../src/services/exec";
-import { GithubService } from "../../src/services/github/github-service";
+import { GithubService, type GithubServiceDeps } from "../../src/services/github/github-service";
 import { InboxService } from "../../src/services/inbox-service";
 import { ProjectService } from "../../src/services/projects/project-service";
 import type { RunnerPort } from "../../src/services/runner-port";
@@ -66,6 +66,8 @@ export interface GithubEnvOptions {
   tracker?: Project["tracker"];
   /** The tracker registry (default GitHub Issues and itsaplan). */
   trackers?: TrackerRegistry;
+  /** `GithubService`'s tracker availability (default: none given, so ready). */
+  trackerAvailability?: GithubServiceDeps["trackerAvailability"];
 }
 
 export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
@@ -198,6 +200,7 @@ export function createGithubEnv(opts: GithubEnvOptions = {}): GithubEnv {
     baseUrl: "https://api.github.test",
     itsaplanBaseUrl: () => env.itsaplanBaseUrl,
     ...(opts.trackers ? { trackers: opts.trackers } : {}),
+    ...(opts.trackerAvailability ? { trackerAvailability: opts.trackerAvailability } : {}),
   });
   let n = 0;
   Object.assign(env, {

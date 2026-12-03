@@ -1,26 +1,55 @@
-import type {
-  AutonomyMode,
-  DiscoveryArea,
-  FactoryItemSource,
-  FactoryItemStage,
-  FactoryLoopState,
-  FactoryPrState,
-  InvestigationOutcome,
-  MergeCheckName,
-  PipelineStep,
-  WorkType,
+import {
+  type AutonomyMode,
+  type DiscoveryArea,
+  type FactoryItemSource,
+  type FactoryItemStage,
+  type FactoryLoopState,
+  type FactoryPrState,
+  type InvestigationOutcome,
+  type MergeCheckName,
+  type PipelineStep,
+  type ProjectTracker,
+  trackerOnCodeHost,
+  type WorkType,
 } from "@codeden/contracts";
 import type { Tone } from "@/lib/format";
+import { KIND_LABELS } from "@/lib/project-tracker";
 
-/** The autonomy ladder (§10.1), climbed one step at a time. */
-export const MODES: {
+export interface ModeInfo {
   id: AutonomyMode;
   label: string;
   summary: string;
   finds: string;
   merges: string;
   experimental: boolean;
-}[] = [
+}
+
+/**
+ * Where the factory finds issues, for the mode cards: the project's own tracker (`on GitHub`,
+ * `in itsaplan`), or its issue tracker in general when it has none yet.
+ */
+export function trackerPlace(tracker: ProjectTracker): string {
+  if (!tracker) return "in the project's issue tracker";
+  if (trackerOnCodeHost(tracker)) return "on GitHub";
+  return `in ${KIND_LABELS[tracker.kind]}`;
+}
+
+/** The autonomy ladder (§10.1) for a project, its copy naming where the project's issues live. */
+export function modesFor(tracker: ProjectTracker): ModeInfo[] {
+  const place = trackerPlace(tracker);
+  return MODES.map((m) =>
+    m.id === "software_factory"
+      ? {
+          ...m,
+          summary: `Issues filed ${place} by you or trusted people are classified as a bug, feature or docs change and built by a pool of agents. Each ends in a PR with test results and screenshots.`,
+          finds: `You and trusted authors, ${place}`,
+        }
+      : m,
+  );
+}
+
+/** The autonomy ladder (§10.1), climbed one step at a time. Copy for a GitHub-tracked project. */
+const MODES: ModeInfo[] = [
   {
     id: "manual",
     label: "Manual",

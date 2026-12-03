@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TrackerKind } from "./common";
 
 /**
  * Project autonomy modes, the software factory and the dark factory (§10.1). The factory loop
@@ -39,12 +40,52 @@ export const DEFAULT_VISION_PATH = ".codeden/VISION.md";
  */
 export const ROOT_VISION_FILE = "VISION.md";
 
-/** A GitHub login as typed by a person: trimmed, without a leading `@`. */
-const GithubLogin = z
+/** What a login looks like on each tracker. */
+const LOGIN_FORMAT: Record<TrackerKind, RegExp> = {
+  github: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/,
+  // An itsaplan username: one word, no spaces.
+  itsaplan: /^[^\s@:][^\s:]{0,99}$/,
+};
+
+/** A login on one tracker (`trustedAuthors`, the automation `authors` filter). */
+export interface TrackerLogin {
+  tracker: TrackerKind;
+  login: string;
+}
+
+/**
+ * Reads a tracker-qualified login (FR-ID4): `github:octocat` or `itsaplan:qwenny`. An entry
+ * without a qualifier is a login on `bare`: GitHub for trusted authors (lists saved before
+ * trackers were pluggable mean GitHub), the project's tracker for the automation `authors`
+ * filter. A leading `@` is dropped. Nothing about the login is checked here (see
+ * `isTrackerLogin`).
+ */
+export function trackerLogin(entry: string, bare: TrackerKind = "github"): TrackerLogin {
+  const text = entry.trim();
+  const colon = text.indexOf(":");
+  const kind = TrackerKind.safeParse(colon > 0 ? text.slice(0, colon) : undefined);
+  const [tracker, login] = kind.success ? [kind.data, text.slice(colon + 1)] : [bare, text];
+  return { tracker, login: login.trim().replace(/^@/, "") };
+}
+
+/** Whether `entry` is a valid login on the tracker it names (see `trackerLogin`). */
+export function isTrackerLogin(entry: string, bare: TrackerKind = "github"): boolean {
+  const { tracker, login } = trackerLogin(entry, bare);
+  return LOGIN_FORMAT[tracker].test(login);
+}
+
+/**
+ * A trusted author as typed by a person: `github:x`, `itsaplan:x`, or a bare GitHub login `x`.
+ * Trimmed and without a leading `@`; a bare entry stays bare, so saved lists read unchanged.
+ */
+const TrustedAuthor = z
   .string()
   .trim()
-  .transform((s) => s.replace(/^@/, ""))
-  .pipe(z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/, "Not a GitHub login"));
+  .refine((s) => isTrackerLogin(s), "Not a GitHub login, or a github:/itsaplan: login")
+  .transform((s) => {
+    const { tracker, login } = trackerLogin(s);
+    return s.includes(":") ? `${tracker}:${login}` : login;
+  });
 
 /**
  * How the merge queue (§10.1) handles a queued PR that is behind the default branch:
@@ -120,11 +161,14 @@ export const FactoryLimits = z.object({
    */
   mergePolicy: MergePolicy.default("fast"),
   /**
-   * GitHub logins whose issues the factory takes on by itself. The account CodeDen uses on
-   * GitHub is always trusted. Issues from anyone else (on a public repository: anyone at all)
-   * are listed as ignored and only taken on when you, or the PM at your request, let one in.
+   * People whose issues the factory takes on by itself, tracker-qualified (FR-ID4):
+   * `github:octocat`, `itsaplan:qwenny`, or a bare `octocat`, which is a GitHub login. An entry
+   * is trusted only on its own tracker: `github:x` is not the itsaplan user `x`. The account
+   * CodeDen uses on the tracker is always trusted. Issues from anyone else (on a public
+   * repository: anyone at all) are listed as ignored and only taken on when you, or the PM at
+   * your request, let one in. Pull request review trust reads the GitHub entries only.
    */
-  trustedAuthors: z.array(GithubLogin).max(200).default([]),
+  trustedAuthors: z.array(TrustedAuthor).max(200).default([]),
 });
 export type FactoryLimits = z.infer<typeof FactoryLimits>;
 

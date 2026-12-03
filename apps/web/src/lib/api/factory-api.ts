@@ -40,9 +40,10 @@ export interface FactoryApi {
    */
   scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard>;
   /**
-   * Switch mode (and save limits). Factory modes need a GitHub project (409
-   * `not_a_github_project`), a vision file (409 `vision_required`) and limits with a daily
-   * budget (400 `limits_required` / `budget_required`).
+   * Switch mode (and save limits). Factory modes need a GitHub code host (409
+   * `code_host_required`), an issue tracker of any kind (409 `tracker_required`), a vision file
+   * (409 `vision_required`) and limits with a daily budget (400 `limits_required` /
+   * `budget_required`).
    */
   setMode(projectId: string, req: SetAutonomyModeRequestInit): Promise<SetAutonomyModeResponse>;
   /** The vision; the template with `exists: false` when the file is missing. */

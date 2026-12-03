@@ -212,6 +212,60 @@ describe("merged PR follow-up through the tracker (CDEN-35)", () => {
   });
 });
 
+describe("merged PR follow-up by the tracker's <team>.<key> ref (CDEN-120)", () => {
+  /**
+   * The project with this `projectRef`, an itsaplan-like tracker whose keys are `WEB-n` with
+   * WEB-1 in the projection, and a follow-up over them. WEB differs from the project key (TT)
+   * and from the team, so only the ref's key part, cut at its last dot, names these issues.
+   */
+  function refEnv(projectRef: string) {
+    const tracker = project.tracker as Extract<Project["tracker"], { kind: "itsaplan" }>;
+    const onRef: Project = { ...project, tracker: { ...tracker, projectRef } };
+    const issues = new TestTracker({ capabilities: { nativePrLinking: false }, prefix: "WEB" });
+    issues.parseClosingRefs = (text) => parseClosingRefs(text);
+    const synced = issues.seed(onRef, { title: "Issue 1" });
+    const statusCalls: string[] = [];
+    const setStatus = issues.setStatus.bind(issues);
+    issues.setStatus = async (p, ref, status) => {
+      statusCalls.push(`${ref.key} ${status}`);
+      await setStatus(p, ref, status);
+    };
+    const current: Session = { ...sampleSession, id: "s1", status: "running" };
+    const logs: string[] = [];
+    const followUp = new PrFollowUp({
+      repo: {
+        find: () => ({ session: current }),
+        update: (_id: string, fn: (s: Session) => Session) => fn(current),
+      },
+      inbox: { dismissRequestsForSession: () => undefined },
+      issuesOf: () => ({ project: onRef, tracker: issues }),
+      store: {
+        issue: (_p: string, n: number) => (n === synced.number ? { key: synced.key } : undefined),
+      },
+      log: (message: string) => logs.push(message),
+    } as never);
+    return { onRef, issues, followUp, statusCalls, logs };
+  }
+
+  // A team without a dot, and one with a dot (where a cut at the first dot would give "eu.WEB").
+  for (const projectRef of ["acme.WEB", "acme.eu.WEB"]) {
+    it(`completes an unsynced key named by the ref's key part (${projectRef})`, async () => {
+      const env = refEnv(projectRef);
+      // Opened in the tracker after the last sync: WEB-2 is not in the projection.
+      const web2 = env.issues.seed(env.onRef, { title: "Issue 2" });
+      const pr = { ...mergedPr, closingLines: closingLines("Fixes WEB-2\nFixes ACME-2") };
+      await env.followUp.handle("pr.merged", pr);
+      expect(env.statusCalls).toEqual(["WEB-2 completed"]);
+      const issue = await env.issues.getIssue(env.onRef, web2);
+      expect(issue.state).toBe("closed");
+      expect(issue.recentComments.map((c) => c.body)).toEqual([
+        expect.stringContaining(`Resolved by [#40](${pr.url})`),
+      ]);
+      expect(env.logs).toEqual(["github follow-up for PR #40: ACME-2 is not an issue here"]);
+    });
+  }
+});
+
 describe("closing lines kept from a PR body (CDEN-35, CDEN-106 follow-ups)", () => {
   it("keeps a keyword and key split by a line break or a non-breaking space", () => {
     const lines = closingLines("Done.\nFixes\nTT-1\nCloses TT-2\nResolves:\r\nTT-3");

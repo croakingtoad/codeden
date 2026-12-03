@@ -357,6 +357,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     git: gitBroker,
     trackers: opts.trackers,
     itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
+    // Built below (it needs the itsaplan connection); only called per request.
+    trackerAvailability: (project) => projectTrackers.availability(project),
     ...opts.github,
     log: opts.log,
   });
@@ -486,6 +488,14 @@ export function createServices(opts: ServicesOptions): AppServices {
     },
     ...opts.itsaplan,
   });
+  const projectTrackers = new ProjectTrackerService({
+    projects,
+    store: opts.store,
+    trackers,
+    itsaplan,
+    db: opts.db,
+    log: opts.log,
+  });
   const services: AppServices = {
     db: opts.db,
     store: opts.store,
@@ -602,13 +612,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     github,
     trackers,
     itsaplan,
-    projectTrackers: new ProjectTrackerService({
-      projects,
-      store: opts.store,
-      trackers,
-      itsaplan,
-      db: opts.db,
-    }),
+    projectTrackers,
     orchestration,
     automations,
     userHome,

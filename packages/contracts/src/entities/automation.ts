@@ -41,6 +41,12 @@ export const AutomationTrigger = z.discriminatedUnion("type", [
       .object({
         labels: z.array(z.string()).optional(),
         branches: z.array(z.string()).optional(),
+        /**
+         * Logins whose events fire it (FR-ID4): `github:octocat`, `itsaplan:qwenny`, or bare,
+         * which means a login on the project's tracker (GitHub when it has none). An entry
+         * matches only an author on its own tracker: issue events come from the project's
+         * tracker, pull request events from GitHub.
+         */
         authors: z.array(z.string()).optional(),
       })
       .optional(),

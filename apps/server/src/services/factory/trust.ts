@@ -1,19 +1,35 @@
-import type { FactoryItem, FactoryLimits, GithubAuthorAssociation } from "@codeden/contracts";
+import {
+  type FactoryItem,
+  type FactoryLimits,
+  type GithubAuthorAssociation,
+  type TrackerKind,
+  trackerLogin,
+} from "@codeden/contracts";
 
 /**
  * Who the factory works for (§10.1). On a public repository anyone can open an issue, so the
  * factory only takes on issues from trusted authors by itself: the logins in `trustedAuthors`
- * and the account CodeDen uses on GitHub. Everything else is listed as ignored until a person
+ * qualified with the project's tracker, and the account CodeDen uses on that tracker. Everything else is listed as ignored until a person
  * lets it in, and work let in that way is never merged automatically. Labels are no signal
  * of trust: issue templates can apply them for anyone.
  */
 
-/** Trusted logins, lower-cased (GitHub logins are case-insensitive). */
+/**
+ * Trusted logins on `tracker`, lower-cased (GitHub logins are case-insensitive): the trusted
+ * authors qualified with it (a bare entry is a GitHub login, FR-ID4) and `viewer`, the account
+ * CodeDen uses there. The same name on another tracker is someone else, so it is not trusted.
+ * No tracker trusts only `viewer`.
+ */
 export function trustedLogins(
   limits: Pick<FactoryLimits, "trustedAuthors">,
   viewer: string | null,
+  tracker: TrackerKind | null,
 ): Set<string> {
-  const logins = new Set(limits.trustedAuthors.map((l) => l.toLowerCase()));
+  const logins = new Set<string>();
+  for (const entry of limits.trustedAuthors) {
+    const author = trackerLogin(entry);
+    if (author.tracker === tracker) logins.add(author.login.toLowerCase());
+  }
   if (viewer) logins.add(viewer.toLowerCase());
   return logins;
 }
