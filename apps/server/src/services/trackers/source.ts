@@ -38,6 +38,15 @@ export function projectResetKey(project: Project | undefined): string | null {
 }
 
 /**
+ * True when saving `next` over `before` (the same project) points its issues at another source
+ * (FR-S11): the check `project.updated` makes in the projector, before it is appended.
+ */
+export function projectSourceChanged(before: Project, next: Project): boolean {
+  const key = projectSourceKey(next);
+  return key !== null && key !== projectSourceKey(before);
+}
+
+/**
  * True when a `project.updated` points an existing project's issues at another source (FR-S11),
  * so its synced issues no longer belong to it. A project left with no tracker keeps what was
  * synced, as a project that loses its GitHub remote does.

@@ -155,6 +155,12 @@ export const CODE_HOST_SITES = {
       "links the PR that changed setup commands",
     ],
   ],
+  "apps/server/src/services/trackers/project-tracker.ts": [
+    [
+      'if (current.kind !== "github") {',
+      "GitHub Issues lives in the GitHub repository: refused for a project with no GitHub remote",
+    ],
+  ],
   "apps/server/src/services/trackers/source.ts": [
     [
       'case "github":',

@@ -8,6 +8,7 @@ import {
   type SetProjectTrackerResponse,
   type TrackerAvailability,
   type TrackerUnavailableReason,
+  trackerOnCodeHost,
   trackerOptions,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
@@ -16,7 +17,7 @@ import type { ProjectService } from "../projects/project-service";
 import type { ItsaplanConnection } from "./itsaplan/connection";
 import { sameUrl } from "./itsaplan/tracker";
 import type { TrackerRegistry } from "./registry";
-import { trackerSourceChanged } from "./source";
+import { projectSourceChanged } from "./source";
 
 export interface ProjectTrackerDeps {
   projects: Pick<ProjectService, "get">;
@@ -43,8 +44,7 @@ export class ProjectTrackerService {
     // Read again after the itsaplan requests, so a concurrent edit of the project isn't undone.
     const current = this.deps.projects.get(projectId);
     const next = { ...current, tracker, updatedAt: new Date().toISOString() } as Project;
-    const github = current.kind === "github" ? current.github : null;
-    const reset = trackerSourceChanged({ tracker: current.tracker, github }, next);
+    const reset = projectSourceChanged(current, next);
     if (reset && !req.confirmReset) {
       throw conflict(
         "Changing the issue tracker re-imports this project's issues: confirm to continue",
@@ -87,7 +87,7 @@ export class ProjectTrackerService {
 
   private async build(current: Project, choice: ProjectTrackerChoice): Promise<ProjectTracker> {
     if (!choice) return null;
-    if (choice.kind === "github") {
+    if (trackerOnCodeHost(choice)) {
       if (current.kind !== "github") {
         throw badRequest(
           "GitHub Issues needs a GitHub project: this folder has no GitHub remote",
