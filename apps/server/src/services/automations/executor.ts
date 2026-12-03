@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type Automation,
   type AutomationRun,
+  type AutomationTemplate,
   type AutonomyLevel,
   type ConflictDecision,
   type GitHubIssueRef,
@@ -12,6 +13,7 @@ import {
   type SessionStatus,
   StartSessionRequest,
   type TurnStatus,
+  templateNeeds,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import type { OrchestrationService } from "../orchestration/orchestration-service";
@@ -38,6 +40,8 @@ export interface ExecutorDeps {
   /** Status of the session's latest root-thread turn. */
   lastTurnStatus: (session: Session) => TurnStatus | null;
   now: () => Date;
+  /** The template an automation was made from, if it still exists (the run-time project check). */
+  template?: (id: string) => AutomationTemplate | undefined;
   log?: (message: string) => void;
 }
 
@@ -132,6 +136,17 @@ export class AutomationExecutor {
     };
   }
 
+  /**
+   * True when an automation for all projects comes from a template this project can't run: it
+   * needs a code host or an issue tracker the project lacks (CDEN-131). Project-specific
+   * automations were checked when they were created, and ones without a template run as before.
+   */
+  private unsupported(automation: Automation, project: Project): boolean {
+    if (automation.target.type !== "all_projects" || !automation.templateId) return false;
+    const template = this.deps.template?.(automation.templateId);
+    return template !== undefined && templateNeeds(template, project) !== null;
+  }
+
   /** Record a run skipped before it started (also used for occurrences a PM skipped). */
   recordSkipped(run: AutomationRun, reason: SkipReason): AutomationRun {
     return this.deps.runs.save({
@@ -181,6 +196,8 @@ export class AutomationExecutor {
       status: "skipped",
       run: this.recordSkipped(run, reason),
     });
+
+    if (this.unsupported(automation, project)) return skip("unsupported_project");
 
     const pre = preflightSkip({
       guards: automation.guards,

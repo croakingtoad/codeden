@@ -3,10 +3,11 @@ import type {
   AutomationTemplate,
   CreateAutomationRequest,
   Project,
+  RunAutomationRequest,
   Session,
 } from "@codeden/contracts";
 import { ImageEngineRegistry } from "@codeden/providers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureHome } from "../src/paths";
 import { automationRoutes } from "../src/routes/automations";
 import { type AppServices, createServices } from "../src/services/container";
@@ -217,5 +218,70 @@ describe("templates a project can't run", () => {
         enabled: false,
       } as CreateAutomationRequest).templateId,
     ).toBe("issue-triage");
+  });
+});
+
+describe("all-projects automations in a project their template can't run (CDEN-131)", () => {
+  const PROMPT = { type: "start_session" as const, prompt: "Do the thing" };
+
+  /** Stand in for the session service: count starts, and join so no runner is needed. */
+  function stubStarts() {
+    return vi
+      .spyOn(services.sessions, "start")
+      .mockResolvedValue({ status: "joined", sessionId: "s-existing" });
+  }
+
+  function allProjects(templateId: string | null): string {
+    const created = services.automations.definitions.create({
+      ...(templateId ? { templateId } : { name: "Custom", trigger: { type: "manual" } }),
+      // The template's own action may be triage; a session action keeps the run on one path.
+      action: PROMPT,
+      enabled: true,
+    } as CreateAutomationRequest);
+    return created.id;
+  }
+
+  const run = (automationId: string, projectId: string) =>
+    services.automations.run(automationId, { projectId } as RunAutomationRequest);
+
+  const runsIn = (automationId: string, projectId: string) =>
+    services.automations.runs.list({ automationId, projectId });
+
+  it.each([
+    ["a code host", "stale-pr-follow-up"],
+    ["an issue tracker", "issue-triage"],
+  ])("skips a project without %s and runs in one with it", async (_need, templateId) => {
+    setup();
+    const start = stubStarts();
+    const id = allProjects(templateId);
+
+    const skipped = await run(id, env.localProject.id);
+    expect(skipped.status).toBe("skipped");
+    expect(start).not.toHaveBeenCalled();
+    const recorded = runsIn(id, env.localProject.id);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ status: "skipped", skipReason: "unsupported_project" });
+    expect(recorded[0]?.sessionId).toBeNull();
+
+    // GitHub code host with an itsaplan tracker: the run goes ahead.
+    expect((await run(id, project.id)).status).toBe("joined");
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(runsIn(id, project.id).map((r) => r.skipReason)).toEqual([null]);
+  });
+
+  it("runs automations without a template, and project-specific ones, as before", async () => {
+    setup();
+    const start = stubStarts();
+    const custom = allProjects(null);
+    expect((await run(custom, env.localProject.id)).status).toBe("joined");
+
+    const forGithub = services.automations.definitions.create({
+      templateId: "stale-pr-follow-up",
+      projectId: project.id,
+      action: PROMPT,
+      enabled: true,
+    } as CreateAutomationRequest);
+    expect((await run(forGithub.id, project.id)).status).toBe("joined");
+    expect(start).toHaveBeenCalledTimes(2);
   });
 });

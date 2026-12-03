@@ -110,6 +110,17 @@ describe("situational awareness (§8.4)", () => {
     );
   });
 
+  it("round-trips a run skipped in a project its template can't run (CDEN-131)", () => {
+    const skipped = { ...run, skipReason: "unsupported_project" };
+    const parsed = AutomationRun.parse(JSON.parse(JSON.stringify(skipped)));
+    expect(parsed.skipReason).toBe("unsupported_project");
+    expect(AutomationRun.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+    // Runs recorded before the reason existed still parse.
+    expect(AutomationRun.parse({ ...run, skipReason: "factory_intake" }).skipReason).toBe(
+      "factory_intake",
+    );
+  });
+
   it("defaults the overlap policy to skip-if-running", () => {
     expect(AutomationGuards.parse({}).overlapPolicy).toBe("skip-if-running");
     expect(AutomationGuards.safeParse({ overlapPolicy: "queue" }).success).toBe(true);

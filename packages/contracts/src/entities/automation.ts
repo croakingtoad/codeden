@@ -222,6 +222,11 @@ export const AutomationRun = z
         "conflict_skip",
         /** An issue-intake run in a software- or dark-factory project: the factory loop owns intake. */
         "factory_intake",
+        /**
+         * An automation for all projects, made from a template that needs a code host or an issue
+         * tracker this project lacks (`templateNeeds`): no session starts here.
+         */
+        "unsupported_project",
       ])
       .nullable(),
     sessionId: Id.nullable(),

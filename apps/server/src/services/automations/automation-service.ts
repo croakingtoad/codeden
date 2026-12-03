@@ -138,6 +138,7 @@ export class AutomationService implements AutomationPort {
       triage: this.triage,
       lastTurnStatus: (session) => lastTurnStatus(deps.db, session),
       now: this.now,
+      template: (id) => this.sources.template(id),
       log: deps.log,
     });
     this.scheduler = new CronScheduler({
