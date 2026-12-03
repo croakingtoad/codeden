@@ -19,11 +19,15 @@ const proposal = {
     { title: "API", body: "", checklist: [], type: null, phase: null, blockedBy: [0] },
   ],
   proposedAt: "2026-12-03T10:00:00.000Z",
+  extendsRevision: null,
 };
 
 describe("breakdown proposals (FR-L7)", () => {
   it("round-trips a proposal and its event", () => {
     expect(BreakdownProposal.parse(proposal)).toEqual(proposal);
+    // Proposals logged before extensions existed (CDEN-250) replay as the breakdown itself.
+    const { extendsRevision: _, ...older } = proposal;
+    expect(BreakdownProposal.parse(older).extendsRevision).toBeNull();
     const event = { seq: 1, sessionId: null, ts: proposal.proposedAt };
     const parsed = EventEnvelope.parse({
       ...event,
