@@ -9,6 +9,7 @@ import { projects } from "../src/db/schema";
 import { EventStore } from "../src/events/store";
 import { GithubStore } from "../src/services/github/store";
 import { TrackerRegistry } from "../src/services/trackers/registry";
+import { schedule } from "../src/services/trackers/scheduler";
 import { TrackerSync } from "../src/services/trackers/sync";
 import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import type { IssueTracker, TrackerCursor } from "../src/services/trackers/types";
@@ -182,6 +183,64 @@ describe("TrackerSync", () => {
     expect(stored()).toHaveLength(1);
     await sync.syncProject("p1");
     expect(tracker.cursors).toEqual([null]);
+  });
+
+  it("stores each issue's stateType through the projection and its replay (CDEN-242)", async () => {
+    tracker.put(1, { statusName: "Backlog", stateType: "backlog" });
+    await sync.syncProject("p1");
+    expect(stored()[0]?.stateType).toBe("backlog");
+    tracker.put(1, {
+      statusName: "In Progress",
+      stateType: "started",
+      updatedAt: "2026-12-01T10:05:00.000Z",
+    });
+    await sync.syncProject("p1");
+    expect(types()).toContain("issue.updated");
+    expect(stored()[0]?.stateType).toBe("started");
+    const log = store.listAfter(0);
+    database.close();
+    database = openDatabase(join(dir, "replayed.db"));
+    store = new EventStore(database.db);
+    store.append(
+      log.map(({ type, sessionId, payload }) => ({ type, sessionId, payload })) as never,
+    );
+    expect(stored()[0]?.stateType).toBe("started");
+  });
+
+  it("fills in the stateType of issues stored without one, silently and once (CDEN-241)", async () => {
+    // Synced before the column existed: the stored row has no stateType.
+    tracker.put(1, { statusName: "Backlog" });
+    await sync.syncProject("p1");
+    expect(stored()[0]?.stateType).toBeUndefined();
+    const leaves = () =>
+      schedule({
+        issues: stored(),
+        phases: [],
+        options: { workAheadOfPhase: true, advancePhasesAutomatically: true },
+        now: new Date(ts),
+      }).leaves.map((l) => [l.key, l.eligible]);
+    expect(leaves()).toEqual([["CDEN-1", true]]);
+
+    // The upgraded tracker lists the unchanged issue again, now with its column's stateType.
+    tracker.put(1, { stateType: "backlog" });
+    const relist = () => {
+      const github = new GithubStore(database.db);
+      github.saveTrackerState("p1", {
+        ...github.trackerState("p1"),
+        tracker: "itsaplan",
+        cursor: null,
+      });
+    };
+    relist();
+    await sync.syncProject("p1");
+    expect(types()).toEqual(["project.created", "tracker.synced", "tracker.synced"]);
+    expect(stored()[0]?.stateType).toBe("backlog");
+    expect(leaves()).toEqual([["CDEN-1", false]]);
+
+    // Run again: nothing left to fill in, no event.
+    relist();
+    await sync.syncProject("p1");
+    expect(types()).toHaveLength(3);
   });
 
   it("replays tracker.synced into the issue projection", async () => {

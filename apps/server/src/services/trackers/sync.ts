@@ -137,14 +137,24 @@ export class TrackerSync {
     const result = await tracker.sync(project, baseline ? null : state.cursor);
     const events: NewEvent[] = [];
     if (!baseline) {
+      const refreshed: TrackerIssue[] = [];
       for (const next of result.issues) {
         const prev = this.deps.store.issue(project.id, next.number);
         // A listing that overlaps the cursor returns issues already seen at this version. A link
         // or checklist change leaves `updatedAt` alone, so those are diffed whatever it says.
         if (prev?.updatedAt === next.updatedAt && lifecycleChanges(prev, next).length === 0) {
+          // A row stored before its stateType was (CDEN-241) is brought up to date silently.
+          if ((prev.stateType ?? null) !== (next.stateType ?? null)) refreshed.push(next);
           continue;
         }
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
+      }
+      if (refreshed.length > 0) {
+        events.unshift({
+          type: "tracker.synced",
+          sessionId: null,
+          payload: { projectId: project.id, issues: refreshed },
+        });
       }
     }
     // A reset (another repository or issue source) while the tracker was read wipes the state
