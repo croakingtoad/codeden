@@ -97,6 +97,10 @@ export const itsaplanRuns = sqliteTable(
     status: text("status").notNull(),
     /** Progress events itsaplan has for the current attempt (CDEN-59); 0 again on a re-claim. */
     eventOffset: integer("event_offset").notNull().default(0),
+    /** Failed tries of its next step in a row; the run is given up at a bound (CDEN-181). */
+    failures: integer("failures").notNull().default(0),
+    /** Why its last step failed, or why it was given up. */
+    lastError: text("last_error"),
     claimedAt: text("claimed_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
