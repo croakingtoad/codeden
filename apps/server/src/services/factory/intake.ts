@@ -10,6 +10,7 @@ import { errorMessage } from "../errors";
 import { isEpic } from "../trackers/epics";
 import { classifyIssue, TYPE_LABEL } from "./classify";
 import type { FactoryContext } from "./context";
+import { decomposeEpic } from "./decompose";
 import { issueHeld, itemHeld } from "./hold";
 import { slugify } from "./policy";
 import { isTrustedAuthor, trustedLogins } from "./trust";
@@ -67,8 +68,8 @@ export function delegatedTo(
  * account is taken in whenever it was opened; when its author isn't trusted it is `admitted`,
  * so a person merges the result. While the account CodeDen uses on the tracker is unknown,
  * issues by authors not listed by name wait for the next tick rather than being ignored by
- * mistake. A held issue (`hold.ts`) isn't taken in until released, nor an epic (FR-L3: only
- * leaves are built) until all its children are removed.
+ * mistake. A held issue (`hold.ts`) isn't taken in until released. An epic isn't built (FR-L3:
+ * only leaves are) but goes to the Decompose step (`decompose.ts`, FR-F4) on the same terms.
  */
 export async function intakeIssues(
   ctx: FactoryContext,
@@ -81,10 +82,7 @@ export async function intakeIssues(
   const open = new Set(openIssues.map((i) => i.number));
   const fresh = openIssues.filter(
     (issue) =>
-      !known.has(issue.number) &&
-      !issueHeld(issue) &&
-      !isEpic(issue) &&
-      (takenIn(loop, issue) || !!issue.delegate),
+      !known.has(issue.number) && !issueHeld(issue) && (takenIn(loop, issue) || !!issue.delegate),
   );
   const ignored = items.filter((i) => i.stage === "ignored");
   if (fresh.length === 0 && ignored.length === 0) return loop;
@@ -96,6 +94,10 @@ export async function intakeIssues(
     if (!delegated && !takenIn(loop, issue)) continue;
     const ok = isTrustedAuthor(issue.author, trusted);
     if (!ok && !delegated && viewer === null) continue;
+    if (isEpic(issue)) {
+      if (ok || delegated) decomposeEpic(ctx, project, issue);
+      continue;
+    }
     const by = issue.author ? `@${issue.author}` : "an unknown author";
     ctx.store.createItem({
       projectId: project.id,
