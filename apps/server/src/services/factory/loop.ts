@@ -9,7 +9,7 @@ import { errorMessage } from "../errors";
 import type { LinkedDocument } from "../trackers/types";
 import { builderWanted, chooseAgent } from "./agent-choice";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
-import { closedIssueOf, settleClosedIssues } from "./closed-issues";
+import { closedIssueOf, closedIssueReason, settleClosedIssues } from "./closed-issues";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { advanceDrain } from "./drain";
 import { fileDueFollowUps } from "./follow-ups";
@@ -93,7 +93,7 @@ export async function runTick(
   ctx.slots.beginTick(projectId);
   // CI on the default branch is read from GitHub again, once for the whole tick (`main-ci.ts`).
   ctx.mainCi.beginTick(projectId);
-  // Failed items whose issue was closed on GitHub have nothing left to decide: they settle
+  // Failed items whose issue was closed (on GitHub or in the tracker) have nothing left to decide: they settle
   // first, so none of them is put back or waits on a person.
   settleClosedIssues(ctx, project);
   // Records of holds whose label is gone (or whose issue closed) are dropped (`hold.ts`).
@@ -328,7 +328,7 @@ async function assignAgents(
       ctx.store.updateItem(item.id, (i) => ({
         ...i,
         stage: "rejected",
-        reason: "The issue was closed on GitHub",
+        reason: closedIssueReason(ctx, project.id),
         finishedAt: ctx.now().toISOString(),
       }));
       continue;

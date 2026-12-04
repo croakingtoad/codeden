@@ -9,6 +9,7 @@ import type {
 import { errorMessage } from "../errors";
 import { isEpic } from "../trackers/epics";
 import { classifyIssue, TYPE_LABEL } from "./classify";
+import { closedIssueReason } from "./closed-issues";
 import type { FactoryContext } from "./context";
 import { decomposeEpic } from "./decompose";
 import { issueHeld, itemHeld } from "./hold";
@@ -129,7 +130,7 @@ export async function intakeIssues(
       ctx.store.updateItem(item.id, (i) => ({
         ...i,
         stage: "rejected",
-        reason: "The issue was closed on GitHub",
+        reason: closedIssueReason(ctx, project.id),
         finishedAt: ctx.now().toISOString(),
       }));
     } else if (isTrustedAuthor(item.author, trusted)) {

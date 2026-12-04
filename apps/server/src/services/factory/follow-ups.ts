@@ -31,7 +31,7 @@ import { FOLLOW_UPS_DUE } from "./store";
  * matches an open issue is linked to that issue instead of filed again.
  */
 
-/** How long the dark factory keeps retrying follow-ups GitHub didn't take; then they wait on the item. */
+/** How long the dark factory keeps retrying follow-ups the tracker didn't take; then they wait on the item. */
 export const FOLLOW_UPS_RETRY_MS = 60 * 60_000;
 
 /** What a merge records on the item: the verdict's follow-ups, and whether they wait to be filed. */
@@ -98,7 +98,7 @@ async function fileOne(
 /**
  * The loop's step for merged work. In a dark factory: hold the follow-ups that wait for the
  * scout, or file them when they go straight through or the scout is off (retried on the next
- * ticks while GitHub doesn't take them, for up to `FOLLOW_UPS_RETRY_MS`), then keep the held list
+ * ticks while the tracker doesn't take them, for up to `FOLLOW_UPS_RETRY_MS`), then keep the held list
  * current. In the software factory they wait on the item for a person's "File issue".
  */
 export async function fileDueFollowUps(
