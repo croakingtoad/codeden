@@ -90,6 +90,7 @@ import { decideSpotCheck, fileSpotCheckIssue } from "./spot-checks";
 import { buildStatus } from "./status";
 import { recordStop } from "./stops";
 import { FactoryStore } from "./store";
+import { isTrustedAuthor, trustedLogins } from "./trust";
 import { answerProviderQuestion, recordDecision, unattendedSession } from "./unattended";
 import { readVision, writeVision } from "./vision";
 
@@ -581,14 +582,16 @@ export class FactoryService {
   }
 
   /**
-   * An itsaplan run delegated this issue to CodeDen (FR-R2): queue it as a trusted candidate, so
-   * the loop classifies and builds it. An issue that is an item already stays as it is.
+   * An itsaplan run delegated this issue to CodeDen (FR-R2): queue it as a candidate, so the loop
+   * classifies and builds it. It is trusted only when its author is a trusted author; any other
+   * (or unknown) author's issue is admitted, so a person merges the result. An issue that is an
+   * item already stays as it is, its trust included.
    */
   async queueIssue(
     projectId: string,
     issue: { number: number; url: string; title: string; key: string; summary: string },
   ): Promise<FactoryItem> {
-    const item = await this.serialize(projectId, "queue issue", () => {
+    const item = await this.serialize(projectId, "queue issue", async () => {
       const known = this.ctx.store.items(projectId).find((i) => i.issue?.number === issue.number);
       // An item the factory took in by itself has no key: record it, so the run finds it by key.
       if (known?.issue && !known.issue.key) {
@@ -598,21 +601,29 @@ export class FactoryService {
           { touch: false },
         );
       }
-      return (
-        known ??
-        this.ctx.store.createItem({
-          projectId,
-          workKey: `issue:${issue.number}`,
-          title: issue.title,
-          summary: issue.summary.slice(0, 8_000),
-          source: "issue",
-          stage: "candidate",
-          trust: "trusted",
-          author: null,
-          issue: { number: issue.number, url: issue.url, title: issue.title, key: issue.key },
-          reason: null,
-        })
+      if (known) return known;
+      const project = this.deps.projects.get(projectId);
+      const author =
+        this.ctx.issues.issue(projectId, issue.number)?.author ??
+        (await this.ctx.issues.issueAuthor(projectId, issue.number).catch(() => null))?.login ??
+        null;
+      const viewer = await this.ctx.issues.viewerLogin(projectId).catch(() => null);
+      const trusted = isTrustedAuthor(
+        author,
+        trustedLogins(project.factoryLimits, viewer, project.tracker?.kind ?? null),
       );
+      return this.ctx.store.createItem({
+        projectId,
+        workKey: `issue:${issue.number}`,
+        title: issue.title,
+        summary: issue.summary.slice(0, 8_000),
+        source: "issue",
+        stage: "candidate",
+        trust: trusted ? "trusted" : "admitted",
+        author,
+        issue: { number: issue.number, url: issue.url, title: issue.title, key: issue.key },
+        reason: null,
+      });
     });
     this.soon(projectId);
     return item;

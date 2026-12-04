@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { mayAutoMerge } from "../src/services/factory/trust";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 import { runClockFrom } from "./support/test-clock";
 
@@ -45,4 +46,49 @@ it("adds the run's issue key to a known item that has none", async () => {
     title: "Fix the login",
     key: "CDEN-7",
   });
+});
+
+/**
+ * CDEN-277: a delegated issue is trusted only when its author is a trusted author; any other
+ * author's, or an unknown author's, is admitted, so a person merges the result.
+ */
+async function queue(number: number) {
+  return env.factory.queueIssue(env.project.id, {
+    number,
+    url: `https://x.test/${number}`,
+    title: "Fix the login",
+    key: `CDEN-${number}`,
+    summary: "Logging in fails",
+  });
+}
+
+it("admits a delegated issue by an untrusted author, which never auto-merges", async () => {
+  env = createFactoryEnv();
+  const opened = env.gh.openIssue({ projectId: env.project.id, title: "x", author: "mallory" });
+
+  const item = await queue(opened.number);
+
+  expect(item.trust).toBe("admitted");
+  expect(item.author).toBe("mallory");
+  expect(mayAutoMerge(item, { autoMerge: true })).toBe(false);
+});
+
+it("trusts a delegated issue by a trusted author and records the author", async () => {
+  env = createFactoryEnv();
+  const opened = env.gh.openIssue({ projectId: env.project.id, title: "x", author: "codeden" });
+
+  const item = await queue(opened.number);
+
+  expect(item.trust).toBe("trusted");
+  expect(item.author).toBe("codeden");
+  expect(mayAutoMerge(item, { autoMerge: true })).toBe(true);
+});
+
+it("admits a delegated issue whose author is unknown", async () => {
+  env = createFactoryEnv();
+
+  const item = await queue(404);
+
+  expect(item.trust).toBe("admitted");
+  expect(item.author).toBeNull();
 });
