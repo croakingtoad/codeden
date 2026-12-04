@@ -1,5 +1,13 @@
 import type { WorkType } from "@codeden/contracts";
-import { AlertTriangle, Coins, ListChecks, RotateCcw, ShieldAlert, UserRound } from "lucide-react";
+import {
+  AlertTriangle,
+  Coins,
+  Hourglass,
+  ListChecks,
+  RotateCcw,
+  ShieldAlert,
+  UserRound,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { capText, costText, costTitle, hasCost, nearCap } from "@/components/factory/item-cost";
 import { PR_STATE_LABEL, TYPE_LABEL } from "@/components/factory/meta";
@@ -125,11 +133,13 @@ export function ViewCardButton({
   const checks = card.place === "reviewing" || card.place === "merge" ? w.checks : null;
   const cost = hasCost(w.cost) ? w.cost : null;
   const since = ageShort(card.since, now);
+  // Why the lifecycle scheduler holds it back (FR-F2); absent on GitHub projects (NFR-3).
+  const held = w.ineligible?.length ? w.ineligible.map((r) => r.text).join("; ") : null;
   return (
     <button
       type="button"
       onClick={() => onOpen(card)}
-      aria-label={`${number} ${w.title}, ${cardStateLabel(card)}${cost ? `, cost ${costText(cost)}` : ""}`}
+      aria-label={`${number} ${w.title}, ${cardStateLabel(card)}${held ? `, held back: ${held}` : ""}${cost ? `, cost ${costText(cost)}` : ""}`}
       data-testid="factory-view-card"
       data-state={card.state}
       className={cn(
@@ -158,6 +168,16 @@ export function ViewCardButton({
         </span>
       </div>
       <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug font-medium">{w.title}</div>
+      {held && (
+        <div
+          className="mt-1 flex min-w-0 items-start gap-1 text-2xs leading-snug text-muted-foreground"
+          title={`Held back: ${held}`}
+          data-testid="factory-view-card-ineligible"
+        >
+          <Hourglass className="mt-px size-2.5 shrink-0" aria-hidden />
+          <span className="line-clamp-2 min-w-0 break-words">{held}</span>
+        </div>
+      )}
       {(w.attempts > 0 || pr || checks || cost) && (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {w.attempts > 0 && (
