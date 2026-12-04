@@ -128,6 +128,7 @@ export class GithubService {
           secrets: deps.secrets,
           savedBaseUrl: deps.itsaplanBaseUrl ?? (() => null),
           projects: () => deps.projects.list(),
+          storedIssue: (projectId, number) => this.data.issue(projectId, number),
           log: deps.log,
         }),
       ]);
