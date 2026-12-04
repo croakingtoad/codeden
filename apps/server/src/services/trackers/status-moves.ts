@@ -213,11 +213,12 @@ function queueKey(projectId: string, issue: Pick<IssueRef, "number">): string {
 
 /**
  * The factory gave up on the item (failed checks, stuck) or it was dropped (dismissed,
- * rejected). An infrastructure failure is not giving up: the factory puts it back by itself.
+ * rejected). An infrastructure failure is not giving up: the factory puts it back by itself; nor
+ * is a leaf too large that waits for its split (FR-F5), which then moves to started as an epic.
  */
 function gaveUp(item: FactoryItem): boolean {
   if (item.stage === "rejected") return true;
-  return item.stage === "failed" && item.failureKind !== "infrastructure";
+  return item.stage === "failed" && item.failureKind !== "infrastructure" && !item.split;
 }
 
 function giveUpComment(item: FactoryItem): string {

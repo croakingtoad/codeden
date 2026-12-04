@@ -10,6 +10,7 @@ import { MERGE_QUEUED } from "./queue";
 import { repairSlot } from "./rebase";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
+import { canSplit, requestSplit } from "./split";
 
 /**
  * Failed merge checks (§10.1, Review and revise): a revise round when one is allowed, the
@@ -153,6 +154,7 @@ async function ciNeverStarted(
  * The size check failed. That isn't a quality failure, so it doesn't count towards pausing
  * the loop, and no revise round runs. The PM is woken to split the work into smaller issues
  * or, when it can't be split, to allow it with `factory_allow_large_change`. The PR stays open.
+ * On a tracker whose issues nest, the split is a breakdown of the issue (`split.ts`, FR-F5).
  */
 async function tooLarge(
   ctx: FactoryContext,
@@ -161,6 +163,7 @@ async function tooLarge(
   item: FactoryItem,
 ): Promise<FactoryLoop> {
   const failed = failedChecks(item.checks);
+  if (canSplit(ctx, item)) return requestSplit(ctx, loop, item, failed);
   const size = failed.find((c) => c.name === "size");
   const reason = failed.map((c) => `${c.name}: ${c.detail ?? "failed"}`).join("; ");
   const next = failItem(ctx, loop, item, reason, { countsAsFailure: false, notify: false });

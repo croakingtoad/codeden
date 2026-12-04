@@ -89,6 +89,7 @@ const item: FactoryItem = {
   stop: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   note: null,
   mergeSha: null,
   mergePath: null,
@@ -159,6 +160,15 @@ describe("factory API contracts (§10.1)", () => {
     };
     expect(FactoryItem.parse(JSON.parse(JSON.stringify(rebuilt)))).toEqual(rebuilt);
     expect(FactoryItem.safeParse({ ...item, failureKind: "flaky" }).success).toBe(false);
+    // A leaf split into children in the tracker (FR-F5); items stored before splits read none.
+    const split = {
+      ...item,
+      stage: "split" as const,
+      split: { requestedAt: ts, childKeys: ["CDEN-8", "CDEN-9"] },
+    };
+    expect(FactoryItem.parse(JSON.parse(JSON.stringify(split)))).toEqual(split);
+    const { split: _split, ...beforeSplits } = split;
+    expect(FactoryItem.parse(beforeSplits).split).toBeNull();
     const loop = FactoryLoop.parse({
       projectId: "p1",
       state: "building",

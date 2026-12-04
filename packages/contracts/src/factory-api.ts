@@ -59,7 +59,8 @@ export type FactoryItemSource = z.infer<typeof FactoryItemSource>;
  * - `building` (reproduce or analyze, then implement), `verifying` (merge checks, the review,
  *   then ready to merge), `watching` (merged automatically, main CI watched)
  * - `merged` (done), `reverted`, `rejected` (not reproduced, declined, closed), `failed`
- *   (merge checks), `escalated` (touches a protected area: yours to merge)
+ *   (merge checks), `escalated` (touches a protected area: yours to merge), `split` (too big:
+ *   its issue was split into child issues in the tracker, which the factory builds instead)
  */
 export const FactoryItemStage = z.enum([
   "candidate",
@@ -73,8 +74,19 @@ export const FactoryItemStage = z.enum([
   "rejected",
   "failed",
   "escalated",
+  "split",
 ]);
 export type FactoryItemStage = z.infer<typeof FactoryItemStage>;
+
+/**
+ * A leaf's split (FR-F5): when the size check asked for it, and the keys of the child issues the
+ * approved breakdown created (empty while the proposal waits for approval).
+ */
+export const FactoryItemSplit = z.object({
+  requestedAt: Timestamp,
+  childKeys: z.array(z.string()),
+});
+export type FactoryItemSplit = z.infer<typeof FactoryItemSplit>;
 
 /** The merge checks; all must pass before an automatic merge. */
 export const MergeCheckName = z.enum([
@@ -273,6 +285,12 @@ export const FactoryItem = z.object({
    * Set means the item's one rebuild is used.
    */
   rebuiltFrom: GitHubPrRef.nullable().default(null),
+  /**
+   * The split of a leaf too big to build in one go (FR-F5), on trackers whose issues nest: set
+   * when the size check asked the PM for a split, then the children once a breakdown is applied
+   * (the item is then `split`). Null otherwise, and always on GitHub projects (NFR-3).
+   */
+  split: FactoryItemSplit.nullable().default(null),
   /** Last thing the loop noted about it (waiting on a conflict, merge budget, ...). */
   note: z.string().nullable(),
   /**

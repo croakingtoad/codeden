@@ -52,6 +52,8 @@ export function allowLargeChange(
   return ctx.store.updateItem(item.id, (i) => ({
     ...i,
     largeChange: req.reason,
+    // A split asked for instead (FR-F5) is off: it goes ahead as one change.
+    split: null,
     stage: "verifying",
     reason: null,
     finishedAt: null,

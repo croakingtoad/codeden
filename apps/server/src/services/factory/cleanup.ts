@@ -163,7 +163,7 @@ function archiveEarlier(ctx: FactoryContext, item: FactoryItem): void {
 }
 
 /** Stages after which even the item's current session has nothing left to do or show. */
-const DONE_STAGES: FactoryItemStage[] = ["merged", "rejected", "reverted"];
+const DONE_STAGES: FactoryItemStage[] = ["merged", "rejected", "reverted", "split"];
 
 /**
  * The one-time sweep (issue #411): earlier versions never archived a factory session that

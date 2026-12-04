@@ -59,6 +59,11 @@ export interface FactoryIssues {
    * code host's own: `issuesOnCodeHost`), so an issue's number is also a GitHub issue number there.
    */
   issueOnCodeHost(projectId: string): boolean;
+  /**
+   * Whether the project's tracker nests issues (`capabilities.hierarchy`), so a leaf too big to
+   * build can be split into children (FR-F5). Absent or false on GitHub Issues (NFR-3).
+   */
+  nestsIssues?(projectId: string): boolean;
   /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
   issueEvidence(projectId: string, number: number): Promise<PrEvidence>;
   /**
@@ -128,6 +133,10 @@ export class TrackerFactoryIssues implements FactoryIssues {
   async comment(projectId: string, number: number, body: string): Promise<void> {
     const t = this.tracker(projectId);
     if (t) await t.tracker.comment(t.project, this.ref(projectId, number), body);
+  }
+
+  nestsIssues(projectId: string): boolean {
+    return (this.tracker(projectId)?.tracker.capabilities.hierarchy ?? 0) > 0;
   }
 
   openIssues(projectId: string): GithubIssue[] {

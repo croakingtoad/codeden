@@ -115,6 +115,7 @@ export const STAGE_LABEL: Record<FactoryItemStage, { label: string; tone: Tone }
   rejected: { label: "Stopped", tone: "idle" },
   failed: { label: "Failed", tone: "failed" },
   escalated: { label: "Needs you", tone: "waiting" },
+  split: { label: "Split into subtasks", tone: "done" },
 };
 
 /** A factory PR's state on the panel's merge queue card, with what it means. */

@@ -263,6 +263,7 @@ function itemLine(i: FactoryItem, limits: FactoryLimits): string {
     rejected: `rejected${why}`,
     escalated: `waits for you${why}`,
     failed: `failed${why}`,
+    split: `split into subtasks${why}`,
   };
   if (waitsForPersonsMerge(i, limits)) {
     return `${i.title}${ref}: ready for you to merge (every check passed; the pull request stays open)`;

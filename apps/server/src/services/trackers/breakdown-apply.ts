@@ -2,6 +2,7 @@ import type { BreakdownDecision, BreakdownProposal, Project } from "@codeden/con
 import type { AppServices } from "../container";
 import { conflict, errorMessage, ServiceError } from "../errors";
 import { decideRevision } from "./breakdowns";
+import { finishLeafSplit } from "./leaf-split";
 import type { IssueTracker, TrackerLink, TrackerRef } from "./types";
 
 /**
@@ -146,10 +147,11 @@ async function existingChildren(
  * record carries its error (`applyError`, CDEN-246) and this throws a 502 saying which exist.
  *
  * `resume` finds the children already under the epic first, creates only the missing ones and
- * adds the waits (blocked_by links) the found ones lack. Either way, the project syncs soon after.
+ * adds the waits (blocked_by links) the found ones lack. Either way, a leaf the factory worked on
+ * is then split (`leaf-split.ts`), and the project syncs soon after.
  */
 export async function applyRevision(
-  s: Pick<BreakdownServices, "store" | "github">,
+  s: Pick<BreakdownServices, "store" | "github" | "factory">,
   project: Project,
   tracker: IssueTracker,
   proposal: BreakdownProposal,
@@ -211,6 +213,8 @@ export async function applyRevision(
     throw new BreakdownApplyStopped(stoppedText(proposal, made, applyError), made);
   }
   record(keys());
+  // A leaf the factory worked on was split (FR-F5): its item closes, the children get its links.
+  await finishLeafSplit(s, project, tracker, proposal, keys());
   // The next sync reads the children in: the issue becomes an epic and its children enter the
   // lifecycle scheduler (FR-L12), which schedules from the synced issues.
   s.github.trackerSync.soon(project.id);

@@ -86,6 +86,7 @@ import {
 } from "./sessions";
 import { SlotBoard } from "./slots";
 import { assertSpecAllowsPr, decideSpec } from "./spec-approval";
+import { closeAsSplit, splittableItem } from "./split";
 import { decideSpotCheck, fileSpotCheckIssue } from "./spot-checks";
 import { buildStatus } from "./status";
 import { recordStop } from "./stops";
@@ -819,6 +820,28 @@ export class FactoryService {
     const item = allowLargeChange(this.ctx, projectId, req);
     this.soon(projectId);
     return item;
+  }
+
+  /** The item a split of this issue would close (FR-F5): one working on or waiting for it. */
+  splittableItem(projectId: string, issueNumber: number): FactoryItem | null {
+    return splittableItem(this.ctx, projectId, issueNumber);
+  }
+
+  /** The item's issue was split into `childKeys` in the tracker: close the item as split. */
+  async closeAsSplit(projectId: string, itemId: string, childKeys: string[]) {
+    const item = this.ctx.store.item(itemId);
+    if (!item || item.projectId !== projectId) return null;
+    const closed = await closeAsSplit(this.ctx, item, childKeys);
+    this.soon(projectId);
+    return closed;
+  }
+
+  /** Note on a split item what is left to do by hand (a tracker step of its split failed). */
+  noteSplit(projectId: string, itemId: string, note: string): void {
+    const item = this.ctx.store.item(itemId);
+    if (!item || item.projectId !== projectId) return;
+    this.deps.log?.(`factory: ${note}`);
+    this.ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
   }
 
   /** `factory_record_decision`: a decision an unattended agent made instead of asking. */

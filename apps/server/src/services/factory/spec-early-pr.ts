@@ -82,7 +82,7 @@ export async function holdEarlyPr(
 }
 
 /** Stages in which the work stopped: a PR held for its spec has nothing left to wait for. */
-const STOPPED: ReadonlySet<FactoryItemStage> = new Set(["rejected", "merged", "reverted"]);
+const STOPPED: ReadonlySet<FactoryItemStage> = new Set(["rejected", "merged", "reverted", "split"]);
 
 function closing(item: FactoryItem, by: GitHubPrRef | null): string {
   if (by) {

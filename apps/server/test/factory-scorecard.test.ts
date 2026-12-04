@@ -59,6 +59,7 @@ const base: FactoryItem = {
   stop: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   note: null,
   mergeSha: null,
   mergePath: null,
