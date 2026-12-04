@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { ServiceError } from "../src/services/errors";
+import { ItsaplanRateLimitError } from "../src/services/trackers/itsaplan/client";
 import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
 import {
   ISSUE_READ_CONCURRENCY,
@@ -63,6 +64,10 @@ class FakeItsaplan {
   readonly calls: Array<{ path: string; query?: Query }> = [];
   /** Runs once, just before the next archive read: a change racing the sync. */
   beforeArchivedRead?: () => void;
+  /** Calls answered until the rate limit is hit; every call after that gets a 429. */
+  quota = Number.POSITIVE_INFINITY;
+  /** The calls refused with a 429. */
+  readonly limited: string[] = [];
 
   issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
     this.issues = this.issues.filter((i) => i.id !== id);
@@ -70,6 +75,11 @@ class FakeItsaplan {
   }
 
   readonly get = async <T>(path: string, query?: Query): Promise<T> => {
+    if (this.quota <= 0) {
+      this.limited.push(path);
+      throw new ItsaplanRateLimitError(Date.parse(T2));
+    }
+    this.quota--;
     this.calls.push({ path, query });
     return this.answer(path, query) as T;
   };
@@ -366,6 +376,48 @@ describe("ItsaplanSync.sync", () => {
     expect(result.issues).toHaveLength(20);
     expect(peak).toBe(ISSUE_READ_CONCURRENCY);
     expect(ISSUE_READ_CONCURRENCY).toBe(4);
+  });
+
+  it("goes on from where a 429 stopped a full listing, reading nothing twice (CDEN-262)", async () => {
+    const { fake, sync } = setup();
+    const at = (i: number) => new Date(Date.parse(T1) + i * 1000).toISOString();
+    const total = PAGE_SIZE + 2;
+    for (let i = 1; i <= total; i++) fake.issue(i, { updatedAt: at(i) });
+
+    // The project, the board marker and the first page, then the limit: the second page is refused.
+    fake.quota = 3;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined]);
+
+    // The next window: the listing goes on from the first page's end, not from page one, and the
+    // limit stops it again among the per-issue reads. Reads queued behind the 429 are not sent.
+    fake.calls.length = 0;
+    fake.limited.length = 0;
+    fake.quota = 600;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([at(PAGE_SIZE)]);
+    expect(fake.limited.length).toBeLessThanOrEqual(ISSUE_READ_CONCURRENCY);
+    const reads = fake.calls.filter((c) => c.path.startsWith("/issues/")).map((c) => c.path);
+
+    // The window after: it completes, without reading again what the last attempt read.
+    fake.calls.length = 0;
+    fake.quota = Number.POSITIVE_INFINITY;
+    const result = await sync.sync(project, null);
+    expect(result.issues).toHaveLength(total);
+    expect(new Set(result.issues.map((i) => i.number)).size).toBe(total);
+    expect(JSON.parse(result.cursor ?? "")).toMatchObject({
+      updatedAt: at(total),
+      stateTypes: true,
+    });
+    const rest = fake.calls.filter((c) => c.path.startsWith("/issues/")).map((c) => c.path);
+    expect(rest.filter((path) => reads.includes(path))).toEqual([]);
+    // Every issue read whole, counted and its creator read exactly once over the three attempts.
+    expect(reads.length + rest.length).toBe(3 * total);
+
+    // Done: the next sync without a cursor is a new full listing from page one.
+    fake.calls.length = 0;
+    await sync.sync(project, null);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined, at(PAGE_SIZE)]);
   });
 
   it.each([

@@ -22,6 +22,7 @@ import {
   knows,
   toTrackerIssue,
 } from "./map";
+import { Relist } from "./relist";
 
 /**
  * The read half of the itsaplan adapter (FR-I3, plan §5.4), for `TrackerSync`: `sync` and
@@ -83,6 +84,8 @@ export class ItsaplanSync {
   /** `<project key>#<number>` → issue id, from the listings. */
   private readonly ids = new Map<string, number>();
   private readonly issueReads = new Limiter(ISSUE_READ_CONCURRENCY);
+  /** By project key: the full listing a rate limit stopped, resumed by the next sync (CDEN-262). */
+  private readonly relists = new Map<string, Relist>();
 
   constructor(private readonly deps: ItsaplanSyncDeps) {}
 
@@ -119,30 +122,33 @@ export class ItsaplanSync {
     // Read the marker before listing: a change made during the listing moves it again.
     const rev = await this.boardRev(map.raw.project.id);
     const prev = this.readCursor(key, cursor);
+    if (prev) this.relists.delete(key);
     if (prev && prev.rev === rev) return { issues: [], cursor, changed: false };
+    // Without a cursor every issue is listed and read: resume the listing a 429 stopped.
+    const relist = prev ? undefined : this.relistOf(key);
 
     // The open issues' markers are read before the listing, and every issue read whole after
     // its marker: a change made in between shows at the next sync.
     const known = prev?.issueRevs ?? {};
-    const revs = await this.issueRevs(Object.keys(known).map(Number));
-    const since = await this.listSince(key, prev);
+    const revs = relist?.revs ?? (await this.issueRevs(Object.keys(known).map(Number)));
+    const since = await this.listSince(key, relist ?? positionOf(prev));
     const { updatedAt, ids } = since;
     const archive = await this.archiveChanges(key, prev?.archived, since.listed);
     const rows = [...since.listed, ...archive.changed];
     const seen = new Set(rows.map((raw) => raw.id));
     const fresh = rows.filter((raw) => isOpen(map, raw) && !(raw.id in revs)).map((r) => r.id);
-    Object.assign(revs, await this.issueRevs(fresh));
+    await this.issueRevs(fresh, revs);
     const moved = Object.keys(revs)
       .map(Number)
       .filter((id) => !seen.has(id) && known[id] !== undefined && known[id] !== revs[id]);
     const listed = (
       await Promise.all([
-        ...rows.map((raw) => this.detailOf(raw.id).then((d) => d ?? raw)),
+        ...rows.map((raw) => this.detailOf(raw.id, relist, raw.updatedAt).then((d) => d ?? raw)),
         ...moved.map((id) => this.detailOf(id)),
       ])
     ).filter((raw): raw is ItsaplanIssue => raw !== null);
     for (const raw of listed) this.ids.set(`${key}#${raw.sequenceNumber}`, raw.id);
-    const extras = await Promise.all(listed.map((raw) => this.extrasOf(raw)));
+    const extras = await Promise.all(listed.map((raw) => this.extrasOf(raw, relist)));
     if (listed.some((raw, i) => !knows(map, raw, extras[i]?.creatorUserId))) {
       // A column, type, label or member added since the project was read.
       cache.invalidate();
@@ -167,6 +173,7 @@ export class ItsaplanSync {
       issueRevs: revs,
       stateTypes: true,
     };
+    if (relist) this.relists.delete(key);
     return { issues, cursor: JSON.stringify(next), changed: true };
   }
 
@@ -207,6 +214,16 @@ export class ItsaplanSync {
     });
   }
 
+  /** The project's full listing in progress, resumed, or a new one. */
+  private relistOf(key: string): Relist {
+    let relist = this.relists.get(key);
+    if (!relist) {
+      relist = new Relist();
+      this.relists.set(key, relist);
+    }
+    return relist.resume();
+  }
+
   /** The stored cursor, or null (a full first sync) when there is none or it can't be read. */
   private readCursor(key: string, cursor: TrackerCursor): ItsaplanCursor | null {
     if (!cursor) return null;
@@ -223,14 +240,23 @@ export class ItsaplanSync {
     return null;
   }
 
-  /** A per-issue read, at most `ISSUE_READ_CONCURRENCY` at once. */
-  private issueGet<T>(path: string, query?: Parameters<ItsaplanClient["get"]>[1]): Promise<T> {
-    return this.issueReads.run(() => this.deps.client.get<T>(path, query));
+  /** A per-issue read, at most `ISSUE_READ_CONCURRENCY` at once; none once `relist` hit a 429. */
+  private issueGet<T>(
+    path: string,
+    query?: Parameters<ItsaplanClient["get"]>[1],
+    relist?: Relist,
+  ): Promise<T> {
+    const get = () => this.deps.client.get<T>(path, query);
+    // The attempt the read was queued in, not the one current when it runs.
+    const attempt = relist?.attempt;
+    return this.issueReads.run(() => (attempt ? attempt.read(get) : get()));
   }
 
-  /** The `issue:<id>` markers of these issues, by id, 20 a request. */
-  private async issueRevs(ids: number[]): Promise<Record<string, string>> {
-    const revs: Record<string, string> = {};
+  /** The `issue:<id>` markers of these issues, by id, 20 a request, added to `revs` as read. */
+  private async issueRevs(
+    ids: number[],
+    revs: Record<string, string> = {},
+  ): Promise<Record<string, string>> {
     for (let i = 0; i < ids.length; i += REV_SCOPES_PER_READ) {
       const scopes = ids.slice(i, i + REV_SCOPES_PER_READ).map((id) => `issue:${id}`);
       const res = await this.deps.client.get<{ revs: Record<string, string> }>("/sync/rev", {
@@ -241,14 +267,26 @@ export class ItsaplanSync {
     return revs;
   }
 
-  /** The issue read whole (links, checklists, subtasks); null once it was deleted. */
-  private async detailOf(id: number): Promise<ItsaplanIssue | null> {
+  /**
+   * The issue read whole (links, checklists, subtasks); null once it was deleted. In a full
+   * listing, read once for the version listed (`listedAt`).
+   */
+  private async detailOf(
+    id: number,
+    relist?: Relist,
+    listedAt?: string,
+  ): Promise<ItsaplanIssue | null> {
+    const done = relist?.details.get(id);
+    if (done && done.for === listedAt) return done.raw;
+    let raw: ItsaplanIssue | null;
     try {
-      return await this.issueGet<ItsaplanIssue>(`/issues/${id}`);
+      raw = await this.issueGet<ItsaplanIssue>(`/issues/${id}`, undefined, relist);
     } catch (err) {
-      if (err instanceof ServiceError && err.status === 404) return null;
-      throw err;
+      if (!(err instanceof ServiceError && err.status === 404)) throw err;
+      raw = null;
     }
+    if (relist && listedAt) relist.details.set(id, { for: listedAt, raw });
+    return raw;
   }
 
   private async boardRev(projectId: number): Promise<string> {
@@ -260,18 +298,19 @@ export class ItsaplanSync {
   }
 
   /**
-   * Every issue updated since the cursor, oldest first. itsaplan has no page cursor: each page
-   * starts at the last `updatedAt` seen, and the issues seen at that instant are skipped.
+   * Every issue updated since the position, oldest first. itsaplan has no page cursor: each page
+   * starts at the last `updatedAt` seen, and the issues seen at that instant are skipped. The
+   * position moves page by page, so a full listing a 429 stops goes on from its last page.
    */
   private async listSince(
     key: string,
-    prev: ItsaplanCursor | null,
+    position: ListPosition,
   ): Promise<{ listed: ItsaplanIssue[]; updatedAt: string | null; ids: number[] }> {
-    const byId = new Map<number, ItsaplanIssue>();
-    let at = prev?.updatedAt ?? null;
-    let seenAt = new Set(prev?.ids ?? []);
+    const byId = position.rows;
     for (;;) {
-      const from = at;
+      const from = position.at;
+      let at = from;
+      let seenAt = position.seenAt;
       const page = await this.deps.client.get<ItsaplanIssue[]>(
         `/projects/${encodeURIComponent(key)}/issues`,
         {
@@ -294,6 +333,8 @@ export class ItsaplanSync {
         }
         seenAt.add(raw.id);
       }
+      position.at = at;
+      position.seenAt = seenAt;
       if (page.length < PAGE_SIZE) break;
       if (page.at(-1)?.updatedAt === from) {
         throw new ServiceError(
@@ -303,7 +344,7 @@ export class ItsaplanSync {
         );
       }
     }
-    return { listed: [...byId.values()], updatedAt: at, ids: [...seenAt] };
+    return { listed: [...byId.values()], updatedAt: position.at, ids: [...position.seenAt] };
   }
 
   /**
@@ -340,22 +381,36 @@ export class ItsaplanSync {
   /** What the list rows lack: the real comment count and the creator (FR-I2). */
   private async extrasOf(
     raw: ItsaplanIssue,
+    relist?: Relist,
   ): Promise<{ comments: number; creatorUserId: string | null }> {
-    const [counts, creatorUserId] = await Promise.all([
-      this.issueGet<{ comments: number }>(`/issues/${raw.id}/feed/counts`),
-      this.creatorOf(raw.id),
+    const [comments, creatorUserId] = await Promise.all([
+      this.commentCount(raw, relist),
+      this.creatorOf(raw.id, relist),
     ]);
-    return { comments: counts.comments, creatorUserId };
+    return { comments, creatorUserId };
+  }
+
+  /** The issue's comment count; in a full listing, read once for the version read whole. */
+  private async commentCount(raw: ItsaplanIssue, relist?: Relist): Promise<number> {
+    const done = relist?.counts.get(raw.id);
+    if (done && done.for === raw.updatedAt) return done.comments;
+    const counts = await this.issueGet<{ comments: number }>(
+      `/issues/${raw.id}/feed/counts`,
+      undefined,
+      relist,
+    );
+    relist?.counts.set(raw.id, { for: raw.updatedAt, comments: counts.comments });
+    return counts.comments;
   }
 
   /** The actor of the issue's first history entry, `created`. */
-  private async creatorOf(issueId: number): Promise<string | null> {
+  private async creatorOf(issueId: number, relist?: Relist): Promise<string | null> {
     if (this.creators.has(issueId)) return this.creators.get(issueId) ?? null;
-    const page = await this.issueGet<FeedPage>(`/issues/${issueId}/feed`, {
-      filter: "history",
-      order: "asc",
-      limit: 1,
-    });
+    const page = await this.issueGet<FeedPage>(
+      `/issues/${issueId}/feed`,
+      { filter: "history", order: "asc", limit: 1 },
+      relist,
+    );
     const first = page.items[0];
     const creator = first?.action === "created" ? first.actorUserId : null;
     this.creators.set(issueId, creator);
@@ -387,6 +442,14 @@ export class ItsaplanSync {
         typeof page.nextCursor === "string" ? page.nextCursor : JSON.stringify(page.nextCursor);
     }
   }
+}
+
+/** Where a listing goes on from, and the rows it took so far (`Relist` keeps one between syncs). */
+type ListPosition = Pick<Relist, "at" | "seenAt" | "rows">;
+
+/** The position an incremental listing starts from: the cursor's. */
+function positionOf(prev: ItsaplanCursor | null): ListPosition {
+  return { at: prev?.updatedAt ?? null, seenAt: new Set(prev?.ids ?? []), rows: new Map() };
 }
 
 /**
