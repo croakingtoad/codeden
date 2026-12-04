@@ -129,8 +129,8 @@ export async function readyForYou(
     body: `Every factory check passed (${passed}); ${why}. Review the evidence on the pull request and merge it on GitHub.`,
   });
   if (item.pr) {
-    await ctx.issues
-      .comment(
+    await ctx.codeHost
+      .commentOnPr(
         project.id,
         item.pr.number,
         `Every CodeDen software factory check passed (${passed}). Ready for a maintainer to review and merge.`,

@@ -370,6 +370,10 @@ export class FakeFactoryGithub implements FactoryGithub {
     });
   }
 
+  async commentOnPr(_projectId: string, number: number, body: string): Promise<void> {
+    this.comments.push({ number, body });
+  }
+
   async closePr(_projectId: string, number: number, comment: string): Promise<void> {
     const pr = this.prs.get(number);
     if (!pr) throw new Error(`no PR ${number}`);

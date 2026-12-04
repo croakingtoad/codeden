@@ -68,8 +68,8 @@ export async function rebuild(
     finishedAt: null,
   }));
   closeInboxFor(ctx, item.id, "rebuilding");
-  await ctx.issues
-    .comment(
+  await ctx.codeHost
+    .commentOnPr(
       project.id,
       old.number,
       `This pull request ${why}, so the CodeDen factory is redoing the work from the latest default branch. It closes this pull request once the new one is open.`,

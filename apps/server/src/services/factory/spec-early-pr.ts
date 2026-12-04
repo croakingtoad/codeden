@@ -54,8 +54,8 @@ export async function holdEarlyPr(
   let told = Boolean(item.nudges[key]);
   if (!told) {
     const on = item.issue ? `#${item.issue.number}` : `"${item.title}"`;
-    told = await ctx.issues
-      .comment(
+    told = await ctx.codeHost
+      .commentOnPr(
         item.projectId,
         pr.number,
         `**CodeDen software factory**: Waiting for spec approval on ${on}; this PR won't be reviewed or merged until then.`,
