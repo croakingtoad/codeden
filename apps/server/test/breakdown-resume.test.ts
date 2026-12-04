@@ -44,13 +44,7 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
   /** The `blocked_by` links of a child, as keys of the issues it waits for. */
   const waitsOf = (childId: number) =>
     t.fake.links
-      .flatMap((l) =>
-        l.kind === "blocks" && l.to === childId
-          ? [l.from]
-          : l.kind === "blocked_by" && l.from === childId
-            ? [l.to]
-            : [],
-      )
+      .flatMap((l) => (l.kind === "blocks" && l.to === childId ? [l.from] : []))
       .map((id) => keyOf(t.fake.issues.get(id)?.sequenceNumber ?? 0))
       .sort();
 
@@ -214,10 +208,8 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
       .find((i) => i.number === issue.sequenceNumber);
     expect(epic?.childCount).toBe(2);
 
-    // Moved to todo, both children are scheduled leaves and Schema (no blockers) is eligible.
-    // API's wait on Schema isn't asserted here: the fake stores a `blocked_by` link as written,
-    // where itsaplan reads it back as an inward `blocks` (CDEN-254); the link itself is checked
-    // in the resume tests above.
+    // Moved to todo, both children are scheduled leaves: Schema (no blockers) is eligible, and
+    // API is not, because it waits on Schema.
     for (const n of [schema, api]) {
       const child = t.fake.byNumber(n);
       if (child) t.fake.touch(child.id, (c) => (c.columnId = t.fake.column("unstarted")));
@@ -228,6 +220,8 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
     expect(now.get(schema)?.eligible).toBe(true);
     expect(now.has(api)).toBe(true);
     expect(now.get(api)?.reasons.map((r) => r.code)).not.toContain("backlog");
+    expect(now.get(api)?.eligible).toBe(false);
+    expect(now.get(api)?.reasons.find((r) => r.code === "blocked")?.keys).toEqual([keyOf(schema)]);
   });
 });
 
