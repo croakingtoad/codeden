@@ -79,6 +79,8 @@ export interface ItsaplanSyncDeps {
   warn?: (message: string) => void;
   /** The issue as the projection stores it, to report it closed once deleted (CDEN-105). */
   storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
+  /** The same by itsaplan id (`externalId`), for a deleted issue whose number is unknown (CDEN-279). */
+  storedIssueById?: (projectId: string, externalId: string) => TrackerIssue | undefined;
   /** The clock (ms), for the deleted-issue check's interval. */
   now?: () => number;
 }
@@ -213,7 +215,8 @@ export class ItsaplanSync {
       if (number !== undefined) numbers[id] = number;
     }
     const at = new Date(now).toISOString();
-    const deleted = dropDeleted(gone, revs, numbers, at, (number) => {
+    const deleted = dropDeleted(gone, revs, numbers, at, (id, number) => {
+      if (number === undefined) return this.deps.storedIssueById?.(project.id, String(id));
       this.ids.delete(`${key}#${number}`);
       return this.deps.storedIssue?.(project.id, number);
     });

@@ -81,6 +81,8 @@ export interface ItsaplanTrackerDeps {
    * (CDEN-105). Without it a deletion is noticed but not reported.
    */
   storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
+  /** The same by itsaplan id, when the sync doesn't know the deleted issue's number (CDEN-279). */
+  storedIssueById?: (projectId: string, externalId: string) => TrackerIssue | undefined;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -318,6 +320,7 @@ export class ItsaplanTracker implements IssueTracker {
           client,
           webBaseUrl: baseUrl,
           storedIssue: this.deps.storedIssue,
+          storedIssueById: this.deps.storedIssueById,
         }),
       };
       this.clients.set(baseUrl, entry);

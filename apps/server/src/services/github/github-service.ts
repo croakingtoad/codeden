@@ -129,6 +129,10 @@ export class GithubService {
           savedBaseUrl: deps.itsaplanBaseUrl ?? (() => null),
           projects: () => deps.projects.list(),
           storedIssue: (projectId, number) => this.data.issue(projectId, number),
+          storedIssueById: (projectId, externalId) =>
+            this.data
+              .issues(projectId, "open", Number.MAX_SAFE_INTEGER)
+              .find((issue) => issue.externalId === externalId),
           log: deps.log,
         }),
       ]);
