@@ -162,6 +162,15 @@ export async function runTick(
   settleSpecInbox(ctx, projectId);
   // The one "N merges to spot-check" item follows the merges set aside and the checks recorded.
   settleSpotCheckInbox(ctx, project);
+  // Once the work settled above closed the active phase's last leaf, the phase closes through the
+  // shared lifecycle scheduler (FR-F6), before intake and assignment, so with "Advance phases
+  // automatically" the next phase's leaves are taken on in this same tick. The scheduler sends a
+  // phase's summary once, also across restarts; trackers without phases are left alone (NFR-3).
+  try {
+    ctx.closePhases?.(project);
+  } catch (error) {
+    ctx.log?.(`factory: closing phases: ${errorMessage(error)}`);
+  }
   // A drain whose work is all done stops the loop here (also while paused).
   if (loop.drain) {
     loop = await advanceDrain(ctx, project, loop);

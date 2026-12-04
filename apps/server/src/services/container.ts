@@ -493,6 +493,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     complete: (job, system, prompt) => utility.complete(job, system, prompt),
     archiveSession: (id) => worktreeCleanup.archive(id),
     eligibility: (project) => trackerScheduler.eligibility(project),
+    closePhases: (project) => trackerScheduler.checkPhases(project.id),
     options: opts.factory,
     log: opts.log,
   });

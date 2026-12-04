@@ -129,6 +129,8 @@ export interface FactoryServiceDeps {
   archiveSession: (sessionId: string) => Promise<unknown>;
   /** The lifecycle scheduler's verdicts (`LifecycleScheduler.eligibility`), see `FactoryContext`. */
   eligibility?: FactoryContext["eligibility"];
+  /** The lifecycle scheduler's phase close (`LifecycleScheduler.checkPhases`), see `FactoryContext`. */
+  closePhases?: FactoryContext["closePhases"];
   options?: FactoryOptions;
   log?: (message: string) => void;
 }
@@ -196,6 +198,7 @@ export class FactoryService {
       complete: deps.complete ?? (async () => null),
       archiveSessions: (ids) => this.archiver.push(ids),
       eligibility: deps.eligibility,
+      closePhases: deps.closePhases,
       slots: new SlotBoard(),
       prFiles: new PrFiles(),
       upToDateRequired: new Set(),

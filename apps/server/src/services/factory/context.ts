@@ -85,6 +85,12 @@ export interface FactoryContext {
    */
   eligibility?: (project: Project) => ReadonlyMap<number, LeafEligibility> | null;
   /**
+   * Close the project's phases whose leaves are all closed, through the shared lifecycle scheduler
+   * (`LifecycleScheduler.checkPhases`, FR-F6): it sends each phase's summary once, however often
+   * it is asked. A no-op for trackers without a lifecycle (GitHub, NFR-3) or when none is wired.
+   */
+  closePhases?: (project: Project) => void;
+  /**
    * How long CI may take to start on a commit (a PR's new head, a merge on the default branch)
    * before "no checks" counts as never started (default 10 minutes).
    */
