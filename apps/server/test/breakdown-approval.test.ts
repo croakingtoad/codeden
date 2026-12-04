@@ -1,15 +1,20 @@
 import { join } from "node:path";
-import { EventEnvelope, type Project } from "@codeden/contracts";
+import { BreakdownProposal, EventEnvelope, type Project } from "@codeden/contracts";
 import { ImageEngineRegistry } from "@codeden/providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openDatabase } from "../src/db/client";
 import { applyProjection } from "../src/events/projector";
 import { ensureHome } from "../src/paths";
 import { projectBreakdownRoutes } from "../src/routes/breakdowns";
+import { errorResponse } from "../src/routes/validate";
 import { type AppServices, createServices } from "../src/services/container";
 import type { RunnerPort } from "../src/services/runner-port";
 import { MemorySecretStore } from "../src/services/secrets";
-import { breakdownInboxId, decideBreakdown } from "../src/services/trackers/breakdown-approval";
+import {
+  breakdownInboxId,
+  decideBreakdown,
+  routeProposal,
+} from "../src/services/trackers/breakdown-approval";
 import { breakdownRevisions } from "../src/services/trackers/breakdowns";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import { TrackerRegistry } from "../src/services/trackers/registry";
@@ -257,6 +262,33 @@ describe("breakdown approval (FR-L8)", () => {
     });
     expect(decided.status).toBe(200);
     expect(children(issue.id)).toHaveLength(2);
+  });
+
+  it("a GitHub Issues project takes no decision and gets no approval card (NFR-3)", async () => {
+    setup(false);
+    const key = "GH-7";
+    const app = projectBreakdownRoutes(services).onError((e, c) => errorResponse(e, c));
+    const decided = await app.request(`/${project.id}/breakdowns/${key}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approve", revision: 1 }),
+    });
+    expect(decided.status).toBe(400);
+    const proposal = BreakdownProposal.parse({
+      projectId: project.id,
+      issueKey: key,
+      issueNumber: 7,
+      revision: 1,
+      children: CHILDREN,
+      proposedAt: new Date().toISOString(),
+    });
+    await expect(routeProposal(services, project, proposal, "Export")).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(card(key)).toBeUndefined();
+    expect(
+      services.inbox.list({ projectId: project.id }).filter((i) => i.kind === "breakdown_approval"),
+    ).toEqual([]);
   });
 
   it("rebuilds the decisions from the event log", async () => {

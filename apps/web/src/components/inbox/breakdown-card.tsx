@@ -223,7 +223,6 @@ export function BreakdownCard({ item }: { item: InboxItem }) {
             >
               <ExternalLink className="size-3" />
               {issueKey(epic)}
-              {epic.tracker === "itsaplan" && " in itsaplan"}
             </button>
           )}
         </div>
