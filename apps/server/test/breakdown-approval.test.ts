@@ -155,7 +155,7 @@ describe("breakdown approval (FR-L8)", () => {
       ],
     });
     expect(fake.links).toContainEqual(
-      expect.objectContaining({ from: api?.id, to: schema?.id, kind: "blocked_by" }),
+      expect.objectContaining({ from: schema?.id, to: api?.id, kind: "blocks" }),
     );
     expect(fake.checklists.filter((c) => c.issueId === schema?.id)).toHaveLength(1);
     expect(card(key)?.status).toBe("resolved");
