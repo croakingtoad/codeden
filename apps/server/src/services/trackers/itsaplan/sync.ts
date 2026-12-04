@@ -10,8 +10,8 @@ import { ServiceError } from "../../errors";
 import { isCodedenComment, withoutMarker } from "../github/issues";
 import type { TrackerCursor, TrackerRef, TrackerSyncResult } from "../types";
 import type { ItsaplanClient } from "./client";
+import { ItsaplanIssueReads } from "./issue-reads";
 import { ItsaplanCycles } from "./lifecycle";
-import { Limiter } from "./limiter";
 import {
   type FeedItem,
   type FeedPage,
@@ -36,10 +36,8 @@ import { Relist } from "./relist";
 /** itsaplan's list limit is 1-500; the largest page keeps a burst to few calls. */
 export const PAGE_SIZE = 500;
 const COMMENT_PAGE_SIZE = 100;
-/** At most this many per-issue reads run at once, so a big first import isn't a burst. */
-export const ISSUE_READ_CONCURRENCY = 4;
-/** itsaplan answers at most 20 scopes per `GET /sync/rev`. */
-export const REV_SCOPES_PER_READ = 20;
+
+export { ISSUE_READ_CONCURRENCY, REV_SCOPES_PER_READ } from "./issue-reads";
 
 /**
  * Where the last sync left off. `updatedFrom` is inclusive, so the issues already taken at
@@ -79,15 +77,15 @@ export interface ItsaplanSyncDeps {
 export class ItsaplanSync {
   private readonly caches = new Map<string, ItsaplanProjectCache>();
   private readonly cycles = new Map<string, ItsaplanCycles>();
-  /** Issue id → creator user id; an issue's creator never changes. */
-  private readonly creators = new Map<number, string | null>();
   /** `<project key>#<number>` → issue id, from the listings. */
   private readonly ids = new Map<string, number>();
-  private readonly issueReads = new Limiter(ISSUE_READ_CONCURRENCY);
+  private readonly reads: ItsaplanIssueReads;
   /** By project key: the full listing a rate limit stopped, resumed by the next sync (CDEN-262). */
   private readonly relists = new Map<string, Relist>();
 
-  constructor(private readonly deps: ItsaplanSyncDeps) {}
+  constructor(private readonly deps: ItsaplanSyncDeps) {
+    this.reads = new ItsaplanIssueReads(deps.client);
+  }
 
   /** The project's cached columns, types, labels and users (`invalidate()` after a change). */
   projectCache(project: Project): ItsaplanProjectCache {
@@ -131,25 +129,27 @@ export class ItsaplanSync {
     // The open issues' markers are read before the listing, and every issue read whole after
     // its marker: a change made in between shows at the next sync.
     const known = prev?.issueRevs ?? {};
-    const revs = relist?.revs ?? (await this.issueRevs(Object.keys(known).map(Number)));
+    const revs = relist?.revs ?? (await this.reads.revs(Object.keys(known).map(Number)));
     const since = await this.listSince(key, relist ?? positionOf(prev));
     const { updatedAt, ids } = since;
     const archive = await this.archiveChanges(key, prev?.archived, since.listed);
     const rows = [...since.listed, ...archive.changed];
     const seen = new Set(rows.map((raw) => raw.id));
     const fresh = rows.filter((raw) => isOpen(map, raw) && !(raw.id in revs)).map((r) => r.id);
-    await this.issueRevs(fresh, revs);
+    await this.reads.revs(fresh, revs);
     const moved = Object.keys(revs)
       .map(Number)
       .filter((id) => !seen.has(id) && known[id] !== undefined && known[id] !== revs[id]);
     const listed = (
       await Promise.all([
-        ...rows.map((raw) => this.detailOf(raw.id, relist, raw.updatedAt).then((d) => d ?? raw)),
-        ...moved.map((id) => this.detailOf(id)),
+        ...rows.map((raw) =>
+          this.reads.detail(raw.id, relist, raw.updatedAt).then((d) => d ?? raw),
+        ),
+        ...moved.map((id) => this.reads.detail(id)),
       ])
     ).filter((raw): raw is ItsaplanIssue => raw !== null);
     for (const raw of listed) this.ids.set(`${key}#${raw.sequenceNumber}`, raw.id);
-    const extras = await Promise.all(listed.map((raw) => this.extrasOf(raw, relist)));
+    const extras = await Promise.all(listed.map((raw) => this.reads.extras(raw, relist)));
     if (listed.some((raw, i) => !knows(map, raw, extras[i]?.creatorUserId))) {
       // A column, type, label or member added since the project was read.
       cache.invalidate();
@@ -241,55 +241,6 @@ export class ItsaplanSync {
     return null;
   }
 
-  /** A per-issue read, at most `ISSUE_READ_CONCURRENCY` at once; none once `relist` hit a 429. */
-  private issueGet<T>(
-    path: string,
-    query?: Parameters<ItsaplanClient["get"]>[1],
-    relist?: Relist,
-  ): Promise<T> {
-    const get = () => this.deps.client.get<T>(path, query);
-    // The attempt the read was queued in, not the one current when it runs.
-    const attempt = relist?.attempt;
-    return this.issueReads.run(() => (attempt ? attempt.read(get) : get()));
-  }
-
-  /** The `issue:<id>` markers of these issues, by id, 20 a request, added to `revs` as read. */
-  private async issueRevs(
-    ids: number[],
-    revs: Record<string, string> = {},
-  ): Promise<Record<string, string>> {
-    for (let i = 0; i < ids.length; i += REV_SCOPES_PER_READ) {
-      const scopes = ids.slice(i, i + REV_SCOPES_PER_READ).map((id) => `issue:${id}`);
-      const res = await this.deps.client.get<{ revs: Record<string, string> }>("/sync/rev", {
-        scopes: scopes.join(","),
-      });
-      for (const scope of scopes) revs[scope.slice("issue:".length)] = res.revs[scope] ?? "0";
-    }
-    return revs;
-  }
-
-  /**
-   * The issue read whole (links, checklists, subtasks); null once it was deleted. In a full
-   * listing, read once for the version listed (`listedAt`).
-   */
-  private async detailOf(
-    id: number,
-    relist?: Relist,
-    listedAt?: string,
-  ): Promise<ItsaplanIssue | null> {
-    const done = relist?.details.get(id);
-    if (done && done.for === listedAt) return done.raw;
-    let raw: ItsaplanIssue | null;
-    try {
-      raw = await this.issueGet<ItsaplanIssue>(`/issues/${id}`, undefined, relist);
-    } catch (err) {
-      if (!(err instanceof ServiceError && err.status === 404)) throw err;
-      raw = null;
-    }
-    if (relist && listedAt) relist.details.set(id, { for: listedAt, raw });
-    return raw;
-  }
-
   private async boardRev(projectId: number): Promise<string> {
     const scope = `board:${projectId}`;
     const res = await this.deps.client.get<{ revs: Record<string, string> }>("/sync/rev", {
@@ -368,7 +319,7 @@ export class ItsaplanSync {
     const seen = new Set(listed.map((raw) => raw.id));
     const changed = archived.filter((raw) => !was.has(raw.id) && !seen.has(raw.id));
     const restored = [...was].filter((id) => !now.has(id) && !seen.has(id));
-    for (const raw of await Promise.all(restored.map((id) => this.detailOf(id)))) {
+    for (const raw of await Promise.all(restored.map((id) => this.reads.detail(id)))) {
       if (raw) changed.push(raw);
     }
     const ids = new Set(now);
@@ -377,45 +328,6 @@ export class ItsaplanSync {
       else ids.delete(raw.id);
     }
     return { changed, ids: [...ids].sort((a, b) => a - b) };
-  }
-
-  /** What the list rows lack: the real comment count and the creator (FR-I2). */
-  private async extrasOf(
-    raw: ItsaplanIssue,
-    relist?: Relist,
-  ): Promise<{ comments: number; creatorUserId: string | null }> {
-    const [comments, creatorUserId] = await Promise.all([
-      this.commentCount(raw, relist),
-      this.creatorOf(raw.id, relist),
-    ]);
-    return { comments, creatorUserId };
-  }
-
-  /** The issue's comment count; in a full listing, read once for the version read whole. */
-  private async commentCount(raw: ItsaplanIssue, relist?: Relist): Promise<number> {
-    const done = relist?.counts.get(raw.id);
-    if (done && done.for === raw.updatedAt) return done.comments;
-    const counts = await this.issueGet<{ comments: number }>(
-      `/issues/${raw.id}/feed/counts`,
-      undefined,
-      relist,
-    );
-    relist?.counts.set(raw.id, { for: raw.updatedAt, comments: counts.comments });
-    return counts.comments;
-  }
-
-  /** The actor of the issue's first history entry, `created`. */
-  private async creatorOf(issueId: number, relist?: Relist): Promise<string | null> {
-    if (this.creators.has(issueId)) return this.creators.get(issueId) ?? null;
-    const page = await this.issueGet<FeedPage>(
-      `/issues/${issueId}/feed`,
-      { filter: "history", order: "asc", limit: 1 },
-      relist,
-    );
-    const first = page.items[0];
-    const creator = first?.action === "created" ? first.actorUserId : null;
-    this.creators.set(issueId, creator);
-    return creator;
   }
 
   private async issueId(key: string, number: number): Promise<number> {
