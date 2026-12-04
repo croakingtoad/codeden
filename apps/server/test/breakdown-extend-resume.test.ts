@@ -125,7 +125,7 @@ describe("resuming an extended breakdown (CDEN-67 x CDEN-250)", () => {
 
     const refused = await t.planEpic(issue.sequenceNumber, MORE, true);
     expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("resume it from its inbox card first");
+    expect(refused.text).toContain('resume it from its "Approval stopped part way" inbox card');
     expect(revisionsOf(key)).toHaveLength(1);
     expect(t.card(key)?.title).toContain("Approval stopped part way");
 
@@ -178,5 +178,47 @@ describe("resuming an extended breakdown (CDEN-67 x CDEN-250)", () => {
     await decideBreakdown(t.services, t.project.id, key, { decision: "approve", revision: 2 });
     expect(t.children(issue.id)).toHaveLength(4);
     expect(t.card(key)?.status).toBe("resolved");
+  });
+
+  it("a dark factory's stopped apply gets a card to resume from (CDEN-264)", async () => {
+    t = createBreakdownEnv();
+    t.setMode("dark_factory");
+    const { issue, key } = t.epic();
+    failChild(2);
+    const out = await t.planEpic(issue.sequenceNumber);
+    expect(out.isError).toBe(true);
+    vi.restoreAllMocks();
+    expect(t.factoryDecisions()[0]?.body).toContain("Approved, but stopped");
+    expect(t.card(key)).toMatchObject({ status: "open", kind: "breakdown_approval" });
+    expect(t.card(key)?.title).toContain("Approval stopped part way");
+
+    const refused = await t.planEpic(issue.sequenceNumber, MORE, true);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain('resume it from its "Approval stopped part way" inbox card');
+    expect(revisionsOf(key)).toHaveLength(1);
+
+    const create = vi.spyOn(t.tracker, "createIssue");
+    await decideBreakdown(t.services, t.project.id, key, { decision: "resume", revision: 1 });
+    expect(create.mock.calls.map((c) => c[1].title)).toEqual(["API"]);
+    expect(t.children(issue.id).map((c) => c.title)).toEqual(["Schema", "API"]);
+    expect(t.card(key)?.status).toBe("resolved");
+    expect((await t.planEpic(issue.sequenceNumber, MORE, true)).isError).toBeFalsy();
+  });
+
+  it("a dark factory logs an extension in the card's words (CDEN-263)", async () => {
+    t = createBreakdownEnv();
+    t.setMode("dark_factory");
+    const { issue, key } = t.epic();
+    await t.propose(issue.sequenceNumber);
+    expect((await t.planEpic(issue.sequenceNumber, MORE, true)).isError).toBeFalsy();
+    const titles = t.services.inbox
+      .list({ projectId: t.project.id })
+      .map((i) => i.title)
+      .filter((title) => title.startsWith("Factory decided:"));
+    expect(titles).toHaveLength(2);
+    expect(titles.filter((x) => x.includes("Approve the breakdown of"))).toHaveLength(1);
+    expect(titles.find((x) => x.includes("Approve more children for"))).toContain(
+      `${key} Export (revision 2 adds 2 to revision 1)`,
+    );
   });
 });
