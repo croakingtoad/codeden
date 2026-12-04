@@ -49,6 +49,21 @@ it("still answers canceled to a stopped run", async () => {
   });
 });
 
+it("answers canceled, not 404, to a stopped run that has also posted its result", async () => {
+  const fake = new FakeItsaplan();
+  const runId = Number(fake.queueRun().id);
+  await post(fake, "/agent-runs/claim");
+  fake.canceledRuns.add(runId);
+  await post(fake, `/agent-runs/${runId}/result`, { attempt: 1, status: "success", output: "ok" });
+  expect(await post(fake, `/agent-runs/${runId}/heartbeat`, { attempt: 1 })).toEqual({
+    status: 200,
+    body: { canceled: true },
+  });
+  expect(
+    await post(fake, `/agent-runs/${runId}/events`, { attempt: 1, offset: 0, events: [event(1)] }),
+  ).toEqual({ status: 200, body: { nextOffset: 0, truncated: false, canceled: true } });
+});
+
 it("answers the stored trace's length to a replayed events batch", async () => {
   const fake = new FakeItsaplan();
   const runId = Number(fake.queueRun().id);

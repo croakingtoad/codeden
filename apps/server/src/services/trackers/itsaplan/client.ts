@@ -44,6 +44,9 @@ type Query = Record<string, string | number | boolean | undefined>;
 
 /** How long to wait after a 429 without `retry-after` (itsaplan's window is a fixed minute). */
 const RATE_LIMIT_WAIT_MS = 60_000;
+/** Bounds on a `retry-after` wait, so a proxy or a broken server can't pause reporting for long. */
+const RATE_LIMIT_MIN_WAIT_MS = 1_000;
+const RATE_LIMIT_MAX_WAIT_MS = 15 * 60_000;
 
 /**
  * itsaplan's REST API with the same semantics as `GithubClient`: the key comes from the keychain
@@ -170,12 +173,16 @@ function rejected(): ItsaplanNotConnectedError {
 
 /**
  * Map a failed response to a `ServiceError`. A 429 becomes `ItsaplanRateLimitError`, waiting
- * `retry-after` seconds, else a minute (the same policy as `toGithubError`).
+ * `retry-after` seconds clamped to 1 s .. 15 minutes, else (missing, negative, non-finite or
+ * not a number) a minute.
  */
 export async function toItsaplanError(res: Response): Promise<Error> {
   if (res.status === 429) {
     const seconds = Number(res.headers.get("retry-after") ?? Number.NaN);
-    const waitMs = seconds >= 0 ? seconds * 1000 : RATE_LIMIT_WAIT_MS;
+    const waitMs =
+      Number.isFinite(seconds) && seconds >= 0
+        ? Math.min(RATE_LIMIT_MAX_WAIT_MS, Math.max(RATE_LIMIT_MIN_WAIT_MS, seconds * 1000))
+        : RATE_LIMIT_WAIT_MS;
     return new ItsaplanRateLimitError(Date.now() + waitMs);
   }
   let message = `${res.status} ${res.statusText}`.trim();
