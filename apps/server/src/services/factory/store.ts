@@ -379,7 +379,10 @@ export class FactoryStore {
   ): FactoryItem {
     const current = this.item(id);
     if (!current) throw new Error(`No factory item ${id}`);
-    const proposed = change(current);
+    // Why the scheduler holds a queued item back means nothing once it leaves the queue (CDEN-286).
+    const result = change(current);
+    const { ineligible: _, ...leaving } = result;
+    const proposed = result.stage === "backlog" ? result : leaving;
     // A change that changes nothing writes nothing, not even the sessions it would track (an
     // item from before `sessionIds` gets them with its next real change).
     if (JSON.stringify(proposed) === JSON.stringify(current)) return current;

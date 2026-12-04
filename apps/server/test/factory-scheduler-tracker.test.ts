@@ -101,6 +101,30 @@ describe("factory on the lifecycle scheduler (CDEN-49)", () => {
     expect((await onBoard(blocked.number))?.ineligible).toBeUndefined();
   });
 
+  it("drops the reason once a held item leaves the queue (CDEN-286)", async () => {
+    const { enable } = setup("itsaplan");
+    await enable();
+    const blocker = issue("Blocker", { priority: "low" });
+    const blocked = issue("Blocked", { blockedBy: [`TT-${blocker.number}`] });
+    const other = issue("Also blocked", { blockedBy: [`TT-${blocker.number}`] });
+    await tick();
+    expect(byIssue(blocked.number).ineligible).toHaveLength(1);
+    expect(byIssue(other.number).ineligible).toHaveLength(1);
+
+    // Any move out of the queue drops it, whatever moved it.
+    env.factory.ctx.store.updateItem(byIssue(other.number).id, (i) => ({ ...i, stage: "failed" }));
+    expect(byIssue(other.number).ineligible).toBeUndefined();
+
+    // Its own issue closes while it is held: it finishes, and no longer says it waits.
+    Object.assign(blocked, { state: "closed", stateReason: "not_planned" });
+    await tick();
+    expect(byIssue(blocked.number).stage).toBe("rejected");
+    expect(byIssue(blocked.number).ineligible).toBeUndefined();
+    const status = await env.factory.status(env.project.id);
+    const work = status.recent.find((w) => w.issue?.number === blocked.number);
+    expect(work && "ineligible" in work).toBe(false);
+  });
+
   it("wakes the loop when an issue is unblocked", async () => {
     const { enable } = setup("itsaplan");
     await enable();

@@ -298,10 +298,15 @@ async function assignAgents(
     // A held item stays parked until its issue is released (`hold.ts`).
     .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i))
     // A leaf the lifecycle scheduler holds back waits, saying why (FR-F2); work that finishes
-    // open work is never held back by it.
+    // open work is never held back by it. One whose issue closed isn't held either: it finishes
+    // below (CDEN-286).
     .filter((i) => {
       const verdict = verdictOf(i);
-      const held = verdict && !verdict.eligible && !finishesOpenWork(ctx, i);
+      const held =
+        verdict &&
+        !verdict.eligible &&
+        !finishesOpenWork(ctx, i) &&
+        !closedIssueOf(ctx, project.id, i);
       markIneligible(ctx, i.id, held ? verdict.reasons : undefined);
       return !held;
     });
