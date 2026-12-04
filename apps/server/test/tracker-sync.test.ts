@@ -243,6 +243,51 @@ describe("TrackerSync", () => {
     expect(types()).toHaveLength(3);
   });
 
+  it("leaves an issue stored again during the poll alone when filling in its stateType (CDEN-261)", async () => {
+    tracker.put(1, { statusName: "Backlog" });
+    tracker.put(2, {});
+    await sync.syncProject("p1");
+    expect(stored().map((i) => i.stateType)).toEqual([undefined, undefined]);
+
+    // The upgrade sync lists issue 1 unchanged with its stateType, and issue 2 with a new comment.
+    tracker.put(1, { stateType: "backlog" });
+    tracker.put(2, { comments: 1, updatedAt: "2026-12-01T10:01:00.000Z" });
+    const github = new GithubStore(database.db);
+    github.saveTrackerState("p1", {
+      ...github.trackerState("p1"),
+      tracker: "itsaplan",
+      cursor: null,
+    });
+    // While the sync reads issue 2's comments, a write path stores a newer version of issue 1.
+    const newer = "2026-12-01T10:02:00.000Z";
+    tracker.newComments = async () => {
+      const prev = github.issue("p1", 1);
+      if (!prev) throw new Error("issue 1 is not stored");
+      const issue = { ...prev, title: "Renamed", stateType: "started" as const, updatedAt: newer };
+      store.append([
+        { type: "issue.updated", sessionId: null, payload: { issue, changes: ["title"] } },
+      ]);
+      return [];
+    };
+    await sync.syncProject("p1");
+    expect(github.issue("p1", 1)).toMatchObject({
+      title: "Renamed",
+      stateType: "started",
+      updatedAt: newer,
+    });
+    expect(types()).toEqual([
+      "project.created",
+      "tracker.synced",
+      "issue.updated",
+      "issue.updated",
+    ]);
+
+    // The next poll lists that newer version: already stored, so it isn't reported again.
+    tracker.put(1, { title: "Renamed", stateType: "started", updatedAt: newer });
+    await sync.syncProject("p1");
+    expect(types()).toHaveLength(4);
+  });
+
   it("replays tracker.synced into the issue projection", async () => {
     await sync.syncProject("p1");
     const log = store.listAfter(0);

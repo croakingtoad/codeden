@@ -137,14 +137,17 @@ export class TrackerSync {
     const result = await tracker.sync(project, baseline ? null : state.cursor);
     const events: NewEvent[] = [];
     if (!baseline) {
-      const refreshed: TrackerIssue[] = [];
+      const refreshed: GithubIssue[] = [];
       for (const next of result.issues) {
         const prev = this.deps.store.issue(project.id, next.number);
         // A listing that overlaps the cursor returns issues already seen at this version. A link
         // or checklist change leaves `updatedAt` alone, so those are diffed whatever it says.
         if (prev?.updatedAt === next.updatedAt && lifecycleChanges(prev, next).length === 0) {
-          // A row stored before its stateType was (CDEN-241) is brought up to date silently.
-          if ((prev.stateType ?? null) !== (next.stateType ?? null)) refreshed.push(next);
+          // A row stored before its stateType was (CDEN-241) is brought up to date silently: the
+          // stored row with the stateType alone changed (`silentRefresh` checks it again).
+          if ((prev.stateType ?? null) !== (next.stateType ?? null)) {
+            refreshed.push({ ...prev, stateType: next.stateType ?? null });
+          }
           continue;
         }
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
@@ -225,7 +228,7 @@ export class TrackerSync {
       const tracker = this.deps.trackers.forProject(project);
       if (!poll || !tracker) return;
       if (!poll.baseline) await this.fillNewComments(project, tracker, poll.events);
-      const events: NewEvent[] = poll.baseline
+      let events: NewEvent[] = poll.baseline
         ? [
             {
               type: "tracker.synced",
@@ -236,8 +239,10 @@ export class TrackerSync {
         : blockedFirst(unapplied(this.deps.store, poll.events), (p, k) =>
             this.deps.store.links(p, k),
           );
-      // No await between the check and the append: a source change can't slip in between.
+      // No await between the checks and the append: neither a source change nor a newer version
+      // of an issue can slip in between.
       if (poll.stale()) return;
+      if (!poll.baseline) events = silentRefresh(this.deps.store, events);
       if (events.length > 0) this.deps.events.append(events);
       poll.commit();
       schedule.failures = 0;
@@ -337,4 +342,25 @@ export class TrackerSync {
   private isoNow(): string {
     return new Date(this.now()).toISOString();
   }
+}
+
+/**
+ * The incremental poll's silent stateType refresh (CDEN-241), made against the rows as stored
+ * now (CDEN-261): an issue stored again at another version since the poll read it is left alone
+ * (the next poll diffs that version), and the others take the stored row with only the stateType
+ * changed, so nothing the refresh doesn't report is overwritten. Call right before appending,
+ * with no await in between, as `unapplied`.
+ */
+export function silentRefresh(store: Pick<GithubStore, "issue">, events: NewEvent[]): NewEvent[] {
+  return events.flatMap((e): NewEvent[] => {
+    if (e.type !== "tracker.synced") return [e];
+    const payload = e.payload as { projectId: string; issues: GithubIssue[] };
+    const issues = payload.issues.flatMap((issue) => {
+      const stored = store.issue(payload.projectId, issue.number);
+      if (!stored || stored.updatedAt !== issue.updatedAt) return [];
+      if ((stored.stateType ?? null) === (issue.stateType ?? null)) return [];
+      return [{ ...stored, stateType: issue.stateType ?? null }];
+    });
+    return issues.length > 0 ? [{ ...e, payload: { ...payload, issues } }] : [];
+  });
 }
