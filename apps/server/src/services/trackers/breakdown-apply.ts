@@ -83,6 +83,14 @@ export async function oneAtATime<T>(
   }
 }
 
+/**
+ * How far before the approval an unmarked child may have been created and still be claimed by
+ * title. `createdAt` comes from the tracker's clock and the approval's `at` from CodeDen's, so a
+ * tracker clock running a little behind would otherwise date CodeDen's own first child before the
+ * approval and resume would create it again (CDEN-267). A child older than this is a person's.
+ */
+const CLOCK_SKEW_MS = 2 * 60_000;
+
 interface Found {
   ref: TrackerRef;
   links: TrackerLink[];
@@ -93,8 +101,10 @@ interface Found {
  * tracker (a restart cuts an apply before they are recorded; a create can fail after the issue
  * exists), so the tracker is read. A child is found by its mark, for this revision only; one whose
  * mark a person removed is found by its title (a child marked for another revision never is), but
- * only when it was created at or after the approval, so an older issue a person filed under the
- * epic is never claimed (CDEN-256). Each issue counts once, so nothing is created twice.
+ * only when it was created at or after the approval (less `CLOCK_SKEW_MS`), so an older issue a
+ * person filed under the epic is never claimed (CDEN-256). A child with no `createdAt` can't be
+ * dated, so it is never claimed by title: the proposal child is created instead, since a duplicate
+ * is safer than taking a person's issue. Each issue counts once, so nothing is created twice.
  */
 async function existingChildren(
   project: Project,
@@ -106,6 +116,7 @@ async function existingChildren(
     number: proposal.issueNumber,
     key: proposal.issueKey,
   });
+  const cutoff = Date.parse(approvedAt) - CLOCK_SKEW_MS;
   const found: (Found | undefined)[] = [];
   const unmarked: Array<Found & { title: string }> = [];
   for (const ref of epic.children ?? []) {
@@ -113,7 +124,7 @@ async function existingChildren(
     const entry = { ref, links: issue.links ?? [] };
     const mark = CHILD_MARK.exec(issue.body ?? "");
     if (!mark) {
-      if (issue.createdAt && Date.parse(issue.createdAt) >= Date.parse(approvedAt)) {
+      if (issue.createdAt && Date.parse(issue.createdAt) >= cutoff) {
         unmarked.push({ ...entry, title: issue.title.trim() });
       }
     } else if (mark[1] === proposal.issueKey && Number(mark[2] ?? 1) === proposal.revision) {
