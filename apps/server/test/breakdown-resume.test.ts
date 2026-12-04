@@ -22,7 +22,16 @@ const THREE = [
 
 describe("resuming a breakdown approval (CDEN-67)", () => {
   let t: BreakdownEnv;
-  afterEach(() => t.close());
+  afterEach(() => {
+    vi.useRealTimers();
+    t.close();
+  });
+
+  /** Approve before the fake's clock (2026-12-01T09:00Z), so the children it creates come after. */
+  const approveBeforeTheFakesClock = () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00.000Z"));
+  };
 
   const keyOf = (n: number) => `${t.fake.projectKey}-${n}`;
   const childKeys = (epicId: number) =>
@@ -102,6 +111,7 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
 
   it("after a restart cut the apply short (no keys stored, no error), startup creates only the rest", async () => {
     t = createBreakdownEnv();
+    approveBeforeTheFakesClock();
     const { issue, key } = await stopAfterTwo();
     // What a restart leaves: the approval recorded before the first child, nothing after it.
     const latest = breakdownRevisions(t.services.db, t.project.id, key)[0];
@@ -125,6 +135,32 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
     // Resuming again finds them all and creates nothing.
     await resumeInterruptedApprovals(t.services);
     expect(t.children(issue.id)).toHaveLength(3);
+  });
+
+  it("never claims a person's older unmarked child with a proposal child's title (CDEN-256)", async () => {
+    t = createBreakdownEnv();
+    const { issue, key } = t.epic();
+    // A person filed "UI" under the epic before anything was approved.
+    const theirs = t.fake.addIssue({ title: "UI", description: "Their own UI issue." });
+    theirs.parentId = issue.id;
+    const theirKey = keyOf(theirs.sequenceNumber);
+    await t.propose(issue.sequenceNumber, THREE);
+    // Approved after their issue (real time is later than the fake's clock); the third child fails.
+    failChild(3);
+    await expect(
+      decideBreakdown(t.services, t.project.id, key, { decision: "approve", revision: 1 }),
+    ).rejects.toBeInstanceOf(ServiceError);
+    vi.restoreAllMocks();
+
+    const create = vi.spyOn(t.tracker, "createIssue");
+    await decideBreakdown(t.services, t.project.id, key, { decision: "resume", revision: 1 });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[1].title).toBe("UI");
+    expect(t.children(issue.id).filter((c) => c.title === "UI")).toHaveLength(2);
+    expect(decisionOf(key)?.createdKeys).toHaveLength(3);
+    expect(decisionOf(key)?.createdKeys).not.toContain(theirKey);
+    expect(waitsOf(theirs.id)).toEqual([]);
+    expect(t.fake.links.some((l) => l.from === theirs.id || l.to === theirs.id)).toBe(false);
   });
 
   it("restores a found child's missing wait, and leaves a tracker-stopped approval to a person at startup", async () => {
