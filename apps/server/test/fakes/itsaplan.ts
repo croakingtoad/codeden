@@ -535,9 +535,14 @@ export class FakeItsaplan {
     return this.project.labels.find((l) => l.id === id);
   }
 
-  private link(from: number, body: Record<string, unknown>) {
-    const to = this.mustIssue(Number(body.targetIssueId)).id;
-    const kind = String(body.kind);
+  private link(source: number, body: Record<string, unknown>) {
+    const target = this.mustIssue(Number(body.targetIssueId)).id;
+    const posted = String(body.kind);
+    // itsaplan stores `blocked_by` / `duplicated_by` as `blocks` / `duplicates` the other way
+    // round, and reports them so (an inward `blocks` on the blocked issue).
+    const inverse: Record<string, string> = { blocked_by: "blocks", duplicated_by: "duplicates" };
+    const kind = inverse[posted] ?? posted;
+    const [from, to] = inverse[posted] ? [target, source] : [source, target];
     if (
       this.links.some((l) => (l.from === from && l.to === to) || (l.from === to && l.to === from))
     ) {
@@ -545,8 +550,8 @@ export class FakeItsaplan {
     }
     const link = { id: this.id(), from, to, kind };
     this.links.push(link);
-    // itsaplan's trigger moves the source issue's marker only.
-    this.bump(from);
+    // itsaplan's trigger moves the posting issue's marker only.
+    this.bump(source);
     return link;
   }
 

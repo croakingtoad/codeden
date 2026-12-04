@@ -45,7 +45,7 @@ type Revisions = BreakdownResponse["revisions"];
 const response = (patch: (r: Revisions) => void = () => {}): BreakdownResponse => {
   const revisions = structuredClone(breakdownRevisions);
   patch(revisions);
-  return { issueKey: "NOTES-12", revisions };
+  return { issueKey: "NOTES-12", revisions, applying: false };
 };
 /** The latest revision of the fixture with a decision on it. */
 const decided = (decision: NonNullable<Revisions[number]["decision"]>) =>
@@ -85,7 +85,7 @@ describe("the breakdown card", () => {
       "Split tag filtering out of search",
     );
     const card = screen.getByTestId("breakdown-card");
-    expect(within(card).getByRole("button", { name: /NOTES-12 in itsaplan/ })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: /^NOTES-12$/ })).toBeTruthy();
     expect(button(/^Approve$/).disabled).toBe(false);
     expect(button(/Ask for changes/).disabled).toBe(false);
     expect(button(/Edit in tracker first/).disabled).toBe(false);
@@ -211,6 +211,21 @@ describe("the breakdown card", () => {
       decided({ state: "approved", by: "user", at, feedback: null, createdKeys: ["NOTES-13"] }),
     );
     expect(text(await screen.findByTestId("breakdown-decided"))).toContain("didn't finish");
+    expect(button(/^Resume$/).disabled).toBe(false);
+  });
+
+  it("says the children are being created, without Resume, while the approval runs (CDEN-257)", async () => {
+    const record = () =>
+      decided({ state: "approved", by: "user", at, feedback: null, createdKeys: [] });
+    const { unmount } = setup(async () => ({ ...record(), applying: true }));
+    expect(text(await screen.findByTestId("breakdown-decided"))).toBe("Creating the children…");
+    expect(screen.queryByRole("button", { name: /^Resume$/ })).toBeNull();
+    unmount();
+    // The same record once the lock is released: it stopped, and Resume is offered.
+    setup(async () => record());
+    expect(text(await screen.findByTestId("breakdown-decided"))).toContain(
+      "CodeDen stopped while creating the children",
+    );
     expect(button(/^Resume$/).disabled).toBe(false);
   });
 

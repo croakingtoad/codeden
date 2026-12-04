@@ -75,8 +75,11 @@ describe("breakdown proposals (FR-L7)", () => {
     const response = {
       issueKey: "CDEN-12",
       revisions: [{ ...proposal, decision, superseded: false }],
+      applying: true,
     };
     expect(BreakdownResponse.parse(response)).toEqual(response);
+    // An older server's answer, without the flag, reads as not applying.
+    expect(BreakdownResponse.parse({ ...response, applying: undefined }).applying).toBe(false);
     for (const req of [
       { decision: "approve", revision: 2 },
       { decision: "request_changes", revision: 2, feedback: "Split it." },

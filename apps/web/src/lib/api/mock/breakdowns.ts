@@ -1,6 +1,7 @@
 import type {
   BreakdownDecision,
   BreakdownDecisionRequest,
+  BreakdownResponse,
   BreakdownRevision,
   InboxItem,
 } from "@codeden/contracts";
@@ -35,9 +36,14 @@ export function mockBreakdownsApi(world: MockWorld): Pick<CodeDenClient, "breakd
   const revisionsOf = (projectId: string, issueKey: string) =>
     store.get(`${projectId}:${issueKey}`) ?? [];
   const answer = (projectId: string, issueKey: string) =>
-    new Promise<{ issueKey: string; revisions: BreakdownRevision[] }>((resolve) =>
+    new Promise<BreakdownResponse>((resolve) =>
       setTimeout(
-        () => resolve({ issueKey, revisions: structuredClone(revisionsOf(projectId, issueKey)) }),
+        () =>
+          resolve({
+            issueKey,
+            revisions: structuredClone(revisionsOf(projectId, issueKey)),
+            applying: false,
+          }),
         150,
       ),
     );
