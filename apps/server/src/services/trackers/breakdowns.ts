@@ -150,7 +150,7 @@ export function proposeBreakdown(
   if (stopped) {
     const keys = stopped.decision?.createdKeys ?? [];
     throw conflict(
-      `Revision ${stopped.revision} of ${input.issueKey}'s breakdown was approved but only ${keys.length} of its ${stopped.children.length} children exist yet (it stopped, or is still being created). Nothing was stored: resume it from its inbox card first, then extend.`,
+      `Revision ${stopped.revision} of ${input.issueKey}'s breakdown was approved but only ${keys.length} of its ${stopped.children.length} children exist yet. Nothing was stored: if it stopped, resume it from its "Approval stopped part way" inbox card; if it is still being created, wait for it. Then extend.`,
       "breakdown_resumable",
     );
   }
