@@ -133,6 +133,24 @@ describe("ItsaplanClient", () => {
     expect((error as ItsaplanRateLimitError).resetAt).toBe(NOW + 60_000);
   });
 
+  it.each([
+    ["30", 30_000],
+    ["99999999", 15 * 60_000],
+    ["0", 1_000],
+    ["Infinity", 60_000],
+    ["-5", 60_000],
+    ["soon", 60_000],
+  ])("bounds a 429's retry-after of %s to %i ms", async (retryAfter, waitMs) => {
+    const { secrets, client } = setup([
+      { status: 429, body: { code: "RATE_LIMITED" }, headers: { "retry-after": retryAfter } },
+    ]);
+    await secrets.set("itsaplan.token", "key-1");
+
+    const error = await client.get("/me").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ItsaplanRateLimitError);
+    expect((error as ItsaplanRateLimitError).resetAt).toBe(NOW + waitMs);
+  });
+
   it("maps other failures to ServiceErrors with itsaplan's message", async () => {
     const { secrets, client } = setup([
       { status: 409, body: { error: "A label with this name already exists" } },
