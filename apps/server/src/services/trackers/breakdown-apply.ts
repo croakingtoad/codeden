@@ -92,13 +92,15 @@ interface Found {
  * The children of the breakdown already under the epic, by position. The stored keys can lag the
  * tracker (a restart cuts an apply before they are recorded; a create can fail after the issue
  * exists), so the tracker is read. A child is found by its mark, for this revision only; one whose
- * mark a person removed is found by its title (a child marked for another revision never is). Each
- * issue counts once, so nothing is created twice.
+ * mark a person removed is found by its title (a child marked for another revision never is), but
+ * only when it was created at or after the approval, so an older issue a person filed under the
+ * epic is never claimed (CDEN-256). Each issue counts once, so nothing is created twice.
  */
 async function existingChildren(
   project: Project,
   tracker: IssueTracker,
   proposal: BreakdownProposal,
+  approvedAt: string,
 ): Promise<(Found | undefined)[]> {
   const epic = await tracker.getIssue(project, {
     number: proposal.issueNumber,
@@ -110,8 +112,11 @@ async function existingChildren(
     const issue = await tracker.getIssue(project, ref);
     const entry = { ref, links: issue.links ?? [] };
     const mark = CHILD_MARK.exec(issue.body ?? "");
-    if (!mark) unmarked.push({ ...entry, title: issue.title.trim() });
-    else if (mark[1] === proposal.issueKey && Number(mark[2] ?? 1) === proposal.revision) {
+    if (!mark) {
+      if (issue.createdAt && Date.parse(issue.createdAt) >= Date.parse(approvedAt)) {
+        unmarked.push({ ...entry, title: issue.title.trim() });
+      }
+    } else if (mark[1] === proposal.issueKey && Number(mark[2] ?? 1) === proposal.revision) {
       found[Number(mark[3]) - 1] ??= entry;
     }
   }
@@ -158,7 +163,7 @@ export async function applyRevision(
   // Until the tracker is read, the stored keys are the best account of what exists.
   let known = !resume;
   try {
-    const found = resume ? await existingChildren(project, tracker, proposal) : [];
+    const found = resume ? await existingChildren(project, tracker, proposal, approval.at) : [];
     known = true;
     for (const [i, child] of proposal.children.entries()) {
       const have = found[i];
