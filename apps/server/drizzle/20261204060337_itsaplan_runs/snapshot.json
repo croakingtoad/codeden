@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "dc135f3c-9b5d-473b-bfde-e1724ad26a14",
+  "id": "7fb41ac5-5af6-4db0-ad5f-ec24b3970c3e",
   "prevIds": [
-    "102fad29-b853-4440-84fc-b7c013b1c43a"
+    "f3b7f219-ce60-4436-b29e-ffce8a84ad3e"
   ],
   "ddl": [
     {
@@ -12,6 +12,10 @@
     },
     {
       "name": "automation_schedules",
+      "entityType": "tables"
+    },
+    {
+      "name": "breakdown_proposals",
       "entityType": "tables"
     },
     {
@@ -124,6 +128,14 @@
     },
     {
       "name": "tracker_issues",
+      "entityType": "tables"
+    },
+    {
+      "name": "tracker_links",
+      "entityType": "tables"
+    },
+    {
+      "name": "tracker_phases",
       "entityType": "tables"
     },
     {
@@ -253,6 +265,86 @@
       "name": "updated_at",
       "type": "text",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "project_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "issue_key",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "revision",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "issue_number",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "children",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "proposed_at",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "extends_revision",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "decision",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -3090,6 +3182,36 @@
     },
     {
       "table": "itsaplan_runs",
+      "name": "event_offset",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "itsaplan_runs",
+      "name": "failures",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "itsaplan_runs",
+      "name": "last_error",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "itsaplan_runs",
       "name": "claimed_at",
       "type": "text",
       "notNull": true,
@@ -3410,6 +3532,16 @@
     },
     {
       "table": "tracker_issues",
+      "name": "state_type",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_issues",
       "name": "checklist",
       "type": "text",
       "notNull": false,
@@ -3423,6 +3555,106 @@
       "name": "extra",
       "type": "text",
       "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_links",
+      "name": "project_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_links",
+      "name": "from_key",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_links",
+      "name": "to_key",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_links",
+      "name": "kind",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "project_id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "id",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "name",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "starts_at",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "ends_at",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "synced_at",
+      "type": "text",
+      "notNull": true,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -4191,6 +4423,24 @@
       "entityType": "indexes"
     },
     {
+      "table": "tracker_links",
+      "name": "tracker_links_to",
+      "columns": [
+        {
+          "value": "project_id",
+          "isExpression": false
+        },
+        {
+          "value": "to_key",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "usage_ledger",
       "name": "usage_ledger_ts",
       "columns": [
@@ -4228,6 +4478,17 @@
       "columns": [
         "automation_id",
         "project_id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "breakdown_proposals",
+      "name": "breakdown_proposals_pk",
+      "columns": [
+        "project_id",
+        "issue_key",
+        "revision"
       ],
       "nameExplicit": false,
       "entityType": "pks"
@@ -4298,6 +4559,28 @@
       "columns": [
         "project_id",
         "number"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "tracker_links",
+      "name": "tracker_links_pk",
+      "columns": [
+        "project_id",
+        "from_key",
+        "to_key",
+        "kind"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "tracker_phases",
+      "name": "tracker_phases_pk",
+      "columns": [
+        "project_id",
+        "id"
       ],
       "nameExplicit": false,
       "entityType": "pks"

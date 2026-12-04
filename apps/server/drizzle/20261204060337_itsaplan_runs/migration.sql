@@ -11,6 +11,9 @@ CREATE TABLE `itsaplan_runs` (
 	`issue_identifier` text,
 	`session_id` text,
 	`status` text NOT NULL,
+	`event_offset` integer DEFAULT 0 NOT NULL,
+	`failures` integer DEFAULT 0 NOT NULL,
+	`last_error` text,
 	`claimed_at` text NOT NULL,
 	`updated_at` text NOT NULL,
 	CONSTRAINT `itsaplan_runs_pk` PRIMARY KEY(`base_url`, `run_id`)
