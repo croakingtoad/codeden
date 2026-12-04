@@ -137,6 +137,12 @@ export type BreakdownDecisionRequest = z.infer<typeof BreakdownDecisionRequest>;
 export const BreakdownResponse = z.object({
   issueKey: z.string().min(1),
   revisions: z.array(BreakdownRevision),
+  /**
+   * A decision on the issue's breakdown is being carried out right now (its per-issue lock is
+   * held), such as an approval still creating its children (CDEN-257). An approved revision with
+   * missing children is then in progress, not stopped, and can't be resumed yet.
+   */
+  applying: z.boolean().default(false),
 });
 export type BreakdownResponse = z.infer<typeof BreakdownResponse>;
 

@@ -93,10 +93,13 @@ function Proposal({
   item,
   epic,
   revisions,
+  applying,
 }: {
   item: InboxItem;
   epic: IssueRef & { key: string };
   revisions: BreakdownRevision[];
+  /** A decision on this breakdown is being carried out now: an unfinished approval is running. */
+  applying: boolean;
 }) {
   const latest = revisions.at(-1);
   if (!latest) {
@@ -107,11 +110,12 @@ function Proposal({
   const open = item.status === "open" && !latest.superseded;
   const waiting = open && (!latest.decision || editing);
   const d = latest.decision;
-  const stopped =
+  const unfinished =
     open &&
     d?.state === "approved" &&
     (!!d.applyError || d.createdKeys.length < latest.children.length);
-  const decided = decidedText(latest);
+  const stopped = unfinished && !applying;
+  const decided = unfinished && applying ? "Creating the children…" : decidedText(latest);
   return (
     <>
       {before?.decision?.state === "changes_requested" && before.decision.feedback && (
@@ -148,7 +152,7 @@ function Proposal({
         />
       ) : (
         <p className="flex items-start gap-2 text-2xs text-muted-foreground">
-          {latest.decision?.state === "approved" && !stopped ? (
+          {latest.decision?.state === "approved" && !unfinished ? (
             <Check className="mt-px size-3.5 shrink-0 text-status-done" />
           ) : (
             <MessageSquareWarning className="mt-px size-3.5 shrink-0 text-status-waiting" />
@@ -238,7 +242,12 @@ export function BreakdownCard({ item }: { item: InboxItem }) {
             <p className="whitespace-pre-wrap text-[13px] text-muted-foreground">{item.body}</p>
           </div>
         ) : (
-          <Proposal item={item} epic={epic} revisions={query.data.revisions} />
+          <Proposal
+            item={item}
+            epic={epic}
+            revisions={query.data.revisions}
+            applying={query.data.applying}
+          />
         )}
       </div>
     </div>

@@ -45,7 +45,7 @@ type Revisions = BreakdownResponse["revisions"];
 const response = (patch: (r: Revisions) => void = () => {}): BreakdownResponse => {
   const revisions = structuredClone(breakdownRevisions);
   patch(revisions);
-  return { issueKey: "NOTES-12", revisions };
+  return { issueKey: "NOTES-12", revisions, applying: false };
 };
 /** The latest revision of the fixture with a decision on it. */
 const decided = (decision: NonNullable<Revisions[number]["decision"]>) =>
@@ -211,6 +211,21 @@ describe("the breakdown card", () => {
       decided({ state: "approved", by: "user", at, feedback: null, createdKeys: ["NOTES-13"] }),
     );
     expect(text(await screen.findByTestId("breakdown-decided"))).toContain("didn't finish");
+    expect(button(/^Resume$/).disabled).toBe(false);
+  });
+
+  it("says the children are being created, without Resume, while the approval runs (CDEN-257)", async () => {
+    const record = () =>
+      decided({ state: "approved", by: "user", at, feedback: null, createdKeys: [] });
+    const { unmount } = setup(async () => ({ ...record(), applying: true }));
+    expect(text(await screen.findByTestId("breakdown-decided"))).toBe("Creating the children…");
+    expect(screen.queryByRole("button", { name: /^Resume$/ })).toBeNull();
+    unmount();
+    // The same record once the lock is released: it stopped, and Resume is offered.
+    setup(async () => record());
+    expect(text(await screen.findByTestId("breakdown-decided"))).toContain(
+      "CodeDen stopped while creating the children",
+    );
     expect(button(/^Resume$/).disabled).toBe(false);
   });
 

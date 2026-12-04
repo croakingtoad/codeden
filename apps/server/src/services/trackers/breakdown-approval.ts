@@ -40,6 +40,45 @@ export { BreakdownApplyStopped, stoppedText };
 export const breakdownInboxId = (projectId: string, issueKey: string) =>
   `inbox:breakdown:${projectId}:${issueKey}`;
 
+/** The issues whose breakdown lock is held, per store: what `breakdownState` reports as applying. */
+const heldByStore = new WeakMap<BreakdownServices["store"], Set<string>>();
+
+/** `oneAtATime`, noting while it runs that the issue's lock is held, for readers (CDEN-257). */
+function locked<T>(
+  s: BreakdownServices,
+  project: Project,
+  issueKey: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return oneAtATime(s, project, issueKey, async () => {
+    const held = heldByStore.get(s.store) ?? new Set<string>();
+    heldByStore.set(s.store, held);
+    const lock = `${project.id}#${issueKey}`;
+    held.add(lock);
+    try {
+      return await fn();
+    } finally {
+      held.delete(lock);
+    }
+  });
+}
+
+/**
+ * An issue's breakdown as the card reads it: every revision, and whether a decision on it is being
+ * carried out now. An approval in progress then reads as such, not as stopped (CDEN-257).
+ */
+export function breakdownState(
+  s: Pick<BreakdownServices, "db" | "store">,
+  projectId: string,
+  issueKey: string,
+): BreakdownResponse {
+  return {
+    issueKey,
+    revisions: breakdownRevisions(s.db, projectId, issueKey),
+    applying: heldByStore.get(s.store)?.has(`${projectId}#${issueKey}`) ?? false,
+  };
+}
+
 /** The project's tracker when its issues nest (`capabilities.hierarchy`); null otherwise. */
 export function hierarchyTracker(s: Pick<AppServices, "trackers">, project: Project) {
   const tracker = s.trackers.forProject(project);
@@ -148,7 +187,7 @@ export async function routeProposal(
   let createdKeys: string[];
   try {
     const approval = { by: "factory" as const, at: new Date().toISOString(), createdKeys: [] };
-    createdKeys = await oneAtATime(s, project, proposal.issueKey, () =>
+    createdKeys = await locked(s, project, proposal.issueKey, () =>
       applyRevision(s, project, tracker, proposal, approval, false),
     );
   } catch (error) {
@@ -224,8 +263,8 @@ export async function decideBreakdown(
     );
   }
   // One decision per issue at a time: a second one, on any revision, waits for the first to end.
-  await oneAtATime(s, project, issueKey, () => decide(s, project, tracker, latest, req));
-  return { issueKey, revisions: breakdownRevisions(s.db, project.id, issueKey) };
+  await locked(s, project, issueKey, () => decide(s, project, tracker, latest, req));
+  return breakdownState(s, project.id, issueKey);
 }
 
 /**
@@ -275,9 +314,7 @@ export async function resumeInterruptedApprovals(
       const tracker = hierarchyTracker(s, project);
       if (!tracker) continue;
       const latest = { ...row, decision: d, superseded: false };
-      await oneAtATime(s, project, row.issueKey, () =>
-        carryOut(s, project, tracker, latest, d, true),
-      );
+      await locked(s, project, row.issueKey, () => carryOut(s, project, tracker, latest, d, true));
     } catch (error) {
       log(`breakdown of ${row.issueKey}: resume after restart stopped: ${errorMessage(error)}`);
     }
