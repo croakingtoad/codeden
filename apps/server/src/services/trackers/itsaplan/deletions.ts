@@ -47,23 +47,22 @@ export async function unlisted(
 
 /**
  * Stop watching the deleted issues (`revs`, `numbers`, by id) and return each stored one that
- * was open, reported closed. `stored` reads the projection's row by number (and drops what the
- * sync keeps for it).
+ * was open, reported closed. `stored` reads the projection's row by id, with its number when the
+ * sync knows it (a cursor written before CDEN-105, read by a fresh process, has none: CDEN-279).
  */
 export function dropDeleted(
   gone: number[],
   revs: Record<string, string>,
   numbers: Record<string, number>,
   at: string,
-  stored: (number: number) => TrackerIssue | undefined,
+  stored: (id: number, number: number | undefined) => TrackerIssue | undefined,
 ): TrackerIssue[] {
   const closed: TrackerIssue[] = [];
   for (const id of gone) {
     const number = numbers[id];
     delete revs[id];
     delete numbers[id];
-    if (number === undefined) continue;
-    const issue = closedAsDeleted(stored(number), at);
+    const issue = closedAsDeleted(stored(id, number), at);
     if (issue) closed.push(issue);
   }
   // Only open issues are watched: a number stays only beside its marker.

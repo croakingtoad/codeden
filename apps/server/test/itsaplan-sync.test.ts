@@ -600,13 +600,19 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
     const fake = new FakeItsaplan();
     const clock = { now: START };
     const stored = new Map<number, TrackerIssue>();
-    const sync = new ItsaplanSync({
-      client: fake,
-      webBaseUrl: "https://plan.example.com",
-      storedIssue: (projectId, number) =>
-        projectId === project.id ? stored.get(number) : undefined,
-      now: () => clock.now,
-    });
+    const fresh = () =>
+      new ItsaplanSync({
+        client: fake,
+        webBaseUrl: "https://plan.example.com",
+        storedIssue: (projectId, number) =>
+          projectId === project.id ? stored.get(number) : undefined,
+        storedIssueById: (projectId, externalId) =>
+          projectId === project.id
+            ? [...stored.values()].find((i) => i.externalId === externalId)
+            : undefined,
+        now: () => clock.now,
+      });
+    let sync = fresh();
     let cursor: string | null = null;
     const run = async () => {
       const result = await sync.sync(project, cursor);
@@ -614,7 +620,13 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
       cursor = result.cursor;
       return result;
     };
-    return { fake, clock, stored, run };
+    /** A server restart after an upgrade: a new process, its cursor written before CDEN-105. */
+    const restart = () => {
+      const { numbers: _, ...older } = JSON.parse(cursor ?? "");
+      cursor = JSON.stringify(older);
+      sync = fresh();
+    };
+    return { fake, clock, stored, run, restart };
   }
 
   it("reports a deleted issue closed at the next sync when its marker moved", async () => {
@@ -641,6 +653,26 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
     const next = JSON.parse(gone.cursor ?? "");
     expect(next.issueRevs).toEqual({ "1": "0" });
     expect(next.numbers).toEqual({ "1": 1 });
+  });
+
+  it("reports a deletion after a restart from a cursor without numbers (CDEN-279)", async () => {
+    const { fake, clock, stored, run, restart } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    restart();
+
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.issueRevs.set(2, "9");
+    fake.rev = "2";
+    clock.now += 60_000;
+    const gone = await run();
+    expect(gone.issues).toMatchObject([
+      { key: "CDEN-2", state: "closed", stateReason: "not_planned" },
+    ]);
+    expect(stored.get(2)?.state).toBe("closed");
+    expect(stored.get(1)?.state).toBe("open");
+    expect(JSON.parse(gone.cursor ?? "").issueRevs).toEqual({ "1": "0" });
   });
 
   it("finds a deletion that moved no issue marker by an occasional full listing", async () => {
