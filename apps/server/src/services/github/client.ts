@@ -140,6 +140,9 @@ export class GithubClient {
 
 /** How long to wait after a secondary rate limit that doesn't say (GitHub: at least a minute). */
 const SECONDARY_LIMIT_WAIT_MS = 60_000;
+/** Bounds on a `retry-after` wait, so a proxy or a broken server can't pause GitHub work for long. */
+const RETRY_AFTER_MIN_WAIT_MS = 1_000;
+const RETRY_AFTER_MAX_WAIT_MS = 15 * 60_000;
 
 /** GitHub's messages for a secondary rate limit (formerly "abuse detection"). */
 const SECONDARY_LIMIT_MESSAGE = /secondary rate limit|abuse detection/i;
@@ -147,7 +150,8 @@ const SECONDARY_LIMIT_MESSAGE = /secondary rate limit|abuse detection/i;
 /**
  * Map an Octokit failure to a `ServiceError`. Rate limits become `GithubRateLimitError`: a 429,
  * or a 403 that is out of the primary limit, has `retry-after`, or says it hit a secondary limit
- * (those often come with neither header). The wait is `retry-after`, else the primary limit's
+ * (those often come with neither header). The wait is `retry-after` seconds clamped to
+ * 1 s .. 15 minutes, else (missing, negative, non-finite or not a number) the primary limit's
  * reset when it is used up, else a minute.
  */
 export function toGithubError(error: unknown): Error {
@@ -168,8 +172,8 @@ export function toGithubError(error: unknown): Error {
     const seconds = Number(retryAfter); // NaN without the header, or when it isn't a number
     const primaryReset = primary ? Number(headers["x-ratelimit-reset"] ?? 0) * 1000 : 0;
     const resetAt =
-      seconds >= 0
-        ? now + seconds * 1000
+      Number.isFinite(seconds) && seconds >= 0
+        ? now + Math.min(RETRY_AFTER_MAX_WAIT_MS, Math.max(RETRY_AFTER_MIN_WAIT_MS, seconds * 1000))
         : primaryReset > now
           ? primaryReset
           : now + SECONDARY_LIMIT_WAIT_MS;
