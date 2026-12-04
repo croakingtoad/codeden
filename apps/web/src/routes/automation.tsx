@@ -14,6 +14,7 @@ import {
   toUpdateRequest,
 } from "@/components/automations/draft";
 import { ExportMenu } from "@/components/automations/export-menu";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import { ACTION_LABEL, describeTrigger } from "@/components/automations/meta";
 import { RunConflictCard } from "@/components/automations/run-conflict";
 import { RunsTable } from "@/components/automations/runs-table";
@@ -43,6 +44,7 @@ export function AutomationPage({
   const client = useClient();
   const queryClient = useQueryClient();
   const project = useProject(projectId);
+  const tracker = useTrackerCapabilities(projectId);
   const defaultAutonomy = useSnapshotData<AutonomyLevel>(
     (s) => s.settings.autonomy.default,
     "auto",
@@ -69,7 +71,7 @@ export function AutomationPage({
   if (error) {
     return <div className="p-8 text-sm text-muted-foreground">{error.message}</div>;
   }
-  if (isLoading || !item || !draft || !project) {
+  if (isLoading || !item || !draft || !project || tracker.pending) {
     return <Skeleton className="m-6 h-64 rounded-xl" />;
   }
   const a = item.automation;
@@ -148,6 +150,7 @@ export function AutomationPage({
               disabled={readOnly}
               projectTimezone={tz}
               projectTracker={project.tracker}
+              trackerCapabilities={tracker.capabilities}
               defaultAutonomy={defaultAutonomy}
               docKey={`${a.id}:${savedAt}`}
               defaultWorkKey={`automation:${a.templateId ?? "name"}`}

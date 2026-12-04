@@ -10,6 +10,7 @@ import {
   AlarmClock,
   ArrowUpRight,
   CheckCircle2,
+  CircleCheckBig,
   CircleDot,
   Factory,
   GitMerge,
@@ -21,6 +22,7 @@ import {
   OctagonX,
   SkipForward,
   Swords,
+  Unlock,
   XCircle,
 } from "lucide-react";
 import { ProjectTile } from "@/components/shell/sidebar/project-group";
@@ -51,6 +53,8 @@ const look: Record<NoticeType, { icon: LucideIcon; tone: string; label: string }
   "pr.merged": { icon: GitMerge, tone: "text-chart-4", label: "Merged" },
   "review.submitted": { icon: MessagesSquare, tone: "text-primary", label: "Review" },
   "issue.opened": { icon: CircleDot, tone: "text-status-done", label: "New issue" },
+  "issue.unblocked": { icon: Unlock, tone: "text-status-done", label: "Unblocked" },
+  "phase.closed": { icon: CircleCheckBig, tone: "text-chart-4", label: "Phase complete" },
   "automation.skipped": { icon: SkipForward, tone: "text-muted-foreground", label: "Skipped" },
   "factory.update": { icon: Factory, tone: "text-primary", label: "Factory" },
   conflict: { icon: Swords, tone: "text-chart-5", label: "Conflict" },
@@ -82,6 +86,10 @@ function detail(n: Notice): string | null {
       return `${n.data.reviewer ?? "Someone"} ${n.data.state.replace("_", " ")}${n.data.body ? `: ${n.data.body}` : ""}`;
     case "issue.opened":
       return [n.data.author, ...n.data.labels].filter(Boolean).join(" · ") || null;
+    case "issue.unblocked":
+      return n.data.eligible ? `Unblocked by ${n.data.by}` : n.data.reasons.join(" · ");
+    case "phase.closed":
+      return `${n.data.closedLeaves} closed · ${n.data.mergedPrs.length} PRs merged${n.data.nextPhase ? ` · next: ${n.data.nextPhase.name}` : ""}`;
     case "automation.skipped":
       return n.data.reason;
     case "conflict":
@@ -100,7 +108,7 @@ function detail(n: Notice): string | null {
 function links(n: Notice): { sessionId: string | null; url: string | null; ref: string | null } {
   const sessionId = "sessionId" in n.data ? (n.data.sessionId ?? null) : n.sessionId;
   if ("pr" in n.data) return { sessionId, url: n.data.pr.url, ref: `#${n.data.pr.number}` };
-  if (n.type === "issue.opened")
+  if (n.type === "issue.opened" || n.type === "issue.unblocked")
     return { sessionId: null, url: n.data.issue.url, ref: issueKey(n.data.issue) };
   if (n.type === "pm.message" || n.type === "orchestrator.message")
     return { sessionId: n.data.fromSessionId, url: null, ref: null };

@@ -14,6 +14,7 @@ import { errorMessage, ServiceError } from "../errors";
 import type { RunnerPort } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
+import type { LinkedDocument } from "../trackers/types";
 import type { AgentChoice } from "./agent-choice";
 import type {
   ProviderAvailability,
@@ -271,6 +272,8 @@ export class FactorySessions {
     model: string | null = null,
     /** The project's lessons for its brief (`lessons.ts`). */
     lessons: BriefLessons = NO_LESSONS,
+    /** The issue's and its ancestors' linked documents (FR-L10). */
+    documents: readonly LinkedDocument[] = [],
   ): Promise<StartSessionResponse> {
     const step = item.type ? ` (${item.type})` : "";
     return this.start({
@@ -281,7 +284,7 @@ export class FactorySessions {
       workKey: item.workKey,
       title: item.title.slice(0, 200),
       issue: item.issue ?? undefined,
-      input: brief(builderPrompt(item, vision, lessons)),
+      input: brief(builderPrompt(item, vision, lessons, documents)),
     });
   }
 

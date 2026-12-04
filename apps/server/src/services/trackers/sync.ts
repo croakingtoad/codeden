@@ -10,8 +10,9 @@ import type {
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
-import { diffIssue } from "./github/diff";
+import { diffIssue, lifecycleChanges } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
+import { blockedFirst } from "./lifecycle-projection";
 import type { TrackerRegistry } from "./registry";
 import { projectResetKey } from "./source";
 import type { IssueTracker } from "./types";
@@ -33,6 +34,11 @@ export interface TrackerSyncDeps {
   syncs?: (kind: TrackerKind) => boolean;
   /** Poll interval (default 60 s). */
   intervalMs?: number;
+  /**
+   * How often a tracker with phases has its phase list read again (default 15 min): the slower
+   * tick of NFR-2, on top of the one cheap change check per poll.
+   */
+  phaseIntervalMs?: number;
   /** How often the scheduler checks for due projects (default 5 s). */
   tickMs?: number;
   now?: () => number;
@@ -65,6 +71,8 @@ export class TrackerSync {
   private timer: NodeJS.Timeout | undefined;
   private readonly schedules = new Map<string, { nextAt: number; failures: number }>();
   private readonly running = new Map<string, Promise<void>>();
+  /** When each project's phases were last read. */
+  private readonly phasesAt = new Map<string, number>();
 
   constructor(private readonly deps: TrackerSyncDeps) {}
 
@@ -129,11 +137,27 @@ export class TrackerSync {
     const result = await tracker.sync(project, baseline ? null : state.cursor);
     const events: NewEvent[] = [];
     if (!baseline) {
+      const refreshed: GithubIssue[] = [];
       for (const next of result.issues) {
         const prev = this.deps.store.issue(project.id, next.number);
-        // A listing that overlaps the cursor returns issues already seen at this version.
-        if (prev?.updatedAt === next.updatedAt) continue;
+        // A listing that overlaps the cursor returns issues already seen at this version. A link
+        // or checklist change leaves `updatedAt` alone, so those are diffed whatever it says.
+        if (prev?.updatedAt === next.updatedAt && lifecycleChanges(prev, next).length === 0) {
+          // A row stored before its stateType was (CDEN-241) is brought up to date silently: the
+          // stored row with the stateType alone changed (`silentRefresh` checks it again).
+          if ((prev.stateType ?? null) !== (next.stateType ?? null)) {
+            refreshed.push({ ...prev, stateType: next.stateType ?? null });
+          }
+          continue;
+        }
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
+      }
+      if (refreshed.length > 0) {
+        events.unshift({
+          type: "tracker.synced",
+          sessionId: null,
+          payload: { projectId: project.id, issues: refreshed },
+        });
       }
     }
     // A reset (another repository or issue source) while the tracker was read wipes the state
@@ -204,7 +228,7 @@ export class TrackerSync {
       const tracker = this.deps.trackers.forProject(project);
       if (!poll || !tracker) return;
       if (!poll.baseline) await this.fillNewComments(project, tracker, poll.events);
-      const events: NewEvent[] = poll.baseline
+      let events: NewEvent[] = poll.baseline
         ? [
             {
               type: "tracker.synced",
@@ -212,13 +236,18 @@ export class TrackerSync {
               payload: { projectId: project.id, issues: poll.issues },
             },
           ]
-        : unapplied(this.deps.store, poll.events);
-      // No await between the check and the append: a source change can't slip in between.
+        : blockedFirst(unapplied(this.deps.store, poll.events), (p, k) =>
+            this.deps.store.links(p, k),
+          );
+      // No await between the checks and the append: neither a source change nor a newer version
+      // of an issue can slip in between.
       if (poll.stale()) return;
+      if (!poll.baseline) events = silentRefresh(this.deps.store, events);
       if (events.length > 0) this.deps.events.append(events);
       poll.commit();
       schedule.failures = 0;
       schedule.nextAt = this.now() + interval;
+      await this.refreshPhases(project, tracker);
     } catch (error) {
       schedule.failures++;
       schedule.nextAt =
@@ -239,6 +268,33 @@ export class TrackerSync {
       }
       this.deps.log?.(`tracker sync ${project.name}: ${errorMessage(error)}`);
       throw error;
+    }
+  }
+
+  /** Read the project's phases into `tracker_phases` when the slower tick is due (FR-L4). */
+  private async refreshPhases(project: Project, tracker: IssueTracker): Promise<void> {
+    if (!tracker.capabilities?.phases || !tracker.listPhases) return;
+    const last = this.phasesAt.get(project.id);
+    if (last !== undefined && this.now() - last < (this.deps.phaseIntervalMs ?? 15 * 60_000)) {
+      return;
+    }
+    try {
+      const phases = await tracker.listPhases(project);
+      if (projectResetKey(this.project(project.id)) !== projectResetKey(project)) return;
+      this.deps.store.savePhases(project.id, phases);
+      this.phasesAt.set(project.id, this.now());
+    } catch (error) {
+      // The issues synced; the stored phases stay and are read again at the next poll. The error
+      // shows as the sync's last error until then, so a lost permission is not silent (CDEN-161).
+      this.deps.log?.(`tracker sync ${project.name}: phases: ${errorMessage(error)}`);
+      const state = this.deps.store.trackerState(project.id);
+      if (state.tracker === tracker.kind) {
+        this.deps.store.saveTrackerState(project.id, {
+          ...state,
+          tracker: tracker.kind,
+          lastError: `phases: ${errorMessage(error)}`,
+        });
+      }
     }
   }
 
@@ -286,4 +342,25 @@ export class TrackerSync {
   private isoNow(): string {
     return new Date(this.now()).toISOString();
   }
+}
+
+/**
+ * The incremental poll's silent stateType refresh (CDEN-241), made against the rows as stored
+ * now (CDEN-261): an issue stored again at another version since the poll read it is left alone
+ * (the next poll diffs that version), and the others take the stored row with only the stateType
+ * changed, so nothing the refresh doesn't report is overwritten. Call right before appending,
+ * with no await in between, as `unapplied`.
+ */
+export function silentRefresh(store: Pick<GithubStore, "issue">, events: NewEvent[]): NewEvent[] {
+  return events.flatMap((e): NewEvent[] => {
+    if (e.type !== "tracker.synced") return [e];
+    const payload = e.payload as { projectId: string; issues: GithubIssue[] };
+    const issues = payload.issues.flatMap((issue) => {
+      const stored = store.issue(payload.projectId, issue.number);
+      if (!stored || stored.updatedAt !== issue.updatedAt) return [];
+      if ((stored.stateType ?? null) === (issue.stateType ?? null)) return [];
+      return [{ ...stored, stateType: issue.stateType ?? null }];
+    });
+    return issues.length > 0 ? [{ ...e, payload: { ...payload, issues } }] : [];
+  });
 }

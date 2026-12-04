@@ -35,6 +35,12 @@ export const InboxItemKind = z.enum([
    * Dismissed: still held, and not asked again.
    */
   "setup_change",
+  /**
+   * A breakdown the PM proposed for an epic (FR-L8), waiting for a person: approve it (its
+   * children are created in the tracker), ask for changes, or edit the epic in the tracker first.
+   * One item per issue (`inbox:breakdown:<projectId>:<issueKey>`): a new revision replaces it.
+   */
+  "breakdown_approval",
 ]);
 export type InboxItemKind = z.infer<typeof InboxItemKind>;
 
@@ -107,6 +113,7 @@ export const INBOX_ANSWER_KINDS: readonly InboxItemKind[] = [
   "question",
   "approval",
   "spec_approval",
+  "breakdown_approval",
   "setup_change",
   "conflict",
   "triage",

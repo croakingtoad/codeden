@@ -1,5 +1,5 @@
-import type { TrackerPhase } from "@codeden/contracts";
-import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { TrackerIssueLinkKind, TrackerPhase, TrackerStateType } from "@codeden/contracts";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
  * Issue tracker projections (§6, §9). `tracker_issues` (formerly `github_issues`) is written in
@@ -49,11 +49,50 @@ export const trackerIssues = sqliteTable(
     assignee: text("assignee"),
     delegate: text("delegate"),
     statusName: text("status_name"),
+    /** The kind of status column (backlog, unstarted, ...); the scheduler reads it (FR-F2). */
+    stateType: text("state_type").$type<TrackerStateType>(),
     checklist: json<{ done: number; total: number }>("checklist"),
     /** Tracker-specific fields with no column of their own. */
     extra: json<Record<string, unknown>>("extra"),
   },
   (t) => [primaryKey({ columns: [t.projectId, t.number] })],
+);
+
+/**
+ * Links between a project's issues (FR-L1), one row per link in its stored direction: `from`
+ * blocks, relates to or duplicates `to`. Projected from the `links` of the issue events, in the
+ * same transaction: an issue's event replaces every row that touches it.
+ */
+export const trackerLinks = sqliteTable(
+  "tracker_links",
+  {
+    projectId: text("project_id").notNull(),
+    fromKey: text("from_key").notNull(),
+    toKey: text("to_key").notNull(),
+    kind: text("kind").$type<TrackerIssueLinkKind>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.fromKey, t.toKey, t.kind] }),
+    index("tracker_links_to").on(t.projectId, t.toKey),
+  ],
+);
+
+/**
+ * A project's phases (itsaplan cycles, FR-L4), as the tracker last listed them. Operational like
+ * `tracker_sync_state`, not event-sourced: `TrackerSync` replaces them on a slower tick.
+ */
+export const trackerPhases = sqliteTable(
+  "tracker_phases",
+  {
+    projectId: text("project_id").notNull(),
+    /** `TrackerPhase.id`. */
+    id: text("id").notNull(),
+    name: text("name").notNull(),
+    startsAt: text("starts_at"),
+    endsAt: text("ends_at"),
+    syncedAt: text("synced_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.id] })],
 );
 
 /** Per-project issue sync cursors of the project's tracker (not event-sourced). */

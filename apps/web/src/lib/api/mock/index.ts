@@ -10,6 +10,7 @@ import { ApiRequestError } from "../http";
 import { startAmbient } from "./ambient";
 import { mockArchivedPage } from "./archived";
 import { mockAutomationsApi } from "./automations";
+import { mockBreakdownsApi } from "./breakdowns";
 import { scriptedCompaction } from "./compact";
 import { mockExportSession } from "./export-session";
 import { mockFactoryApi } from "./factory";
@@ -442,6 +443,7 @@ export function createMockClient(opts: MockClientOptions = {}): CodeDenClient {
     ...mockInboxBulkApi(world),
     ...mockProjectApi(world),
     ...mockProjectTrackerApi(world),
+    ...mockBreakdownsApi(world),
     automations: mockAutomationsApi(world),
     factory: mockFactoryApi(world),
 

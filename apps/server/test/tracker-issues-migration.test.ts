@@ -53,6 +53,7 @@ const NEW_COLUMNS = [
   "assignee",
   "delegate",
   "status_name",
+  "state_type",
   "checklist",
   "extra",
 ];
@@ -87,10 +88,10 @@ function open(file: string, migrations = all): Database {
   return database;
 }
 
-/** A migrations folder without the tracker migration: a 0.7.12 database. */
+/** A migrations folder of the ones before the tracker migration: a 0.7.12 database. */
 function before(): string {
   const dir = tempDir();
-  for (const name of names.filter((n) => n !== TRACKER)) {
+  for (const name of names.filter((n) => TRACKER !== undefined && n < TRACKER)) {
     mkdirSync(join(dir, name));
     copyFileSync(join(all, name, "migration.sql"), join(dir, name, "migration.sql"));
   }

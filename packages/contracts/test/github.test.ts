@@ -13,6 +13,7 @@ import {
   MergePrRequest,
   parseGithubPrId,
   SecretKey,
+  SessionGithubResponse,
   TriageIssueRequest,
 } from "../src";
 
@@ -252,6 +253,26 @@ describe("github contracts", () => {
     expect(GithubIssuesResponse.parse(JSON.parse(JSON.stringify(res)))).toEqual(res);
     const { availability: _, ...older } = res;
     expect(GithubIssuesResponse.parse(older)).toEqual(older);
+  });
+
+  it("round-trips the session's tracker issue, and parses servers without it (CDEN-46)", () => {
+    const connection = { connected: true, source: null, login: null, message: null };
+    const res = {
+      connection,
+      issue: { number: 14, url: "https://plan.example.com/i/14", key: "CDEN-14" },
+      pr: null,
+      trackerIssue: {
+        ...issue,
+        number: 14,
+        key: "CDEN-14",
+        tracker: "itsaplan" as const,
+        parentKey: "CDEN-10",
+        phase: { id: "c2", name: "Cycle 2", startsAt: ts, endsAt: null },
+      },
+    };
+    expect(SessionGithubResponse.parse(JSON.parse(JSON.stringify(res)))).toEqual(res);
+    const { trackerIssue: _, ...older } = res;
+    expect(SessionGithubResponse.parse(older)).toEqual(older);
   });
 
   it("applies request defaults", () => {

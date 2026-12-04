@@ -17,6 +17,7 @@ import {
   hasProblems,
   projectIdentity,
   projectOptions,
+  projectTrackerKey,
   requestFromDraft,
   type TrackerDraft,
   type TrackerKindChoice,
@@ -31,7 +32,6 @@ import {
   TypeOverridesEditor,
 } from "./project-tracker-parts";
 
-export const projectTrackerKey = (projectId: string) => ["projects", projectId, "tracker"] as const;
 export const itsaplanProjectsKey = ["integrations", "itsaplan", "projects"] as const;
 
 const LATER = "Stored now; used by the phase-aware factory in a later release.";
@@ -72,8 +72,12 @@ export function ProjectTrackerSettings({ project }: { project: Project }) {
         project.id,
         requestFromDraft(draft, confirmReset, projects.data ?? []),
       ),
-    onSuccess: ({ tracker, availability, reset }) => {
-      queryClient.setQueryData<ProjectTrackerResponse>(key, { tracker, availability });
+    onSuccess: ({ tracker, availability, capabilities, reset }) => {
+      queryClient.setQueryData<ProjectTrackerResponse>(key, {
+        tracker,
+        availability,
+        capabilities,
+      });
       setEdited(null);
       setConfirming(false);
       toast.success(reset ? "Issue tracker changed" : "Issue tracker saved", {

@@ -12,6 +12,7 @@ import {
   isFactoryMode,
 } from "@codeden/contracts";
 import { conflict, errorMessage, notFound } from "../errors";
+import { isEpic } from "../trackers/epics";
 import type { FactoryContext } from "./context";
 import { assertFactoryProject } from "./controls";
 import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
@@ -32,11 +33,13 @@ export function issueHeld(issue: GithubIssue | null | undefined): boolean {
 /**
  * Whether an item's issue is held, which parks the item while it waits in the queue. Never an
  * automatic revert: it carries the reverted item's issue, and the default branch is red until it
- * lands.
+ * lands. An item whose issue gained children is parked the same way (FR-L3: only leaves are
+ * built; its children come in as items of their own), and goes on if it becomes a leaf again.
  */
 export function itemHeld(ctx: FactoryContext, item: FactoryItem): boolean {
   if (!item.issue || item.source === "revert") return false;
-  return issueHeld(ctx.issues.issue(item.projectId, item.issue.number));
+  const issue = ctx.issues.issue(item.projectId, item.issue.number);
+  return issueHeld(issue) || isEpic(issue);
 }
 
 /** The loop without the records of issues no longer held (label removed, issue closed). */

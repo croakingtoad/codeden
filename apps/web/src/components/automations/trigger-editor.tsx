@@ -5,7 +5,10 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -17,6 +20,13 @@ import {
   invalidAuthors,
 } from "./authors-filter";
 import { Field } from "./form-bits";
+import {
+  type EventAvailability,
+  eventAvailability,
+  type LifecycleCapabilities,
+  UNAVAILABLE_NOTE,
+  WHERE_SUPPORTED_NOTE,
+} from "./lifecycle-triggers";
 import { EVENT_LABEL, filtersFor } from "./meta";
 import { SchedulePicker } from "./schedule-picker";
 
@@ -49,16 +59,40 @@ const FILTER_HELP: Record<keyof Filter, string> = {
   authors: "Only for these GitHub users.",
 };
 
+const eventText = (e: AutomationEventName) =>
+  `When ${EVENT_LABEL[e].charAt(0).toLowerCase()}${EVENT_LABEL[e].slice(1)}`;
+
+/** The note under the event a trigger reacts to, when it isn't available everywhere. */
+function EventNote({ availability }: { availability: EventAvailability }) {
+  if (availability === "unavailable")
+    return (
+      <p className="text-3xs text-status-waiting" data-testid="event-unavailable">
+        {UNAVAILABLE_NOTE}
+      </p>
+    );
+  if (availability === "where_supported")
+    return (
+      <p className="text-3xs text-muted-foreground" data-testid="event-where-supported">
+        {WHERE_SUPPORTED_NOTE}
+      </p>
+    );
+  return null;
+}
+
 function EventFields({
   trigger,
   onChange,
   disabled,
   authorsBare,
+  target,
+  lifecycle,
 }: {
   trigger: EventTrigger;
   onChange: (t: AutomationTrigger) => void;
   disabled?: boolean;
   authorsBare: AuthorsBare;
+  target: "project" | "all_projects";
+  lifecycle: LifecycleCapabilities;
 }) {
   const id = useId();
   const setFilter = (key: keyof Filter, value: string) => {
@@ -66,6 +100,14 @@ function EventFields({
     if (next[key]?.length === 0) delete next[key];
     onChange({ ...trigger, filter: Object.keys(next).length ? next : undefined });
   };
+  // Lifecycle events are offered only where they can fire (FR-S2, NFR-3): not at all on a
+  // project whose tracker never derives them, and in a group of their own, under a note, for an
+  // automation that runs in all projects.
+  const events = Object.keys(EVENT_LABEL) as AutomationEventName[];
+  const availability = (e: AutomationEventName) => eventAvailability(e, target, lifecycle);
+  const everywhere = events.filter((e) => availability(e) === "available");
+  const whereSupported = events.filter((e) => availability(e) === "where_supported");
+  const current = availability(trigger.event);
   return (
     <div className="space-y-3">
       <Field label="When">
@@ -78,14 +120,35 @@ function EventFields({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(Object.keys(EVENT_LABEL) as AutomationEventName[]).map((e) => (
+            {everywhere.map((e) => (
               <SelectItem key={e} value={e}>
-                When {EVENT_LABEL[e].charAt(0).toLowerCase()}
-                {EVENT_LABEL[e].slice(1)}
+                {eventText(e)}
               </SelectItem>
             ))}
+            {current === "unavailable" && (
+              // A saved trigger stays visible, but can't be picked again.
+              <SelectItem value={trigger.event} disabled>
+                {eventText(trigger.event)} (not available here)
+              </SelectItem>
+            )}
+            {whereSupported.length > 0 && (
+              <>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel className="max-w-80 whitespace-normal text-3xs">
+                    {WHERE_SUPPORTED_NOTE}
+                  </SelectLabel>
+                  {whereSupported.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {eventText(e)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </>
+            )}
           </SelectContent>
         </Select>
+        <EventNote availability={current} />
       </Field>
       {filtersFor(trigger.event).map((key) => {
         const authors = key === "authors";
@@ -153,6 +216,8 @@ export function TriggerEditor({
   projectTimezone,
   allowCron = true,
   authorsBare = "github",
+  target,
+  lifecycle,
 }: {
   trigger: AutomationTrigger;
   onChange: (t: AutomationTrigger) => void;
@@ -160,6 +225,10 @@ export function TriggerEditor({
   projectTimezone: string;
   /** Where a bare entry of the authors filter is a login (the project's tracker). */
   authorsBare?: AuthorsBare;
+  /** Whether the automation runs in its project or in all projects. */
+  target: "project" | "all_projects";
+  /** What the project's tracker supports: which lifecycle events it can fire. */
+  lifecycle: LifecycleCapabilities;
   /** Triage runs on issue events only. */
   allowCron?: boolean;
 }) {
@@ -211,6 +280,8 @@ export function TriggerEditor({
           onChange={onChange}
           disabled={disabled}
           authorsBare={authorsBare}
+          target={target}
+          lifecycle={lifecycle}
         />
       )}
       {trigger.type === "manual" && (

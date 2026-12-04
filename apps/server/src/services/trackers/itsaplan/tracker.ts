@@ -4,6 +4,7 @@ import {
   type TrackerComment,
   type TrackerIssue,
   TrackerIssueDetails,
+  type TrackerPhase,
   type TrackerStatus,
 } from "@codeden/contracts";
 import { ServiceError } from "../../errors";
@@ -14,14 +15,23 @@ import type {
   IssueTracker,
   LabelChange,
   LabelResult,
+  LinkedDocument,
   SetStatusOptions,
   TrackerCapabilities,
   TrackerCursor,
+  TrackerDocument,
   TrackerIssueFull,
   TrackerRef,
   TrackerSyncResult,
 } from "../types";
 import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
+import {
+  attachDocument,
+  type DocumentsTarget,
+  type IssueWithAncestors,
+  linkedDocuments,
+} from "./documents";
+import { checklistItemsOf, childrenOf, issueLinksOf } from "./lifecycle";
 import { type ItsaplanIssue, issueUrl, toTrackerIssue } from "./map";
 import { ItsaplanSync } from "./sync";
 import { closingKeywordFor, ItsaplanWriter, parseClosingRefs } from "./write";
@@ -29,24 +39,25 @@ import { closingKeywordFor, ItsaplanWriter, parseClosingRefs } from "./write";
 type ItsaplanConfig = Extract<NonNullable<ProjectTracker>, { kind: "itsaplan" }>;
 
 /**
- * What the PR B adapter does. Hierarchy, phases, dependencies and checklists are read back with
- * PR D (CDEN-39); until then they are off, and `createIssue` leaves those fields out.
+ * What the itsaplan adapter does. Hierarchy (subtasks nest 8 levels deep), phases (cycles),
+ * dependencies and checklists are synced into the projection since PR D (CDEN-39).
  */
 export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   labels: true,
   createLabels: true,
   stateReasons: true,
   issueTypes: true,
-  hierarchy: 0,
-  phases: false,
-  dependencies: false,
-  checklists: false,
-  priority: false,
+  hierarchy: 8,
+  phases: true,
+  dependencies: true,
+  checklists: true,
+  priority: true,
   conditionalPolling: true,
   nativePrLinking: false,
   runnerClaim: false,
   statusColumns: true,
   relations: true,
+  documents: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
@@ -60,6 +71,11 @@ export interface ItsaplanTrackerDeps {
    * The key belongs to it alone: a project whose `tracker.baseUrl` differs gets no requests.
    */
   savedBaseUrl: () => string | null;
+  /**
+   * Every project, for dropping what is kept for an itsaplan project no live project syncs any
+   * more (untracked, switched, archived). Without it nothing is dropped.
+   */
+  projects?: () => Project[];
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -97,6 +113,7 @@ export class ItsaplanTracker implements IssueTracker {
   }
 
   async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
+    this.forgetUnused();
     const result = await this.syncOf(project).sync(project, cursor);
     await this.rememberTeam(project);
     return result;
@@ -117,22 +134,62 @@ export class ItsaplanTracker implements IssueTracker {
     );
     // The issue's own key: `ref` may be the `#N` placeholder of an issue not synced yet (CDEN-122).
     const known: TrackerRef = { number: ref.number, key: raw.identifier };
-    const [comments, author, map] = await Promise.all([
+    const sync = this.syncOf(project);
+    const [comments, author, map, phases] = await Promise.all([
       this.newComments(project, known, 0),
       this.writerOf(project).issueAuthor(known),
-      this.syncOf(project).projectCache(project).get(),
+      sync.projectCache(project).get(),
+      sync.cyclesOf(project).byId([raw.cycle?.id ?? raw.cycleId]),
     ]);
     this.teamRefs.set(projectKey, map.raw.project.teamRef);
     const issue = toTrackerIssue(
       raw,
-      { projectId: project.id, project: map, webBaseUrl: configOf(project).baseUrl },
+      { projectId: project.id, project: map, webBaseUrl: configOf(project).baseUrl, phases },
       { comments: comments.length },
     );
-    return TrackerIssueDetails.parse({
-      ...issue,
-      author: author.login,
-      recentComments: comments.slice(-RECENT_COMMENTS),
+    return {
+      ...TrackerIssueDetails.parse({
+        ...issue,
+        author: author.login,
+        recentComments: comments.slice(-RECENT_COMMENTS),
+      }),
+      children: childrenOf(raw),
+      links: issueLinksOf(raw),
+      checklistItems: checklistItemsOf(raw),
+    };
+  }
+
+  /** The project's cycles. */
+  listPhases(project: Project): Promise<TrackerPhase[]> {
+    return this.syncOf(project).phases(project);
+  }
+
+  /** Tick or untick one checklist item (an acceptance criterion). */
+  async setChecklistItem(
+    project: Project,
+    _ref: TrackerRef,
+    itemId: string,
+    done: boolean,
+  ): Promise<void> {
+    await this.clientOf(project).patch(`/checklists/items/${encodeURIComponent(itemId)}`, {
+      done,
     });
+  }
+
+  /** The Docs linked to the issue and its ancestors, for its brief; read only when one is built. */
+  async linkedDocuments(project: Project, ref: TrackerRef): Promise<LinkedDocument[]> {
+    const issue = await this.issueWithAncestors(project, ref);
+    return linkedDocuments(await this.documentsTarget(project), issue);
+  }
+
+  /** A new Doc in the project, linked to the issue (a leaf's spec). */
+  async attachDocument(
+    project: Project,
+    ref: TrackerRef,
+    doc: { title: string; content: string; spec?: boolean },
+  ): Promise<TrackerDocument> {
+    const issue = await this.issueWithAncestors(project, ref);
+    return attachDocument(await this.documentsTarget(project), issue, doc);
   }
 
   issueAuthor(project: Project, ref: TrackerRef) {
@@ -179,7 +236,7 @@ export class ItsaplanTracker implements IssueTracker {
     return this.writerOf(project).setStatus(ref, status, opts);
   }
 
-  /** `relates` and `duplicates` links (and `blocks`, read back with PR D). */
+  /** `blocks`, `relates` and `duplicates` links. */
   link(project: Project, ref: TrackerRef, links: IssueLinks): Promise<void> {
     return this.writerOf(project).link(ref, links);
   }
@@ -206,6 +263,38 @@ export class ItsaplanTracker implements IssueTracker {
   private async rememberTeam(project: Project): Promise<void> {
     const map = await this.syncOf(project).projectCache(project).get();
     this.teamRefs.set(pathKeyOf(project), map.raw.project.teamRef);
+  }
+
+  private issueWithAncestors(project: Project, ref: TrackerRef): Promise<IssueWithAncestors> {
+    return this.clientOf(project).get<IssueWithAncestors>(
+      `/projects/${encodeURIComponent(pathKeyOf(project))}/issues/${ref.number}`,
+    );
+  }
+
+  private async documentsTarget(project: Project): Promise<DocumentsTarget> {
+    const { baseUrl, projectKey } = configOf(project);
+    const map = await this.syncOf(project).projectCache(project).get();
+    return {
+      client: this.clientOf(project),
+      pathKey: pathKeyOf(project),
+      projectKey,
+      webBaseUrl: baseUrl,
+      teamRef: map.raw.project.teamRef,
+    };
+  }
+
+  /** Drop each kept project key that no live itsaplan project on that URL uses (CDEN-270). */
+  private forgetUnused(): void {
+    const projects = this.deps.projects?.();
+    if (!projects) return;
+    const live = new Set<string>();
+    for (const p of projects) {
+      if (p.archivedAt || p.tracker?.kind !== "itsaplan") continue;
+      live.add(`${p.tracker.baseUrl}\n${pathKeyOf(p)}`);
+    }
+    for (const [baseUrl, { sync }] of this.clients) {
+      for (const key of sync.keys()) if (!live.has(`${baseUrl}\n${key}`)) sync.forget(key);
+    }
   }
 
   private entry(project: Project) {

@@ -1,5 +1,4 @@
 import {
-  type GithubIssue,
   type GithubIssuesResponse,
   hasIssueTracker,
   type Project,
@@ -7,70 +6,22 @@ import {
   trackerOnCodeHost,
 } from "@codeden/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, CircleDot, MessageSquare } from "lucide-react";
+import { CircleDot } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { SectionLabel } from "@/components/common/bits";
-import { GithubUnavailable, LabelChip } from "@/components/github/github-bits";
+import { GithubUnavailable } from "@/components/github/github-bits";
 import { ListBox, ListError, ListToolbar, TabEmptyState } from "@/components/github/list-bits";
+import { IssueRow } from "@/components/project/project-issue-row";
+import { IssueTree } from "@/components/project/project-issue-tree";
 import { TrackerNoticeView } from "@/components/project/project-tracker-parts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useClient } from "@/lib/api";
 import type { GithubState } from "@/lib/api/feature-apis";
-import { ago } from "@/lib/format";
 import { issueKey } from "@/lib/issue-key";
-import { platform } from "@/lib/platform";
+import { hasHierarchy } from "@/lib/issue-tree";
 import { availabilityView, describeTrackerError, type TrackerNotice } from "@/lib/project-tracker";
-import { cn } from "@/lib/utils";
-
-function IssueRow({ issue }: { issue: GithubIssue }) {
-  return (
-    <div className="flex items-center gap-3 px-3 py-2" data-testid="project-issue-row">
-      <CircleDot
-        className={cn(
-          "size-3.5 shrink-0",
-          issue.state === "open" ? "text-status-done" : "text-chart-4",
-        )}
-      />
-      <button
-        type="button"
-        onClick={() => platform.openExternal(issue.url)}
-        className="min-w-0 flex-1 text-left"
-      >
-        <span className="block truncate text-[13px] hover:underline">
-          {issue.title}{" "}
-          <span className="text-muted-foreground" data-testid="issue-key">
-            {issueKey(issue)}
-          </span>
-        </span>
-        <span className="flex items-center gap-1.5 text-3xs text-muted-foreground">
-          {issue.author ?? "unknown"} · updated {ago(issue.updatedAt)}
-          {issue.comments > 0 && (
-            <span className="inline-flex items-center gap-0.5">
-              · <MessageSquare className="size-2.5" /> {issue.comments}
-            </span>
-          )}
-        </span>
-      </button>
-      <span className="hidden max-w-56 flex-wrap justify-end gap-1 sm:flex">
-        {issue.labels.slice(0, 4).map((l) => (
-          <LabelChip key={l} name={l} />
-        ))}
-      </span>
-      {issue.sessionIds[0] && (
-        <Link
-          to="/sessions/$sessionId"
-          params={{ sessionId: issue.sessionIds[0] }}
-          className="inline-flex items-center gap-0.5 text-3xs text-primary hover:underline"
-        >
-          Session <ArrowUpRight className="size-3" />
-        </Link>
-      )}
-    </div>
-  );
-}
 
 /** Where the issues come from, in the toolbar: `GitHub Issues`, `itsaplan · CDEN`. */
 export function trackerSource(tracker: ProjectTracker): string | null {
@@ -106,7 +57,9 @@ function SyncFailed({ error }: { error: Error }) {
 
 /**
  * Project "Issues" tab (FR-U2): the issues of the project's tracker, whatever its kind, named by
- * their tracker key. A project without a tracker says so and points at Settings.
+ * their tracker key. A tracker with a hierarchy (itsaplan) shows them as a tree with cycle and
+ * blocked badges and filters (FR-U3); one without (GitHub) keeps the flat list. A project without
+ * a tracker says so and points at Settings.
  */
 export function ProjectIssues({
   project,
@@ -188,6 +141,8 @@ export function ProjectIssues({
             onRetry={() => void issues.refetch()}
             retrying={issues.isFetching}
           />
+        ) : hasHierarchy(list) ? (
+          <IssueTree issues={list} />
         ) : (
           <ListBox empty="No issues.">
             {list.map((issue) => (

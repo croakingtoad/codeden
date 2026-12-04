@@ -14,6 +14,7 @@ import {
   draftProblems,
   toCreateRequest,
 } from "@/components/automations/draft";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -42,6 +43,7 @@ export function NewAutomationPage({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const project = useProject(projectId);
+  const tracker = useTrackerCapabilities(projectId);
   const defaultAutonomy = useSnapshotData<AutonomyLevel>(
     (s) => s.settings.autonomy.default,
     "auto",
@@ -168,13 +170,14 @@ export function NewAutomationPage({
       />
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-4xl space-y-3 px-6 py-6">
-          {draft ? (
+          {draft && !tracker.pending ? (
             <>
               <AutomationForm
                 draft={draft}
                 onChange={setDraft}
                 projectTimezone={tz}
                 projectTracker={project.tracker}
+                trackerCapabilities={tracker.capabilities}
                 defaultAutonomy={defaultAutonomy}
                 docKey={`new:${sessionId ? `session:${sessionId}` : (templateId ?? "blank")}`}
                 defaultWorkKey="automation:<name>"

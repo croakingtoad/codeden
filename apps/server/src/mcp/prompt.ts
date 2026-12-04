@@ -35,6 +35,17 @@ CodeDen tools are on the \`${MCP_SERVER_NAME}\` MCP server:
 - \`finish\`: record the outcome and a short summary once your assigned task is done.
 - \`suggest_followups\`: 2 to 4 short next prompts the user might send, including optional next steps you would otherwise ask about. Call it as the last action of every turn.`;
 
+/** Only for trackers with checklists (FR-L9): GitHub projects' prompt stays as it was (NFR-3). */
+const CHECKLIST_TOOL =
+  "- `update_checklist`: before you finish or open the pull request, tick the checklist items (acceptance criteria) of your issue that your work satisfies, and leave the others open. The tracker won't complete an issue whose checklist still has open items.";
+
+/** The tools section, with `update_checklist` after the issue tools when the tracker has checklists. */
+function toolsSection(checklists: boolean): string {
+  if (!checklists) return TOOLS;
+  const anchor = "\n- If a CodeDen tool fails";
+  return TOOLS.replace(anchor, `\n${CHECKLIST_TOOL}${anchor}`);
+}
+
 /** Where the agent works: its own worktree, or a folder it shares with the user. */
 function workspaceLine(session: PromptSession): string {
   return session.worktreePath
@@ -94,8 +105,15 @@ function starterLine(session: PromptSession): string | null {
   }
 }
 
-/** The agent's section of the system prompt (§8.3): how to work, then CodeDen's tools. */
-export function agentPrompt(session: PromptSession, project: PromptProject): string {
+/**
+ * The agent's section of the system prompt (§8.3): how to work, then CodeDen's tools.
+ * `checklists`: the project's tracker can tick checklist items, so `update_checklist` is listed.
+ */
+export function agentPrompt(
+  session: PromptSession,
+  project: PromptProject,
+  checklists = false,
+): string {
   const lines = [
     "- Keep going until the task is done. When a detail is open (naming, structure, approach, test strategy, a choice between reasonable designs), pick what fits the brief and the project's conventions, note the assumption, and carry on. Don't ask about things you can decide yourself, check in the code, or easily change later.",
     permissionLine(session),
@@ -114,13 +132,17 @@ export function agentPrompt(session: PromptSession, project: PromptProject): str
     "",
     ...lines,
     "",
-    TOOLS,
+    toolsSection(checklists),
   ].join("\n");
 }
 
 /** The CodeDen section appended to a session's system prompt, by role (§7.5, §8.3). */
-export function codedenSystemPrompt(session: PromptSession, project: PromptProject): string {
+export function codedenSystemPrompt(
+  session: PromptSession,
+  project: PromptProject,
+  checklists = false,
+): string {
   return session.role === "agent"
-    ? agentPrompt(session, project)
+    ? agentPrompt(session, project, checklists)
     : rolePrompt(session.role, project);
 }

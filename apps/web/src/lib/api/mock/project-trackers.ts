@@ -2,6 +2,8 @@ import {
   type ItsaplanProjectSummary,
   type Project,
   type ProjectTracker,
+  type TrackerCapabilities,
+  type TrackerKind,
   trackerOptions,
 } from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
@@ -18,6 +20,44 @@ const MOCK_PROJECTS: ItsaplanProjectSummary[] = [
   { key: "WEB", ref: "ops.WEB", name: "Ops web", teamName: "Ops" },
   { key: "OPS", ref: "ops.OPS", name: "Operations", teamName: "Ops" },
 ];
+
+/** What the server's adapters declare (`GITHUB_CAPABILITIES`, `ITSAPLAN_CAPABILITIES`). */
+const MOCK_CAPABILITIES: Record<TrackerKind, TrackerCapabilities> = {
+  github: {
+    labels: true,
+    createLabels: true,
+    stateReasons: true,
+    issueTypes: false,
+    hierarchy: 0,
+    phases: false,
+    dependencies: false,
+    checklists: false,
+    priority: false,
+    conditionalPolling: true,
+    nativePrLinking: true,
+    issuesOnCodeHost: true,
+    runnerClaim: false,
+  },
+  itsaplan: {
+    labels: true,
+    createLabels: true,
+    stateReasons: true,
+    issueTypes: true,
+    hierarchy: 8,
+    phases: true,
+    dependencies: true,
+    checklists: true,
+    priority: true,
+    conditionalPolling: true,
+    nativePrLinking: false,
+    runnerClaim: false,
+    statusColumns: true,
+    relations: true,
+    documents: true,
+  },
+};
+const capabilities = (tracker: ProjectTracker) =>
+  tracker ? MOCK_CAPABILITIES[tracker.kind] : null;
 
 const later = <T>(value: T, ms = 150): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), ms));
@@ -42,7 +82,11 @@ export function mockProjectTrackerApi(world: MockWorld): Pick<CodeDenClient, "pr
     projectTrackers: {
       get: async (projectId) => {
         const { tracker } = find(projectId);
-        return later({ tracker, availability: availability(tracker) });
+        return later({
+          tracker,
+          availability: availability(tracker),
+          capabilities: capabilities(tracker),
+        });
       },
       set: async (projectId, req) => {
         const current = find(projectId);
@@ -103,7 +147,13 @@ export function mockProjectTrackerApi(world: MockWorld): Pick<CodeDenClient, "pr
         }
         const project = { ...current, tracker, updatedAt: new Date().toISOString() } as Project;
         world.emitDomain({ type: "project.updated", sessionId: null, payload: { project } });
-        return later({ project, tracker, reset, availability: availability(tracker) });
+        return later({
+          project,
+          tracker,
+          reset,
+          availability: availability(tracker),
+          capabilities: capabilities(tracker),
+        });
       },
       itsaplanProjects: () => later(MOCK_PROJECTS),
     },

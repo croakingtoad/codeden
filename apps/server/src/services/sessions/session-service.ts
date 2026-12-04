@@ -20,6 +20,7 @@ import type {
   SessionDetail,
   StartSessionRequest,
   StartSessionResponse,
+  TrackerIssue,
   UpdateSessionRequest,
   UserInput,
   WorkspaceRequest,
@@ -29,6 +30,7 @@ import type { McpTokenStore } from "../../mcp/tokens";
 import type { SettingsStore } from "../../settings-store";
 import type { ArtifactService } from "../artifacts";
 import { badRequest, conflict, ServiceError } from "../errors";
+import { isFactorySession } from "../factory/starter";
 import type { InboxService } from "../inbox-service";
 import { projectDefaultProvider } from "../projects/project-config";
 import type { ProjectService } from "../projects/project-service";
@@ -40,6 +42,7 @@ import {
   runnerForSession,
   toServiceError,
 } from "../runner-port";
+import { epicRefusal } from "../trackers/epics";
 import type { UtilityService } from "../utility";
 import { assertProjectActive, inArchivedProject } from "./archived-project";
 import { archivedRoleRefusal, isArchivedRoleSession } from "./archived-role";
@@ -82,6 +85,11 @@ export interface SessionServiceDeps extends RunnerDeps {
    * hasn't reached it yet (#425). Without it, starts trust the record as it is.
    */
   projectChecks?: Pick<ProjectRedetector, "current">;
+  /**
+   * The project's synced issue, to refuse a start on an epic (FR-L3). Without it, starts aren't
+   * checked.
+   */
+  trackerIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
 }
 
 /** What the session service needs from the checks loop (`ChecksLoop`). */
@@ -206,6 +214,7 @@ export class SessionService {
     if (!project && req.role !== "orchestrator") {
       throw badRequest("projectId is required for this role", "project_required");
     }
+    this.assertLeaf(req);
     // Refused before the conflict check: a worktree that can't be made is never queued either.
     const workspace = startWorkspace(req.workspace, project);
     const purpose = derivePurpose(req.purpose, req.input?.text);
@@ -266,6 +275,18 @@ export class SessionService {
     }
     this.launchInBackground(session.id, req.input, workspace);
     return { status: "started", sessionId: session.id };
+  }
+
+  /**
+   * Only leaves are built (FR-L3): an agent start on an epic is refused, with words for the PM
+   * to pass on. The factory parks its own items instead (`factory/hold.ts`), and a session
+   * already running when its issue gains children carries on.
+   */
+  private assertLeaf(req: StartSessionRequest): void {
+    if (req.role !== "agent" || !req.issue || !req.projectId || isFactorySession(req)) return;
+    const issue = this.deps.trackerIssue?.(req.projectId, req.issue.number);
+    const refusal = issue && epicRefusal(issue);
+    if (refusal) throw conflict(refusal, "issue_is_epic");
   }
 
   /**

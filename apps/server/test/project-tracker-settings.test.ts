@@ -3,6 +3,7 @@ import {
   defaultSettings,
   type GithubIssue,
   Project,
+  ProjectTrackerResponse,
   type RawEventEnvelope,
   type Settings,
 } from "@codeden/contracts";
@@ -11,7 +12,9 @@ import { openDatabase } from "../src/db/client";
 import { EventStore } from "../src/events/store";
 import { GithubStore } from "../src/services/github/store";
 import { ProjectService } from "../src/services/projects/project-service";
+import { GITHUB_CAPABILITIES } from "../src/services/trackers/github/tracker";
 import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
+import { ITSAPLAN_CAPABILITIES } from "../src/services/trackers/itsaplan/tracker";
 import { ProjectTrackerService } from "../src/services/trackers/project-tracker";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanTracker } from "./fakes/itsaplan";
@@ -257,6 +260,23 @@ describe("GET /api/projects/:id/tracker availability (CDEN-31, from CDEN-11 QC)"
       state: "unavailable",
       reason: "adapter_missing",
     });
+    expect((await noAdapter.get(id)).capabilities).toBeNull();
+  });
+
+  it("sends the registered tracker's capabilities with the tracker (CDEN-185, FR-S2)", async () => {
+    const github = await service.get(env.githubProject.id);
+    expect(github.capabilities).toEqual(GITHUB_CAPABILITIES);
+    // NFR-3: GitHub Issues has none of the lifecycle capabilities.
+    expect(github.capabilities).toMatchObject({ dependencies: false, hierarchy: 0 });
+    expect(github.capabilities?.statusColumns ?? false).toBe(false);
+
+    const id = await onItsaplan();
+    const itsaplan = await service.get(id);
+    expect(itsaplan.capabilities).toEqual(ITSAPLAN_CAPABILITIES);
+    expect(itsaplan.capabilities).toMatchObject({ statusColumns: true, dependencies: true });
+    expect(itsaplan.capabilities?.hierarchy).toBeGreaterThan(0);
+    // The JSON the web parses carries them too.
+    expect(ProjectTrackerResponse.parse(JSON.parse(JSON.stringify(itsaplan)))).toEqual(itsaplan);
   });
 
   it("reports a disconnected integration and a URL that isn't the connected one", async () => {

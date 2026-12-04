@@ -6,7 +6,8 @@ import { trackerProject } from "../shared/helpers";
 /** `list_issues` (§8.3). Agents use it too, so they never need tracker credentials (FR-A2). */
 export const listIssues = defineTool({
   name: "list_issues",
-  description: "List this project's issue tracker issues (open by default), optionally by label.",
+  description:
+    "List this project's issue tracker issues (open by default), optionally by label. Where the tracker has a lifecycle (subtasks, dependencies, cycles), each leaf carries `eligibility`: whether it may be worked on now, its rank in the order to work on it, and why not when it isn't.",
   roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inTrackerProject,
@@ -16,11 +17,28 @@ export const listIssues = defineTool({
     limit: z.int().min(1).max(100).optional(),
   }),
   handler: async (query, { services, projectId }) => {
-    const issues = await services.orchestration.issues.listIssues(
-      trackerProject(services, projectId),
-      query,
-    );
-    return { count: issues.length, issues };
+    const project = trackerProject(services, projectId);
+    const issues = await services.orchestration.issues.listIssues(project, query);
+    // FR-L12: the shared scheduler's verdict on each leaf; trackers without a lifecycle
+    // (GitHub) list exactly as before (NFR-3).
+    const verdicts = services.trackerScheduler.eligibility(project);
+    if (!verdicts) return { count: issues.length, issues };
+    return {
+      count: issues.length,
+      issues: issues.map((i) => {
+        const v = verdicts.get(i.number);
+        return v
+          ? {
+              ...i,
+              eligibility: {
+                eligible: v.eligible,
+                rank: v.rank,
+                reasons: v.reasons.map((r) => r.text),
+              },
+            }
+          : i;
+      }),
+    };
   },
 });
 

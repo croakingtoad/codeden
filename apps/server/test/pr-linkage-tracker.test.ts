@@ -372,6 +372,29 @@ describe("PR polling for a GitHub project on another tracker (FR-S5)", () => {
     const body = (created?.body as { body: string } | undefined)?.body ?? "";
     expect(body).toContain("Fixes TT-1");
     expect(body).not.toContain("#1");
+    expect(body).not.toContain("Part of");
+  });
+
+  it("links a leaf's PR to its epic with a non-closing 'Part of' line", async () => {
+    const tracker = itsaplanLike();
+    env = createGithubEnv({ tracker: project.tracker, trackers: new TrackerRegistry([tracker]) });
+    const epic = tracker.seed({ id: "p-gh" }, { title: "Exports" });
+    const p = { id: "p-gh" } as Project;
+    await tracker.createIssue(p, { title: "CSV", body: "", labels: [], parent: epic.key });
+    const { issues } = await tracker.sync(p, null);
+    env.store.append([
+      { type: "github.synced", sessionId: null, payload: { projectId: "p-gh", issues, prs: [] } },
+    ]);
+    const session = env.addSession({
+      issue: { number: 2, url: "https://plan.test/TT-2", key: "TT-2", tracker: "itsaplan" },
+    });
+    await env.service.createPullRequest(session.id, { title: "feat: csv", body: "Adds it." });
+    const created = env.gh.requests.find((r) => r.method === "POST" && r.path.endsWith("/pulls"));
+    const body = (created?.body as { body: string } | undefined)?.body ?? "";
+    expect(body).toContain("Fixes TT-2");
+    expect(body).toContain("Part of TT-1");
+    // Only the leaf closes; the epic is never a closing ref.
+    expect(parseClosingRefs(body)).toEqual(["TT-2"]);
   });
 
   it("attaches evidence on the tracker's issue, not GitHub's same number", async () => {

@@ -25,6 +25,8 @@ export const NoticeType = z.enum([
   "pr.merged",
   "review.submitted",
   "issue.opened",
+  "issue.unblocked",
+  "phase.closed",
   "automation.skipped",
   "conflict",
   "pm.message",
@@ -151,6 +153,41 @@ export const Notice = z.discriminatedUnion("type", [
       issue: GitHubIssueRef,
       author: z.string().nullable(),
       labels: z.array(z.string()),
+    }),
+  }),
+  z.object({
+    ...noticeBase,
+    /**
+     * The last open issue blocking a leaf closed (FR-L12): the leaf may be eligible now, so the
+     * PM is prompted to suggest it. Only trackers with dependencies raise it.
+     */
+    type: z.literal("issue.unblocked"),
+    data: z.object({
+      issue: GitHubIssueRef,
+      /** The key of the issue whose close unblocked it. */
+      by: z.string(),
+      /** Whether the scheduler finds it eligible now, and why not when it isn't. */
+      eligible: z.boolean(),
+      reasons: z.array(z.string()),
+    }),
+  }),
+  z.object({
+    ...noticeBase,
+    /**
+     * Every leaf of the active phase (cycle) is closed (FR-F6): its summary, also raised in the
+     * inbox. `nextPhase` is the one that became eligible, when *Advance phases automatically*
+     * is on.
+     */
+    type: z.literal("phase.closed"),
+    data: z.object({
+      phase: z.object({ id: z.string().min(1), name: z.string() }),
+      closedLeaves: z.int().nonnegative(),
+      mergedPrs: z.array(GitHubPrRef),
+      /** Open issues raised since the phase started that no phase holds yet. */
+      followUps: z.array(GitHubIssueRef),
+      /** Spend (USD) of the sessions that worked on the phase's issues. */
+      spendUsd: z.number().nonnegative(),
+      nextPhase: z.object({ id: z.string().min(1), name: z.string() }).nullable(),
     }),
   }),
   z.object({

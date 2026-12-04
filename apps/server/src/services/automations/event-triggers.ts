@@ -35,10 +35,17 @@ const NOTICE_EVENTS: Partial<Record<Notice["type"], AutomationEventName>> = {
 };
 
 const PR_EVENTS = new Set(["pr.opened", "pr.merged", "pr.checks_failed"]);
+/** Issue lifecycle events (FR-L5), derived for trackers with status columns, links or subtasks. */
+const LIFECYCLE_EVENTS = new Set([
+  "issue.status_changed",
+  "issue.unblocked",
+  "issue.children_completed",
+]);
 
 /**
- * Trigger events from a batch of committed events: GitHub sync events (`issue.opened`,
- * `issue.labeled`, `issue.commented`, `pr.opened`, `pr.review_requested`, `pr.merged`,
+ * Trigger events from a batch of committed events: issue and PR sync events (`issue.opened`,
+ * `issue.labeled`, `issue.commented`, `issue.status_changed`, `issue.unblocked`,
+ * `issue.children_completed`, `pr.opened`, `pr.review_requested`, `pr.merged`,
  * `pr.checks_failed`) and session notices
  * (`session.finished`, `session.failed`, `session.needs_input`), which already carry the
  * project and are de-duplicated by the notice store.
@@ -49,7 +56,19 @@ export function triggerEvents(
 ): TriggerEvent[] {
   const out: TriggerEvent[] = [];
   for (const e of events) {
-    if (e.type === "issue.opened" || e.type === "issue.labeled") {
+    if (LIFECYCLE_EVENTS.has(e.type)) {
+      const { issue } = e.payload as { issue: GithubIssue };
+      out.push({
+        event: e.type as AutomationEventName,
+        projectId: issue.projectId,
+        vars: issueVars(issue),
+        issue,
+        labels: issue.labels,
+        branch: null,
+        author: issue.author,
+        sessionId: null,
+      });
+    } else if (e.type === "issue.opened" || e.type === "issue.labeled") {
       const { issue, added } = e.payload as { issue: GithubIssue; added?: string[] };
       out.push({
         event: e.type,

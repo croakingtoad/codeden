@@ -6,6 +6,7 @@ import {
   TrackerIssue,
   TrackerIssueDetails,
   TrackerIssueStateReason,
+  TrackerStateType,
 } from "./trackers";
 
 /**
@@ -271,6 +272,26 @@ export const GITHUB_EVENT_PAYLOADS = {
   /** Title, body, state or label removal changed. `changes` names the fields. */
   "issue.updated": z.object({ ...issuePayload, changes: z.array(z.string()) }),
   /**
+   * Lifecycle events (FR-L5), derived by the projection from an issue event of a tracker with
+   * status columns, links or subtasks (never GitHub's), and appended right after it.
+   *
+   * `issue.status_changed`: the issue moved to another status column. `status` is the column's
+   * name, `stateType` its kind (null when the tracker didn't say).
+   */
+  "issue.status_changed": z.object({
+    ...issuePayload,
+    status: z.string(),
+    stateType: TrackerStateType.nullable(),
+    previousStatus: z.string(),
+  }),
+  /**
+   * `issue.unblocked`: the last open issue blocking `issue` closed or stopped blocking it.
+   * `issue.children_completed`: the last open child of `issue` closed or left it. In both, `by` is
+   * the key of the issue whose event showed it (the blocker or child, or `issue` itself).
+   */
+  "issue.unblocked": z.object({ ...issuePayload, by: z.string() }),
+  "issue.children_completed": z.object({ ...issuePayload, by: z.string() }),
+  /**
    * The issue's comment count went up. `comments` are the new comments, oldest first (up to 10;
    * empty when they could not be read).
    */
@@ -410,5 +431,11 @@ export const SessionGithubResponse = z.object({
   connection: GithubConnection,
   issue: GitHubIssueRef.nullable(),
   pr: GithubPr.nullable(),
+  /**
+   * The session's issue as the project's tracker projection holds it (its parent, cycle and
+   * blockers where the tracker has them), for the session header's `part of CDEN-10 · Cycle 2`.
+   * Null when the issue isn't projected; absent from servers that predate it.
+   */
+  trackerIssue: GithubIssue.nullable().optional(),
 });
 export type SessionGithubResponse = z.infer<typeof SessionGithubResponse>;
