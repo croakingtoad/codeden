@@ -30,6 +30,10 @@ let relay: ItsaplanChatRelay;
 let clock: number;
 /** While set, itsaplan holds every claim (after taking the message) until it resolves. */
 let claimHeld: Promise<void> | null;
+/** While set, itsaplan answers every request 429 with this `retry-after` (seconds). */
+let retryAfterS: number | null;
+/** Requests itsaplan answered 429. */
+let limitedCalls: number;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "codeden-itsaplan-chat-"));
@@ -40,13 +44,19 @@ beforeEach(async () => {
   tracker = new ItsaplanTracker({
     secrets,
     savedBaseUrl: () => FAKE_ITSAPLAN_URL,
-    fetch: fake.fetch,
+    fetch: async (input, init) => {
+      if (retryAfterS === null) return fake.fetch(input, init);
+      limitedCalls++;
+      return new Response("{}", { status: 429, headers: { "retry-after": String(retryAfterS) } });
+    },
   });
   projects = [{ ...itsaplanProject(fake), archivedAt: null } as Project];
   sent = [];
   failFinish = 0;
   clock = 1_000_000;
   claimHeld = null;
+  retryAfterS = null;
+  limitedCalls = 0;
   relay = new ItsaplanChatRelay({
     db: database.db,
     projects: () => projects,
@@ -288,5 +298,53 @@ describe("ItsaplanChatRelay stop (CDEN-238)", () => {
     await settle();
     expect(chatClaims()).toBe(0);
     expect(fake.chatQueue).toHaveLength(1);
+  });
+});
+
+describe("ItsaplanChatRelay rate limit (CDEN-258)", () => {
+  it("waits out a 429's retry-after without dropping the chat or calling itsaplan", async () => {
+    // The relay's clock must match the client's: `retry-after` is turned into a time from now.
+    clock = Date.now();
+    const start = clock;
+    queueChat(9);
+    await relay.tick();
+    await settle();
+    expect(sent).toHaveLength(1);
+
+    retryAfterS = 20 * 60;
+    endTurn("Waiting on review.");
+    await settle();
+    expect(limitedCalls).toBe(1);
+
+    // More than MAX_FAILURES (10) ticks inside the limit: nothing goes out, nothing is dropped.
+    for (let i = 0; i < 15; i++) {
+      clock += 60_000;
+      await relay.tick();
+      await settle();
+    }
+    expect(limitedCalls).toBe(1);
+    expect(fake.chatResults).toEqual([]);
+
+    retryAfterS = null;
+    clock = start + 20 * 60_000 + 1000;
+    await relay.tick();
+    await settle();
+    expect(fake.chatEvents.get(9)).toHaveLength(5);
+    expect(fake.chatResults).toEqual([{ messageId: 9, status: "success" }]);
+  });
+
+  it("still drops a chat after 10 other failures in a row", async () => {
+    queueChat(10);
+    await relay.tick();
+    await settle();
+    failFinish = 100;
+    endTurn("All clear.");
+    await settle();
+    for (let i = 0; i < 9; i++) await relay.tick();
+    expect(failFinish).toBe(90);
+    // Dropped: no further result is tried.
+    await relay.tick();
+    expect(failFinish).toBe(90);
+    expect(fake.chatResults).toEqual([]);
   });
 });

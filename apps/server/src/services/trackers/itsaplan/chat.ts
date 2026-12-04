@@ -14,6 +14,7 @@ import { errorMessage, ServiceError } from "../../errors";
 import { finalAssistantMessage } from "../../orchestration/asks";
 import type { OrchestrationRole } from "../../orchestration/role-sessions";
 import type { TrackerRegistry } from "../registry";
+import { ItsaplanRateLimitError } from "./client";
 import { ItsaplanUnreadableError } from "./connection";
 import type { ItsaplanChatEvent, ItsaplanTracker } from "./tracker";
 
@@ -96,6 +97,8 @@ interface AgentState {
 export class ItsaplanChatRelay {
   private readonly agents = new Map<string, AgentState>();
   private readonly chats = new Map<string, Chat>();
+  /** itsaplan's rate limit per base URL (epoch ms): no chat calls until then (NFR-2). */
+  private readonly limitedUntil = new Map<string, number>();
   private unsubscribe: (() => void) | null = null;
   /** Set by `stop()`: no new claims, and a claim that resolves late is not acted on. */
   private stopped = false;
@@ -130,7 +133,7 @@ export class ItsaplanChatRelay {
     for (const [key, project] of this.mapped()) {
       const state = this.agents.get(key) ?? newState();
       this.agents.set(key, state);
-      if (state.refused || state.claiming || now < state.nextAt) continue;
+      if (state.refused || state.claiming || now < state.nextAt || this.limited(project)) continue;
       // Not awaited: itsaplan holds the claim until a message comes, and the tick goes on.
       void this.claimFor(project);
     }
@@ -193,6 +196,11 @@ export class ItsaplanChatRelay {
         state.refused = true;
         return;
       }
+      if (error instanceof ItsaplanRateLimitError) {
+        // Not a failure: wait out the limit, then claim again.
+        this.limit(project, error);
+        return;
+      }
       state.failures++;
       state.nextAt = this.now() + Math.min(interval * 2 ** (state.failures - 1), MAX_BACKOFF_MS);
       this.deps.log?.(`itsaplan: claiming chat messages failed: ${errorMessage(error)}`);
@@ -203,7 +211,7 @@ export class ItsaplanChatRelay {
 
   /** Take `chat` one step on: ask the actor, keep the answer leased, or post the reply. */
   private async step(chat: Chat): Promise<void> {
-    if (chat.busy) return;
+    if (chat.busy || this.limited(chat.project)) return;
     chat.busy = true;
     const tracker = this.deps.tracker();
     try {
@@ -235,6 +243,8 @@ export class ItsaplanChatRelay {
       }
       chat.failures = 0;
     } catch (error) {
+      // A rate limit is waited out, not counted: a short limit must not lose the answer.
+      if (error instanceof ItsaplanRateLimitError) return this.limit(chat.project, error);
       chat.failures++;
       const reason = errorMessage(error);
       this.deps.log?.(`itsaplan: chat ${chat.id}: ${reason}`);
@@ -266,6 +276,17 @@ export class ItsaplanChatRelay {
     const fallback = own.find((p) => p.id === defaultId);
     if (fallback) return { role: "pm", projectId: fallback.id };
     return { role: "orchestrator", projectId: null };
+  }
+
+  /** Whether itsaplan's rate limit for `project`'s base URL is still in force. */
+  private limited(project: Project): boolean {
+    const until = this.limitedUntil.get(baseUrlOf(project));
+    return until !== undefined && until > this.now();
+  }
+
+  private limit(project: Project, error: ItsaplanRateLimitError): void {
+    this.limitedUntil.set(baseUrlOf(project), error.resetAt);
+    this.deps.log?.(`itsaplan: chat relay waits: ${error.message}`);
   }
 
   private drop(chat: Chat, why: string | null): void {
@@ -327,6 +348,10 @@ function agentKey(project: Project): string {
   const tracker = project.tracker;
   if (tracker?.kind !== "itsaplan") return "";
   return `${tracker.baseUrl}#${tracker.identity.itsaplanUserId}`;
+}
+
+function baseUrlOf(project: Project): string {
+  return project.tracker?.kind === "itsaplan" ? project.tracker.baseUrl : "";
 }
 
 function chatKey(project: Project, messageId: number): string {
