@@ -87,6 +87,26 @@ describe("toGithubError", () => {
     expect(githubRefused(error)).toBe(false);
   });
 
+  it.each([
+    ["30", 30_000],
+    ["99999999", 15 * 60_000],
+    ["0", 1_000],
+    ["Infinity", 60_000],
+    ["-5", 60_000],
+    ["soon", 60_000],
+  ])("bounds a 429's retry-after of %s to %i ms", async (retryAfter, waitMs) => {
+    const { error, before, after } = await mapped(
+      429,
+      { message: "Too many requests" },
+      { "retry-after": retryAfter },
+    );
+    expect(error).toBeInstanceOf(GithubRateLimitError);
+    expect(error.message).toContain("rate limit");
+    const { resetAt } = error as GithubRateLimitError;
+    expect(resetAt).toBeGreaterThanOrEqual(before + waitMs);
+    expect(resetAt).toBeLessThanOrEqual(after + waitMs);
+  });
+
   it("waits for the primary limit's reset when it is used up", async () => {
     const reset = Math.floor(Date.now() / 1000) + 600;
     const { error } = await mapped(
