@@ -20,8 +20,12 @@ import { HeldFollowUp } from "./factory-follow-ups";
 export const WorkType = z.enum(["bug", "feature", "docs"]);
 export type WorkType = z.infer<typeof WorkType>;
 
-/** Who decided the type: a GitHub label, the utility model, keywords, the scout or a person. */
+/**
+ * Who decided the type: the tracker's issue type, a label, the utility model, keywords, the scout
+ * or a person.
+ */
 export const ClassifiedBy = z.enum([
+  "type",
   "label",
   "model",
   "heuristic",

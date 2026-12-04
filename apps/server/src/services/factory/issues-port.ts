@@ -1,4 +1,9 @@
-import type { GitHubIssueRef, GithubIssue, Project } from "@codeden/contracts";
+import {
+  type GitHubIssueRef,
+  type GithubIssue,
+  type Project,
+  trackerOptions,
+} from "@codeden/contracts";
 import { conflict } from "../errors";
 import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
@@ -190,9 +195,12 @@ export class TrackerFactoryIssues implements FactoryIssues {
   ): Promise<void> {
     const t = this.tracker(projectId);
     if (!t?.tracker.capabilities.labels) return;
-    await t.tracker.setLabels(t.project, this.ref(projectId, number), change, {
-      missing: "create",
-    });
+    // A project set to skip missing labels (FR-F1) gets none created: the factory keeps the type
+    // in its own item state.
+    const missing = t.tracker.capabilities.createLabels
+      ? trackerOptions(t.project.tracker).missingLabels
+      : "skip";
+    await t.tracker.setLabels(t.project, this.ref(projectId, number), change, { missing });
   }
 
   private tracker(projectId: string): { project: Project; tracker: IssueTracker } | null {
