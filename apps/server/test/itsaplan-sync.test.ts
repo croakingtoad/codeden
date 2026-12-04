@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
-import { Project } from "@codeden/contracts";
+import { Project, type TrackerIssue } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { ServiceError } from "../src/services/errors";
 import { ItsaplanRateLimitError } from "../src/services/trackers/itsaplan/client";
+import { RECONCILE_INTERVAL_MS } from "../src/services/trackers/itsaplan/deletions";
 import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
 import {
   ISSUE_READ_CONCURRENCY,
@@ -68,6 +69,8 @@ class FakeItsaplan {
   quota = Number.POSITIVE_INFINITY;
   /** The calls refused with a 429. */
   readonly limited: string[] = [];
+  /** An error the single-issue read (`/issues/:id`) answers instead, by id. */
+  readonly readErrors = new Map<number, Error>();
 
   issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
     this.issues = this.issues.filter((i) => i.id !== id);
@@ -109,6 +112,8 @@ class FakeItsaplan {
     if (byNumber) return this.issues.find((i) => i.sequenceNumber === Number(byNumber[1]));
     const byId = /^\/issues\/(\d+)$/.exec(path);
     if (byId) {
+      const error = this.readErrors.get(Number(byId[1]));
+      if (error) throw error;
       const found = this.issues.find((i) => i.id === Number(byId[1]));
       if (!found) throw new ServiceError(404, "itsaplan_not_found", "not found");
       return found;
@@ -178,6 +183,8 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      numbers: { "1": 1 },
+      reconciledAt: expect.any(String),
       stateTypes: true,
     });
   });
@@ -493,6 +500,8 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      numbers: { "1": 1 },
+      reconciledAt: expect.any(String),
       stateTypes: true,
     });
     expect(warnings).toHaveLength(1);
@@ -580,5 +589,144 @@ describe("ItsaplanSync.newComments", () => {
     fake.comments.set(1, [c(21, 5), c(23, 3), c(22, 3), c(20, 1)]);
     const listed = await sync.newComments(project, { number: 1, key: "CDEN-1" }, 0);
     expect(listed.map((comment) => comment.id)).toEqual([20, 22, 23, 21]);
+  });
+});
+
+describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
+  const START = Date.parse("2026-12-04T09:00:00.000Z");
+
+  /** A sync over the fake with a clock and a projection the results are applied to. */
+  function setupStored() {
+    const fake = new FakeItsaplan();
+    const clock = { now: START };
+    const stored = new Map<number, TrackerIssue>();
+    const sync = new ItsaplanSync({
+      client: fake,
+      webBaseUrl: "https://plan.example.com",
+      storedIssue: (projectId, number) =>
+        projectId === project.id ? stored.get(number) : undefined,
+      now: () => clock.now,
+    });
+    let cursor: string | null = null;
+    const run = async () => {
+      const result = await sync.sync(project, cursor);
+      for (const issue of result.issues) stored.set(issue.number, issue);
+      cursor = result.cursor;
+      return result;
+    };
+    return { fake, clock, stored, run };
+  }
+
+  it("reports a deleted issue closed at the next sync when its marker moved", async () => {
+    const { fake, clock, stored, run } = setupStored();
+    fake.issue(1, { updatedAt: T1, title: "Keep me" });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    expect(stored.get(2)?.state).toBe("open");
+
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.issueRevs.set(2, "9");
+    fake.rev = "2";
+    clock.now += 60_000;
+    const gone = await run();
+    expect(gone.issues).toMatchObject([
+      {
+        key: "CDEN-2",
+        state: "closed",
+        stateReason: "not_planned",
+        closedAt: "2026-12-04T09:01:00.000Z",
+      },
+    ]);
+    expect(stored.get(1)).toMatchObject({ state: "open", title: "Keep me" });
+    const next = JSON.parse(gone.cursor ?? "");
+    expect(next.issueRevs).toEqual({ "1": "0" });
+    expect(next.numbers).toEqual({ "1": 1 });
+  });
+
+  it("finds a deletion that moved no issue marker by an occasional full listing", async () => {
+    const { fake, clock, stored, run } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+
+    // Within the interval a board change costs no full listing, so the deletion waits.
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.rev = "2";
+    clock.now += RECONCILE_INTERVAL_MS - 1;
+    fake.calls.length = 0;
+    const early = await run();
+    expect(early.issues).toEqual([]);
+    expect(fake.listCalls()).toHaveLength(1);
+    expect(stored.get(2)?.state).toBe("open");
+
+    fake.rev = "3";
+    clock.now += 1;
+    fake.calls.length = 0;
+    const late = await run();
+    expect(late.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-2", "closed"]]);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([T1, undefined]);
+    expect(fake.calls.filter((c) => c.path === "/issues/2")).toHaveLength(1);
+    expect(stored.get(2)?.state).toBe("closed");
+    expect(JSON.parse(late.cursor ?? "")).toMatchObject({
+      issueRevs: { "1": "0" },
+      reconciledAt: new Date(clock.now).toISOString(),
+    });
+
+    // Reported once: the next check finds nothing.
+    fake.rev = "4";
+    clock.now += RECONCILE_INTERVAL_MS;
+    expect((await run()).issues).toEqual([]);
+  });
+
+  it.each([
+    ["a 5xx", new ServiceError(502, "itsaplan_error", "itsaplan answered 502")],
+    [
+      "a timeout",
+      new ServiceError(502, "itsaplan_unreachable", "itsaplan did not answer within 30 s"),
+    ],
+    ["a 429", new ItsaplanRateLimitError(Date.parse(T2))],
+  ])("keeps the issue when its read answers %s", async (_, error) => {
+    const { fake, clock, stored, run } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    await run();
+    const before = stored.get(1);
+
+    // Gone from the listing and its marker moved, but the read isn't a definite 404.
+    fake.issues = [];
+    fake.issueRevs.set(1, "9");
+    fake.readErrors.set(1, error);
+    fake.rev = "2";
+    clock.now += RECONCILE_INTERVAL_MS;
+    await expect(run()).rejects.toBe(error);
+    expect(stored.get(1)).toEqual(before);
+
+    // Through the full listing alone (the marker didn't move) it is kept as well.
+    fake.issueRevs.delete(1);
+    await expect(run()).rejects.toBe(error);
+    expect(stored.get(1)).toEqual(before);
+
+    // Once the read answers 404 it is reported closed.
+    fake.readErrors.delete(1);
+    const gone = await run();
+    expect(gone.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+  });
+
+  it("keeps the CDEN-99 behaviour for an issue archived and then deleted", async () => {
+    const { fake, clock, stored, run } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    await run();
+    fake.issue(1, { updatedAt: T1, archivedAt: T2 });
+    fake.rev = "2";
+    const archived = await run();
+    expect(archived.issues).toMatchObject([{ key: "CDEN-1", state: "closed", closedAt: T2 }]);
+
+    fake.issues = [];
+    fake.issueRevs.set(1, "9");
+    fake.rev = "3";
+    clock.now += RECONCILE_INTERVAL_MS;
+    const gone = await run();
+    expect(gone.issues).toEqual([]);
+    expect(JSON.parse(gone.cursor ?? "")).toMatchObject({ archived: [], issueRevs: {} });
+    expect(stored.get(1)).toMatchObject({ state: "closed", closedAt: T2 });
   });
 });

@@ -10,6 +10,7 @@ import { ServiceError } from "../../errors";
 import { isCodedenComment, withoutMarker } from "../github/issues";
 import type { TrackerCursor, TrackerRef, TrackerSyncResult } from "../types";
 import type { ItsaplanClient } from "./client";
+import { dropDeleted, reconcileDue, unlisted } from "./deletions";
 import { ItsaplanIssueReads } from "./issue-reads";
 import { ItsaplanCycles } from "./lifecycle";
 import {
@@ -55,6 +56,10 @@ const ItsaplanCursor = z.object({
    * before CDEN-39 (those issues are read again as they change).
    */
   issueRevs: z.record(z.string(), z.string()).optional(),
+  /** The number of each watched open issue, by id, to report it once deleted (CDEN-105). */
+  numbers: z.record(z.string(), z.number().int()).optional(),
+  /** When the open issues were last checked against a full listing (CDEN-105). */
+  reconciledAt: z.string().optional(),
   /**
    * Set once a listing has given every stored issue its column's stateType. Absent in cursors
    * written before CDEN-241: their issues were stored without one, so the next sync lists them all
@@ -72,6 +77,10 @@ export interface ItsaplanSyncDeps {
   typeOverridesOf?: (project: Project) => Record<string, TrackerIssueType> | undefined;
   /** Server-side warnings (stderr by default). */
   warn?: (message: string) => void;
+  /** The issue as the projection stores it, to report it closed once deleted (CDEN-105). */
+  storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
+  /** The clock (ms), for the deleted-issue check's interval. */
+  now?: () => number;
 }
 
 export class ItsaplanSync {
@@ -186,13 +195,37 @@ export class ItsaplanSync {
     const issues = listed.map((raw, i) => TrackerIssue.parse(toTrackerIssue(raw, ctx, extras[i])));
     // Only open issues are watched for link and checklist changes.
     for (const raw of listed) if (!isOpen(map, raw)) delete revs[raw.id];
-    for (const id of moved) if (!listed.some((raw) => raw.id === id)) delete revs[id];
+    // A moved open issue whose read answered 404 was deleted (CDEN-105).
+    const gone = moved.filter((id) => !listed.some((raw) => raw.id === id));
+    const now = this.deps.now?.() ?? Date.now();
+    const reconcile = prev !== null && reconcileDue(prev.reconciledAt, now);
+    if (reconcile) {
+      const all = await this.listSince(key, positionOf(null));
+      const watched = Object.keys(revs)
+        .map(Number)
+        .filter((id) => !seen.has(id));
+      gone.push(...(await unlisted(watched, all.listed, gone, (id) => this.reads.detail(id))));
+    }
+    const numbers: Record<string, number> = {};
+    for (const raw of listed) if (isOpen(map, raw)) numbers[raw.id] = raw.sequenceNumber;
+    for (const id of Object.keys(revs)) {
+      const number = numbers[id] ?? prev?.numbers?.[id] ?? this.numberOf(key, id);
+      if (number !== undefined) numbers[id] = number;
+    }
+    const at = new Date(now).toISOString();
+    const deleted = dropDeleted(gone, revs, numbers, at, (number) => {
+      this.ids.delete(`${key}#${number}`);
+      return this.deps.storedIssue?.(project.id, number);
+    });
+    issues.push(...deleted);
     const next: ItsaplanCursor = {
       rev: relist?.rev ?? rev,
       updatedAt,
       ids,
       archived: archive.ids,
       issueRevs: revs,
+      numbers,
+      reconciledAt: reconcile || !prev ? at : prev.reconciledAt,
       stateTypes: true,
     };
     if (relist) this.relists.delete(key);
@@ -349,6 +382,15 @@ export class ItsaplanSync {
       else ids.delete(raw.id);
     }
     return { changed, ids: [...ids].sort((a, b) => a - b) };
+  }
+
+  /** An issue's number from the listings this process saw, for cursors without `numbers`. */
+  private numberOf(key: string, id: string): number | undefined {
+    for (const [ref, known] of this.ids) {
+      if (known === Number(id) && ref.startsWith(`${key}#`))
+        return Number(ref.slice(key.length + 1));
+    }
+    return undefined;
   }
 
   private async issueId(key: string, number: number): Promise<number> {

@@ -76,6 +76,11 @@ export interface ItsaplanTrackerDeps {
    * more (untracked, switched, archived). Without it nothing is dropped.
    */
   projects?: () => Project[];
+  /**
+   * The issue as the projection stores it, so a deleted itsaplan issue is reported closed
+   * (CDEN-105). Without it a deletion is noticed but not reported.
+   */
+  storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -307,7 +312,14 @@ export class ItsaplanTracker implements IssueTracker {
         fetch: this.deps.fetch,
         guard: () => this.checkUrl(baseUrl),
       });
-      entry = { client, sync: new ItsaplanSync({ client, webBaseUrl: baseUrl }) };
+      entry = {
+        client,
+        sync: new ItsaplanSync({
+          client,
+          webBaseUrl: baseUrl,
+          storedIssue: this.deps.storedIssue,
+        }),
+      };
       this.clients.set(baseUrl, entry);
     }
     return entry;
