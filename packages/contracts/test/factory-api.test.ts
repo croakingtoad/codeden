@@ -319,6 +319,18 @@ describe("factory API contracts (§10.1)", () => {
     expect(event.type).toBe("factory.item.updated");
   });
 
+  it("round-trips why the lifecycle scheduler holds a queued item back (CDEN-49)", () => {
+    const held: FactoryItem = {
+      ...item,
+      ineligible: [{ code: "blocked", text: "waiting on CDEN-7", keys: ["CDEN-7"] }],
+    };
+    expect(FactoryItem.parse(JSON.parse(JSON.stringify(held)))).toEqual(held);
+    expect(FactoryItem.parse(item).ineligible).toBeUndefined();
+    expect(
+      FactoryItem.safeParse({ ...item, ineligible: [{ code: "later", text: "x" }] }).success,
+    ).toBe(false);
+  });
+
   it("round-trips how the merge queue merged an item and the fast-merge hold (#301)", () => {
     for (const mergePath of ["current", "fast", "retested"] as const) {
       const merged = { ...item, stage: "watching" as const, mergeSha: "abc1234", mergePath };

@@ -492,6 +492,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     codeHost: factoryCodeHost,
     complete: (job, system, prompt) => utility.complete(job, system, prompt),
     archiveSession: (id) => worktreeCleanup.archive(id),
+    eligibility: (project) => trackerScheduler.eligibility(project),
     options: opts.factory,
     log: opts.log,
   });

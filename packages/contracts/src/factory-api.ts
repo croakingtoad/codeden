@@ -30,6 +30,7 @@ import {
   SpotCheck,
   SpotCheckPercent,
 } from "./factory-spot-checks";
+import { LeafIneligibleReason } from "./lifecycle-scheduler";
 
 /**
  * The factory loop of software-factory and dark-factory projects (§10.1): work items, merge
@@ -274,6 +275,12 @@ export const FactoryItem = z.object({
   rebuiltFrom: GitHubPrRef.nullable().default(null),
   /** Last thing the loop noted about it (waiting on a conflict, merge budget, ...). */
   note: z.string().nullable(),
+  /**
+   * Why the lifecycle scheduler holds this queued item back (FR-F2): "waiting on CDEN-7", "next
+   * cycle (Cycle 4)". Set only on queued items of a tracker with a lifecycle whose leaf is not
+   * eligible; absent when it is eligible, once it starts, and on GitHub projects (NFR-3).
+   */
+  ineligible: z.array(LeafIneligibleReason).optional(),
   mergeSha: z.string().nullable(),
   /**
    * How the merge queue merged it (see `MergePath`); null until the factory merges it, and for

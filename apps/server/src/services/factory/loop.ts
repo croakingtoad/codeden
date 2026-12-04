@@ -20,7 +20,7 @@ import { settleLateStarts } from "./late-start";
 import { briefLessons } from "./lessons";
 import { openPrFiles, scheduleOrder } from "./overlap";
 import { advanceOwned } from "./owned";
-import { budgetExceeded, localDay, mayBuild, queueOrder } from "./policy";
+import { budgetExceeded, localDay, mayBuild, rankedQueueOrder } from "./policy";
 import { advanceBuilding, advanceWatching, inMergeOrder } from "./progress";
 import { advanceQueue } from "./queue-pass";
 import { closeReplacedPrs } from "./rebuild";
@@ -245,6 +245,19 @@ function scheduleNote(ctx: FactoryContext, itemId: string, note: string | null):
   );
 }
 
+/** Record why the lifecycle scheduler holds a queued item back, or clear it (undefined). */
+function markIneligible(
+  ctx: FactoryContext,
+  itemId: string,
+  reasons: FactoryItem["ineligible"],
+): void {
+  ctx.store.updateItem(
+    itemId,
+    ({ ineligible: _, ...i }) => (reasons?.length ? { ...i, ineligible: reasons } : i),
+    { touch: false },
+  );
+}
+
 /** While auto-merge is on: merges today plus work in flight stay under the daily merge cap. */
 function underMergeCap(
   ctx: FactoryContext,
@@ -277,11 +290,23 @@ async function assignAgents(
 ) {
   const wip = wipOf(ctx, project, loop);
   let building = unopenedBuilds(ctx, project.id);
+  const verdicts = ctx.eligibility?.(project) ?? null;
+  const verdictOf = (i: FactoryItem) =>
+    verdicts && i.source === "issue" && i.issue ? verdicts.get(i.issue.number) : undefined;
   const queued = ctx.store
     .items(project.id, ["backlog"])
     // A held item stays parked until its issue is released (`hold.ts`).
-    .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i));
-  const queue = scheduleOrder(queued.sort(queueOrder), openPrFiles(ctx, project));
+    .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i))
+    // A leaf the lifecycle scheduler holds back waits, saying why (FR-F2); work that finishes
+    // open work is never held back by it.
+    .filter((i) => {
+      const verdict = verdictOf(i);
+      const held = verdict && !verdict.eligible && !finishesOpenWork(ctx, i);
+      markIneligible(ctx, i.id, held ? verdict.reasons : undefined);
+      return !held;
+    });
+  const order = rankedQueueOrder((i: FactoryItem) => verdictOf(i)?.rank);
+  const queue = scheduleOrder(queued.sort(order), openPrFiles(ctx, project));
   const vision = visionOf(project).text;
   let full = false;
   for (const { item, overlap } of queue) {

@@ -126,6 +126,8 @@ export interface FactoryServiceDeps {
   complete?: (job: string, system: string, prompt: string) => Promise<string | null>;
   /** The session archive path (`WorktreeCleanup.archive`): hides it and removes its worktree. */
   archiveSession: (sessionId: string) => Promise<unknown>;
+  /** The lifecycle scheduler's verdicts (`LifecycleScheduler.eligibility`), see `FactoryContext`. */
+  eligibility?: FactoryContext["eligibility"];
   options?: FactoryOptions;
   log?: (message: string) => void;
 }
@@ -192,6 +194,7 @@ export class FactoryService {
       exec: deps.exec,
       complete: deps.complete ?? (async () => null),
       archiveSessions: (ids) => this.archiver.push(ids),
+      eligibility: deps.eligibility,
       slots: new SlotBoard(),
       prFiles: new PrFiles(),
       upToDateRequired: new Set(),
@@ -929,6 +932,10 @@ export class FactoryService {
       } else if (e.type === "session.updated") {
         const { session } = e.payload as { session: Session };
         if (session.projectId && isFactorySession(session)) this.soon(session.projectId);
+      } else if (e.type === "issue.unblocked") {
+        // A leaf became eligible (FR-F3): intake picks it up now, not at the next interval.
+        const { issue } = e.payload as { issue?: { projectId?: string } };
+        if (issue?.projectId && this.inFactoryMode(issue.projectId)) this.soon(issue.projectId);
       } else if (e.type.startsWith("pr.")) {
         const { pr } = e.payload as { pr: { projectId: string } };
         if (this.inFactoryMode(pr.projectId)) this.soon(pr.projectId);

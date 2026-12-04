@@ -68,6 +68,18 @@ export function queueOrder(
   );
 }
 
+/**
+ * `queueOrder` with the lifecycle scheduler's rank (FR-F3: tracker priority, parent order, age)
+ * first within a tier. Items without a rank (no lifecycle, no issue) keep `queueOrder` after the
+ * ranked ones.
+ */
+export function rankedQueueOrder<T extends Pick<FactoryItem, "source" | "score" | "createdAt">>(
+  rank: (item: T) => number | null | undefined,
+): (a: T, b: T) => number {
+  const r = (i: T) => rank(i) ?? Number.MAX_SAFE_INTEGER;
+  return (a, b) => QUEUE_TIER[a.source] - QUEUE_TIER[b.source] || r(a) - r(b) || queueOrder(a, b);
+}
+
 /** Free session slots under `maxConcurrentSessions`. */
 export function freeSlots(activeSessions: number, limits: FactoryLimits): number {
   return Math.max(0, limits.maxConcurrentSessions - activeSessions);
