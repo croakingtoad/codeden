@@ -157,6 +157,79 @@ describe("resuming a breakdown approval (CDEN-67)", () => {
     expect(t.fake.links.some((l) => l.from === theirs.id || l.to === theirs.id)).toBe(false);
   });
 
+  /**
+   * Approve; the tracker creates the "UI" child, then the call fails. A person strips its mark and
+   * the child is dated `offsetMs` from the approval (CDEN-267, CDEN-268). Optionally a person's own
+   * older "UI" sits under the epic too.
+   */
+  async function stopWithUnmarkedUi(offsetMs: number, withTheirs = false) {
+    const { issue, key } = t.epic();
+    const theirs = withTheirs ? t.fake.addIssue({ title: "UI", description: "Theirs." }) : null;
+    if (theirs) theirs.parentId = issue.id;
+    await t.propose(issue.sequenceNumber, THREE);
+    const create = t.tracker.createIssue.bind(t.tracker);
+    let calls = 0;
+    vi.spyOn(t.tracker, "createIssue").mockImplementation(async (...args) => {
+      const made = await create(...args);
+      calls += 1;
+      if (calls === 3) throw new Error("itsaplan answered 503");
+      return made;
+    });
+    await expect(
+      decideBreakdown(t.services, t.project.id, key, { decision: "approve", revision: 1 }),
+    ).rejects.toBeInstanceOf(ServiceError);
+    vi.restoreAllMocks();
+    const at = decisionOf(key)?.at ?? "";
+    const ours = t.children(issue.id).find((c) => c.title === "UI" && c.id !== theirs?.id);
+    if (!ours || !at) throw new Error("no UI child or approval");
+    ours.description = "";
+    ours.createdAt = new Date(Date.parse(at) + offsetMs).toISOString();
+    if (theirs) theirs.createdAt = new Date(Date.parse(at) - 60 * 60_000).toISOString();
+    return { issue, key, ours, theirs };
+  }
+
+  it("claims CodeDen's unmarked UI over a person's older one with the same title (CDEN-268)", async () => {
+    t = createBreakdownEnv();
+    const { issue, key, ours, theirs } = await stopWithUnmarkedUi(1000, true);
+    if (!theirs) throw new Error("no person's issue");
+    const create = vi.spyOn(t.tracker, "createIssue");
+    await decideBreakdown(t.services, t.project.id, key, { decision: "resume", revision: 1 });
+    expect(create).not.toHaveBeenCalled();
+    expect(t.children(issue.id).filter((c) => c.title === "UI")).toHaveLength(2);
+    expect(decisionOf(key)?.createdKeys).toContain(keyOf(ours.sequenceNumber));
+    expect(decisionOf(key)?.createdKeys).not.toContain(keyOf(theirs.sequenceNumber));
+    expect(t.fake.links.some((l) => l.from === theirs.id || l.to === theirs.id)).toBe(false);
+  });
+
+  it("never claims by title a child with no createdAt (CDEN-268)", async () => {
+    t = createBreakdownEnv();
+    const { issue, key, ours } = await stopWithUnmarkedUi(1000);
+    const get = t.tracker.getIssue.bind(t.tracker);
+    vi.spyOn(t.tracker, "getIssue").mockImplementation(async (...args) => {
+      const found = await get(...args);
+      return found.key === keyOf(ours.sequenceNumber) ? { ...found, createdAt: null } : found;
+    });
+    const create = vi.spyOn(t.tracker, "createIssue");
+    await decideBreakdown(t.services, t.project.id, key, { decision: "resume", revision: 1 });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[1].title).toBe("UI");
+    expect(t.children(issue.id).filter((c) => c.title === "UI")).toHaveLength(2);
+    expect(decisionOf(key)?.createdKeys).not.toContain(keyOf(ours.sequenceNumber));
+  });
+
+  it.each([
+    ["claims a child dated up to 2 minutes before the approval", -2 * 60_000, 0],
+    ["does not claim one dated further back", -2 * 60_000 - 1000, 1],
+  ])("tolerates tracker clock lag (CDEN-267): %s", async (_name, offsetMs, creates) => {
+    t = createBreakdownEnv();
+    const { issue, key, ours } = await stopWithUnmarkedUi(offsetMs);
+    const create = vi.spyOn(t.tracker, "createIssue");
+    await decideBreakdown(t.services, t.project.id, key, { decision: "resume", revision: 1 });
+    expect(create).toHaveBeenCalledTimes(creates);
+    expect(t.children(issue.id).filter((c) => c.title === "UI")).toHaveLength(1 + creates);
+    expect(decisionOf(key)?.createdKeys?.includes(keyOf(ours.sequenceNumber))).toBe(!creates);
+  });
+
   it("restores a found child's missing wait, and leaves a tracker-stopped approval to a person at startup", async () => {
     t = createBreakdownEnv();
     const { issue, key } = await stopAfterTwo();
