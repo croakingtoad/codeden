@@ -19,12 +19,14 @@ import {
   CheckRow,
   CostValue,
   EarlierSessions,
+  HeldNote,
   InvestigationCard,
   ItemActions,
   SessionLink,
 } from "@/components/factory/item-parts";
 import {
   CHECK_LABEL,
+  heldText,
   SOURCE_LABEL,
   STAGE_LABEL,
   stepLabel,
@@ -155,7 +157,8 @@ export function FactoryItemPage({ projectId, itemId }: { projectId: string; item
             <StatusDot tone={stage.tone} /> {stage.label}
             {item.type && (
               <span className="text-muted-foreground">
-                · {TYPE_LABEL[item.type]} pipeline · {stepLabel(step, item.type)}
+                · {TYPE_LABEL[item.type]} pipeline ·{" "}
+                {heldText(item) ? "Held back" : stepLabel(step, item.type)}
               </span>
             )}
           </span>
@@ -164,6 +167,7 @@ export function FactoryItemPage({ projectId, itemId }: { projectId: string; item
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-6 py-6 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="min-w-0 space-y-5">
+            <HeldNote item={item} />
             {(item.reason || item.note) && item.trust !== "untrusted" && (
               <div className="rounded-lg border border-status-waiting/30 bg-status-waiting/[0.06] px-3 py-2 text-2xs">
                 {item.reason ?? item.note}
