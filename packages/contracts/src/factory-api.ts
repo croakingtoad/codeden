@@ -798,6 +798,12 @@ export const FactoryWorkItem = z.object({
   attempts: z.int().nonnegative().default(0),
   reason: z.string().nullable(),
   note: z.string().nullable(),
+  /**
+   * Why the lifecycle scheduler holds this queued item back (`FactoryItem.ineligible`, FR-F2),
+   * for the board's "waiting on CDEN-7" / "next cycle". Absent when it is eligible, once it
+   * starts, and on GitHub projects (NFR-3).
+   */
+  ineligible: z.array(LeafIneligibleReason).optional(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */
   failureKind: FactoryFailureKind.nullable().default(null),
   /** When it entered its current pipeline step; null when unknown (use `updatedAt`). */

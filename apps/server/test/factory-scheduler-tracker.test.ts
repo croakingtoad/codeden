@@ -60,6 +60,11 @@ function issue(title: string, fields: Partial<GithubIssue> = {}): GithubIssue {
 const tick = () => env.factory.tick(env.project.id);
 const byIssue = (number: number) =>
   env.factory.data.items(env.project.id).find((i) => i.issue?.number === number) as FactoryItem;
+/** The item as the board gets it: the factory status's backlog and in-progress work items. */
+const onBoard = async (number: number) => {
+  const status = await env.factory.status(env.project.id);
+  return [...status.backlog, ...status.inProgress].find((w) => w.issue?.number === number);
+};
 
 describe("factory on the lifecycle scheduler (CDEN-49)", () => {
   it("starts the scheduler's first leaf and says why a blocked leaf waits", async () => {
@@ -80,10 +85,20 @@ describe("factory on the lifecycle scheduler (CDEN-49)", () => {
       ],
     });
 
+    // The board reads the reason from the status backlog; an eligible queued leaf carries none.
+    expect(await onBoard(blocked.number)).toMatchObject({
+      stage: "backlog",
+      ineligible: [{ code: "blocked", text: `waiting on TT-${low.number}` }],
+    });
+    const eligible = await onBoard(low.number);
+    expect(eligible?.stage).toBe("backlog");
+    expect(eligible && "ineligible" in eligible).toBe(false);
+
     // Its blocker closes: the reason goes and it may start.
     low.state = "closed";
     await tick();
     expect(byIssue(blocked.number).ineligible).toBeUndefined();
+    expect((await onBoard(blocked.number))?.ineligible).toBeUndefined();
   });
 
   it("wakes the loop when an issue is unblocked", async () => {
@@ -113,6 +128,9 @@ describe("factory on the lifecycle scheduler (CDEN-49)", () => {
     for (const started of [plain, linked]) {
       expect(byIssue(started.number).stage).toBe("building");
       expect(byIssue(started.number).ineligible).toBeUndefined();
+      const work = await onBoard(started.number);
+      expect(work).toBeDefined();
+      expect(work && "ineligible" in work).toBe(false);
     }
   });
 });

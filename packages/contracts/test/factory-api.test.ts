@@ -761,6 +761,21 @@ describe("factory API contracts (§10.1)", () => {
     });
     expect(FactoryStatus.parse(JSON.parse(JSON.stringify(withChecks)))).toEqual(withChecks);
     expect(withChecks.viewRecent[0]?.checks).toEqual({ passed: 5, failed: 1, total: 8 });
+    // A queued leaf the lifecycle scheduler holds back carries why, for the board (CDEN-49).
+    const held = FactoryStatus.parse({
+      ...status,
+      backlog: [
+        {
+          ...work,
+          stage: "backlog",
+          step: "queued",
+          ineligible: [{ code: "blocked", text: "waiting on CDEN-7", keys: ["CDEN-7"] }],
+        },
+      ],
+    });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(held)))).toEqual(held);
+    expect(held.backlog[0]?.ineligible?.[0]?.text).toBe("waiting on CDEN-7");
+    expect(before.recent[0]?.ineligible).toBeUndefined();
     expect(
       FactoryStatus.safeParse({
         ...status,

@@ -61,6 +61,7 @@ export function workItem(
     attempts: i.attempts,
     reason: i.reason,
     note: i.note,
+    ...(i.ineligible?.length ? { ineligible: i.ineligible } : {}),
     failureKind: i.failureKind,
     stepSince: i.stepSince,
     mergedAt: i.mergedAt,
