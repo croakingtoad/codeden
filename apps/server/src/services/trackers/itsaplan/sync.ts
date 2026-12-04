@@ -126,6 +126,7 @@ export class ItsaplanSync {
     if (prev && prev.rev === rev) return { issues: [], cursor, changed: false };
     // Without a cursor every issue is listed and read: resume the listing a 429 stopped.
     const relist = prev ? undefined : this.relistOf(key);
+    if (relist) relist.rev ??= rev;
 
     // The open issues' markers are read before the listing, and every issue read whole after
     // its marker: a change made in between shows at the next sync.
@@ -166,7 +167,7 @@ export class ItsaplanSync {
     for (const raw of listed) if (!isOpen(map, raw)) delete revs[raw.id];
     for (const id of moved) if (!listed.some((raw) => raw.id === id)) delete revs[id];
     const next: ItsaplanCursor = {
-      rev,
+      rev: relist?.rev ?? rev,
       updatedAt,
       ids,
       archived: archive.ids,

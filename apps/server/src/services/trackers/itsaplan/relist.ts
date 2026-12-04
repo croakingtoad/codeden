@@ -9,6 +9,11 @@ import type { ItsaplanIssue } from "./map";
  * version listed. Kept in memory: the result is still one import, and a restart starts over.
  */
 export class Relist {
+  /**
+   * The board marker read by the first attempt, saved in the cursor: the reads kept from earlier
+   * attempts are older than a later marker, so a change made between attempts shows next sync.
+   */
+  rev: string | null = null;
   /** The listing's position: the last `updatedAt` taken and the ids taken at it. */
   at: string | null = null;
   seenAt = new Set<number>();

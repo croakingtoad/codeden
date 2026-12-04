@@ -420,6 +420,29 @@ describe("ItsaplanSync.sync", () => {
     expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined, at(PAGE_SIZE)]);
   });
 
+  it("saves the first attempt's board marker, so a change between attempts shows (CDEN-269)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    // The project, the marker, the page, the archive, the issue marker and the whole read: the
+    // comment count is refused.
+    fake.quota = 6;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.calls.map((c) => c.path)).toContain("/issues/1");
+
+    // Archived between the attempts, without an update: only the board marker moves.
+    fake.issue(1, { updatedAt: T1, archivedAt: T2 });
+    fake.rev = "2";
+    fake.quota = Number.POSITIVE_INFINITY;
+    const done = await sync.sync(project, null);
+    // The listing reuses attempt one's read, so it imports the issue as it was then...
+    expect(done.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+    expect(JSON.parse(done.cursor ?? "")).toMatchObject({ rev: "1" });
+    // ...and the marker it saved is older than the archive, so the next sync sees it.
+    const next = await sync.sync(project, done.cursor);
+    expect(next.changed).toBe(true);
+    expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+  });
+
   it.each([
     ["not JSON", "{oops"],
     ["an unknown shape", JSON.stringify({ version: 2, position: "abc" })],
