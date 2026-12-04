@@ -171,6 +171,32 @@ describe("agent system prompt", () => {
     for (const bad of NO_MENUS) expect(text).not.toMatch(bad);
   });
 
+  it("names update_checklist only when the tracker has checklists (FR-L9, NFR-3)", () => {
+    const itsaplan: PromptProject = {
+      kind: "github",
+      tracker: {
+        kind: "itsaplan",
+        baseUrl: "https://plan.test",
+        projectKey: "CDEN",
+        identity: { itsaplanUserId: "u1", username: "codeden", actsAs: "pm" },
+        missingLabels: "create",
+      },
+    };
+    // GitHub Issues has no checklists: the prompt is the one from before update_checklist.
+    const plain = codedenSystemPrompt(agent(), github);
+    expect(plain).not.toContain("update_checklist");
+    expect(plain).toBe(agentPrompt(agent(), github));
+    const withChecklists = codedenSystemPrompt(agent(), itsaplan, true);
+    expect(withChecklists).toContain(
+      "- `update_checklist`: before you finish or open the pull request, tick the checklist items (acceptance criteria) of your issue that your work satisfies, and leave the others open.",
+    );
+    // Only that line is added, right after the issue tools.
+    expect(withChecklists.replace(/\n- `update_checklist`[^\n]*/, "")).toBe(
+      codedenSystemPrompt(agent(), itsaplan),
+    );
+    expect(withChecklists).toMatch(/tracker credentials\.\n- `update_checklist`/);
+  });
+
   it("routes each role to its prompt", () => {
     expect(codedenSystemPrompt(agent(), github)).toBe(agentPrompt(agent(), github));
     expect(codedenSystemPrompt(agent({ role: "pm" }), github)).toBe(rolePrompt("pm"));

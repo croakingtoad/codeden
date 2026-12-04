@@ -6,6 +6,7 @@ import {
   type Project,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
+import type { LinkedDocument } from "../trackers/types";
 import { builderWanted, chooseAgent } from "./agent-choice";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, settleClosedIssues } from "./closed-issues";
@@ -313,6 +314,21 @@ async function assignAgents(
 }
 
 /**
+ * The issue's and its ancestors' linked documents for the brief (FR-L10), read here when the brief
+ * is built, never in the sync loop (NFR-2). Empty for a tracker without documents (GitHub). A
+ * failed read is logged and the builder starts without them: the issue and the vision still stand.
+ */
+async function briefDocuments(ctx: FactoryContext, item: FactoryItem): Promise<LinkedDocument[]> {
+  if (!item.issue || !ctx.issues.linkedDocuments) return [];
+  try {
+    return await ctx.issues.linkedDocuments(item.projectId, item.issue.number);
+  } catch (error) {
+    ctx.log?.(`factory: linked documents of ${item.issue.key}: ${errorMessage(error)}`);
+    return [];
+  }
+}
+
+/**
  * Start a builder for a queued item; true when the item is building. Docs items build on the
  * docs builder's provider and model when one is chosen, the rest on the builder's
  * (`agent-choice.ts`); an unavailable provider is skipped, and with none available it waits.
@@ -332,7 +348,8 @@ async function startBuilder(
   const { provider, model } = choice;
   try {
     const lessons = await briefLessons(ctx, item);
-    const res = await ctx.sessions.startBuilder(item, vision, provider, model, lessons);
+    const documents = await briefDocuments(ctx, item);
+    const res = await ctx.sessions.startBuilder(item, vision, provider, model, lessons, documents);
     if (res.status === "conflict") {
       const other = res.existing.map((w) => w.workKey).join(", ");
       ctx.store.updateItem(item.id, (i) => ({

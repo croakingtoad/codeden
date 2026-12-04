@@ -7,6 +7,7 @@ import type {
   WorkType,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
+import { isEpic } from "../trackers/epics";
 import { classifyIssue, TYPE_LABEL } from "./classify";
 import type { FactoryContext } from "./context";
 import { issueHeld, itemHeld } from "./hold";
@@ -53,7 +54,8 @@ export function takenIn(loop: FactoryLoop, issue: GithubIssue): boolean {
  * New issues (opened after the factory was switched on, or labelled for it) become items:
  * trusted ones wait to be classified, untrusted ones are ignored. While the account CodeDen
  * uses on GitHub is unknown, issues by authors not listed by name wait for the next tick
- * rather than being ignored by mistake. A held issue (`hold.ts`) isn't taken in until released.
+ * rather than being ignored by mistake. A held issue (`hold.ts`) isn't taken in until released,
+ * nor an epic (FR-L3: only leaves are built) until all its children are removed.
  */
 export async function intakeIssues(
   ctx: FactoryContext,
@@ -65,7 +67,8 @@ export async function intakeIssues(
   const openIssues = ctx.issues.openIssues(project.id);
   const open = new Set(openIssues.map((i) => i.number));
   const fresh = openIssues.filter(
-    (issue) => !known.has(issue.number) && !issueHeld(issue) && takenIn(loop, issue),
+    (issue) =>
+      !known.has(issue.number) && !issueHeld(issue) && !isEpic(issue) && takenIn(loop, issue),
   );
   const ignored = items.filter((i) => i.stage === "ignored");
   if (fresh.length === 0 && ignored.length === 0) return loop;

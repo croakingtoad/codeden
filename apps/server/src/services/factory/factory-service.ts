@@ -861,6 +861,11 @@ export class FactoryService {
     return recordDecision(this.ctx, { projectId: session.projectId, sessionId: session.id }, req);
   }
 
+  /** A factory decision CodeDen makes for a project itself (a dark factory's breakdown approval). */
+  recordProjectDecision(projectId: string, req: Omit<FactoryDecisionRequest, "needsHuman">) {
+    return recordDecision(this.ctx, { projectId, sessionId: null }, req);
+  }
+
   /** True when nobody answers this session's questions (dark factory PM or factory agent). */
   isUnattended(sessionId: string): boolean {
     return unattendedSession(this.ctx, sessionId) !== undefined;

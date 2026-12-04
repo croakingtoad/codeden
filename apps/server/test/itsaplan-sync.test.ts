@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { Project } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { ServiceError } from "../src/services/errors";
+import { ItsaplanRateLimitError } from "../src/services/trackers/itsaplan/client";
 import type { ItsaplanIssue, ItsaplanProject } from "../src/services/trackers/itsaplan/map";
 import {
   ISSUE_READ_CONCURRENCY,
@@ -55,12 +56,18 @@ interface Comment {
 /** An in-memory itsaplan answering the read routes the sync uses, as the fixtures show them. */
 class FakeItsaplan {
   rev = "1";
+  /** `issue:<id>` markers; "0" (never changed) when absent. */
+  readonly issueRevs = new Map<number, string>();
   issues: ItsaplanIssue[] = [];
   project: ItsaplanProject = structuredClone(projectRaw);
   comments = new Map<number, Comment[]>();
   readonly calls: Array<{ path: string; query?: Query }> = [];
   /** Runs once, just before the next archive read: a change racing the sync. */
   beforeArchivedRead?: () => void;
+  /** Calls answered until the rate limit is hit; every call after that gets a 429. */
+  quota = Number.POSITIVE_INFINITY;
+  /** The calls refused with a 429. */
+  readonly limited: string[] = [];
 
   issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
     this.issues = this.issues.filter((i) => i.id !== id);
@@ -68,13 +75,23 @@ class FakeItsaplan {
   }
 
   readonly get = async <T>(path: string, query?: Query): Promise<T> => {
+    if (this.quota <= 0) {
+      this.limited.push(path);
+      throw new ItsaplanRateLimitError(Date.parse(T2));
+    }
+    this.quota--;
     this.calls.push({ path, query });
     return this.answer(path, query) as T;
   };
 
   private answer(path: string, query: Query = {}): unknown {
     if (path === "/projects/CDEN") return structuredClone(this.project);
-    if (path === "/sync/rev") return { revs: { [String(query.scopes)]: this.rev } };
+    if (path === "/sync/rev") {
+      const scopes = String(query.scopes).split(",");
+      const rev = (scope: string) =>
+        scope.startsWith("issue:") ? (this.issueRevs.get(Number(scope.slice(6))) ?? "0") : this.rev;
+      return { revs: Object.fromEntries(scopes.map((scope) => [scope, rev(scope)])) };
+    }
     if (path === "/projects/CDEN/issues/archived") {
       this.beforeArchivedRead?.();
       this.beforeArchivedRead = undefined;
@@ -160,6 +177,8 @@ describe("ItsaplanSync.sync", () => {
       updatedAt: T1,
       ids: [1],
       archived: [],
+      issueRevs: { "1": "0" },
+      stateTypes: true,
     });
   });
 
@@ -257,7 +276,9 @@ describe("ItsaplanSync.sync", () => {
     fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: T2 });
     fake.rev = "2";
     const raced = await sync.sync(project, first.cursor);
-    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+    // The issue is read whole after the archive read (CDEN-39), so it already shows archived;
+    // the archive list still saw it open, so the next sync reports it again.
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
     fake.rev = "3";
     const next = await sync.sync(project, raced.cursor);
     expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
@@ -273,7 +294,8 @@ describe("ItsaplanSync.sync", () => {
     fake.beforeArchivedRead = () => fake.issue(1, { updatedAt: T2, archivedAt: null });
     fake.rev = "2";
     const raced = await sync.sync(project, first.cursor);
-    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+    // Read whole after the archive read (CDEN-39): already restored.
+    expect(raced.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
     fake.rev = "3";
     const next = await sync.sync(project, raced.cursor);
     expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
@@ -284,13 +306,30 @@ describe("ItsaplanSync.sync", () => {
     fake.issue(1, { updatedAt: T1 });
     fake.issue(2, { updatedAt: T1, archivedAt: T2 });
     // Written before CDEN-99: no archived list, so the archive is all news once.
-    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2] });
+    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2], stateTypes: true });
     fake.rev = "2";
     const upgraded = await sync.sync(project, old);
     expect(upgraded.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-2", "closed"]]);
     expect(JSON.parse(upgraded.cursor ?? "")).toMatchObject({ archived: [2] });
     fake.rev = "3";
     expect((await sync.sync(project, upgraded.cursor)).issues).toEqual([]);
+  });
+
+  it("lists every issue again, once, from a cursor older than CDEN-241", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1, columnId: 46 }); // Backlog
+    fake.issue(2, { updatedAt: T1, columnId: 47 }); // Todo
+    // Written before stored issues carried a stateType; the board marker hasn't moved since.
+    const old = JSON.stringify({ rev: "1", updatedAt: T1, ids: [1, 2], archived: [] });
+    const upgraded = await sync.sync(project, old);
+    expect(fake.listCalls()).toMatchObject([{ updatedFrom: undefined }]);
+    expect(upgraded.issues.map((i) => [i.key, i.stateType])).toEqual([
+      ["CDEN-1", "backlog"],
+      ["CDEN-2", "unstarted"],
+    ]);
+    expect(JSON.parse(upgraded.cursor ?? "")).toMatchObject({ stateTypes: true });
+    // Once is enough: the new cursor is incremental again.
+    expect(await sync.sync(project, upgraded.cursor)).toMatchObject({ issues: [], changed: false });
   });
 
   it("imports archived issues as closed on the first sync, once", async () => {
@@ -339,6 +378,98 @@ describe("ItsaplanSync.sync", () => {
     expect(ISSUE_READ_CONCURRENCY).toBe(4);
   });
 
+  it("goes on from where a 429 stopped a full listing, reading nothing twice (CDEN-262)", async () => {
+    const { fake, sync } = setup();
+    const at = (i: number) => new Date(Date.parse(T1) + i * 1000).toISOString();
+    const total = PAGE_SIZE + 2;
+    for (let i = 1; i <= total; i++) fake.issue(i, { updatedAt: at(i) });
+
+    // The project, the board marker and the first page, then the limit: the second page is refused.
+    fake.quota = 3;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined]);
+
+    // The next window: the listing goes on from the first page's end, not from page one, and the
+    // limit stops it again among the per-issue reads. Reads queued behind the 429 are not sent.
+    fake.calls.length = 0;
+    fake.limited.length = 0;
+    fake.quota = 600;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([at(PAGE_SIZE)]);
+    expect(fake.limited.length).toBeLessThanOrEqual(ISSUE_READ_CONCURRENCY);
+    const reads = fake.calls.filter((c) => c.path.startsWith("/issues/")).map((c) => c.path);
+
+    // The window after: it completes, without reading again what the last attempt read.
+    fake.calls.length = 0;
+    fake.quota = Number.POSITIVE_INFINITY;
+    const result = await sync.sync(project, null);
+    expect(result.issues).toHaveLength(total);
+    expect(new Set(result.issues.map((i) => i.number)).size).toBe(total);
+    expect(JSON.parse(result.cursor ?? "")).toMatchObject({
+      updatedAt: at(total),
+      stateTypes: true,
+    });
+    const rest = fake.calls.filter((c) => c.path.startsWith("/issues/")).map((c) => c.path);
+    expect(rest.filter((path) => reads.includes(path))).toEqual([]);
+    // Every issue read whole, counted and its creator read exactly once over the three attempts.
+    expect(reads.length + rest.length).toBe(3 * total);
+
+    // Done: the next sync without a cursor is a new full listing from page one.
+    fake.calls.length = 0;
+    await sync.sync(project, null);
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined, at(PAGE_SIZE)]);
+  });
+
+  it("saves the first attempt's board marker, so a change between attempts shows (CDEN-269)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    // The project, the marker, the page, the archive, the issue marker and the whole read: the
+    // comment count is refused.
+    fake.quota = 6;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(fake.calls.map((c) => c.path)).toContain("/issues/1");
+
+    // Archived between the attempts, without an update: only the board marker moves.
+    fake.issue(1, { updatedAt: T1, archivedAt: T2 });
+    fake.rev = "2";
+    fake.quota = Number.POSITIVE_INFINITY;
+    const done = await sync.sync(project, null);
+    // The listing reuses attempt one's read, so it imports the issue as it was then...
+    expect(done.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "open"]]);
+    expect(JSON.parse(done.cursor ?? "")).toMatchObject({ rev: "1" });
+    // ...and the marker it saved is older than the archive, so the next sync sees it.
+    const next = await sync.sync(project, done.cursor);
+    expect(next.changed).toBe(true);
+    expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+  });
+
+  it("forgets a project key's kept listing, ids and creators (CDEN-270)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    // As in CDEN-269: the comment count is refused, so the listing is kept with issue 1 read.
+    fake.quota = 6;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(sync.keys()).toEqual(["CDEN"]);
+
+    sync.forget("CDEN");
+    expect(sync.keys()).toEqual([]);
+    // Nothing is resumed: the project and the issue are read again, from page one.
+    fake.calls.length = 0;
+    fake.quota = Number.POSITIVE_INFINITY;
+    const done = await sync.sync(project, null);
+    expect(done.issues.map((i) => i.key)).toEqual(["CDEN-1"]);
+    expect(fake.calls.map((c) => c.path)).toEqual(
+      expect.arrayContaining(["/projects/CDEN", "/issues/1", "/issues/1/feed"]),
+    );
+    expect(sync.keys()).toEqual(["CDEN"]);
+
+    // The creator read is cached until the key is forgotten.
+    sync.forget("CDEN");
+    fake.calls.length = 0;
+    await sync.sync(project, null);
+    expect(fake.calls.filter((c) => c.path === "/issues/1/feed")).toHaveLength(1);
+  });
+
   it.each([
     ["not JSON", "{oops"],
     ["an unknown shape", JSON.stringify({ version: 2, position: "abc" })],
@@ -361,6 +492,8 @@ describe("ItsaplanSync.sync", () => {
       updatedAt: T1,
       ids: [1],
       archived: [],
+      issueRevs: { "1": "0" },
+      stateTypes: true,
     });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/CDEN sync cursor is unreadable/);

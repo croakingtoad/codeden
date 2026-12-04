@@ -66,14 +66,17 @@ export interface PrIssueTracker {
 /** The issue a PR closes, and the tracker that writes and reads its closing keyword. */
 export interface PrClosing {
   ref: TrackerRef;
-  tracker: Pick<IssueTracker, "closingKeywordFor" | "parseClosingRefs">;
+  tracker: Pick<IssueTracker, "closingKeywordFor" | "parseClosingRefs" | "capabilities">;
+  /** The issue's parent (its epic), linked without closing it; trackers with hierarchy only. */
+  parentKey?: string | null;
 }
 
 const SESSION_MARKER = "<!-- codeden:session=";
 
 /**
  * The PR body: the agent's text, the tracker's closing line (`Fixes #N`) unless the text already
- * closes the issue, and a footer naming the CodeDen session.
+ * closes the issue, `Part of <epic>` for a leaf with a parent (never a closing keyword), and a
+ * footer naming the CodeDen session.
  */
 export function pullRequestBody(text: string, closing: PrClosing | null, session: Session): string {
   const parts = [text.trim()];
@@ -81,6 +84,9 @@ export function pullRequestBody(text: string, closing: PrClosing | null, session
     const key = closing.ref.key.toUpperCase();
     const closed = closing.tracker.parseClosingRefs(text).some((k) => k.toUpperCase() === key);
     if (!closed) parts.push(closing.tracker.closingKeywordFor(closing.ref));
+    if (closing.parentKey && closing.tracker.capabilities.hierarchy > 0) {
+      parts.push(`Part of ${closing.parentKey}`);
+    }
   }
   const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
   parts.push(
@@ -168,7 +174,11 @@ export async function createPullRequest(
   const issue = input.issue ?? session.issue?.number ?? null;
   const closing: PrClosing | null =
     issue && issues
-      ? { ref: issueRef(deps.store, issues.project.id, issue), tracker: issues.tracker }
+      ? {
+          ref: issueRef(deps.store, issues.project.id, issue),
+          tracker: issues.tracker,
+          parentKey: deps.store.issue(issues.project.id, issue)?.parentKey ?? null,
+        }
       : null;
   const existing = await deps.client.run(async (octokit) => {
     const res = await octokit.rest.pulls.list({

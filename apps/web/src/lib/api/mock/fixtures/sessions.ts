@@ -1,4 +1,5 @@
 import type { ConflictRecord, InboxItem, Session } from "@codeden/contracts";
+import { BREAKDOWN_EPIC } from "./breakdowns";
 import { ago, gh, makeSession } from "./helpers";
 
 const sf = gh("hearth-co/storefront");
@@ -329,6 +330,23 @@ export const inboxItems: InboxItem[] = [
     projectId: "p-storefront",
     issue: sf.issue(151, "Dark mode for the storefront"),
     createdAt: ago(44),
+  }),
+  inbox({
+    id: "inbox:breakdown:p-notes:NOTES-12",
+    kind: "breakdown_approval",
+    notify: "needs_you",
+    title: "Approve the breakdown of NOTES-12 Tags and search",
+    body: [
+      "Revision 2: 3 children.",
+      "",
+      "1. Store notes as Markdown files with front matter (feature; cycle Foundation)",
+      "2. Full-text search across notes (feature; cycle Search; waits for 1)",
+      "3. Filter search results by tag (task; cycle Search; waits for 1, 2)",
+    ].join("\n"),
+    projectId: "p-notes",
+    issue: BREAKDOWN_EPIC,
+    createdAt: ago(90),
+    updatedAt: ago(26),
   }),
   inbox({
     id: "inbox:factory-spec:fw-14",

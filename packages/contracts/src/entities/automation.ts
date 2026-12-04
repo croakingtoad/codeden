@@ -22,6 +22,9 @@ export const AutomationEventName = z.enum([
   "issue.opened",
   "issue.labeled",
   "issue.commented",
+  "issue.status_changed",
+  "issue.unblocked",
+  "issue.children_completed",
 ]);
 export type AutomationEventName = z.infer<typeof AutomationEventName>;
 

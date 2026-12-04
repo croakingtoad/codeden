@@ -11,6 +11,7 @@ import { errorMessage } from "../errors";
 import type { InboxService } from "../inbox-service";
 import { type IssueKeys, issueRef } from "./refs";
 import type { TrackerRegistry } from "./registry";
+import { type RollupStore, rollupWork } from "./rollups";
 import {
   type IssueTracker,
   type SetStatusOptions,
@@ -27,6 +28,8 @@ export interface StatusMovesDeps {
   /** The issue projection, for the keys of issues known by number. */
   store: IssueKeys;
   inbox: Pick<InboxService, "find" | "put">;
+  /** The issue projection for parent rollups (FR-L6); without it parents don't follow children. */
+  rollups?: RollupStore;
   log?: (message: string) => void;
 }
 
@@ -105,8 +108,8 @@ export class TrackerStatusMoves {
   }
 
   /**
-   * Session and factory events that move an issue; runs after commit, never inside it. Moves for
-   * one issue run one after another, in the order their events arrived (NFR-5): each reads the
+   * Session, factory and lifecycle (parent rollup) events that move an issue; runs after commit,
+   * never inside it. Moves for one issue run one after another, in the order their events arrived (NFR-5): each reads the
    * issue's column and then sets it, so two at once could land out of order (a give-up read
    * before the start it follows was written). Moves for different issues run independently.
    */
@@ -133,6 +136,13 @@ export class TrackerStatusMoves {
   }
 
   private eventWork(e: RawEventEnvelope): EventWork | null {
+    if (this.deps.rollups) {
+      const rollup = rollupWork(e, this, {
+        projects: this.deps.projects,
+        store: this.deps.rollups,
+      });
+      if (rollup) return { issueKey: queueKey(rollup.projectId, rollup), run: rollup.run };
+    }
     if (e.type === "session.created") {
       const { session } = e.payload as { session?: Session };
       if (!session?.projectId || !session.issue) return null;
@@ -197,7 +207,7 @@ interface EventWork {
  * One issue of a project. The number, not the key: an event's `IssueRef` may lack the key (it is
  * resolved from the projection later), and the number names the same issue in the project.
  */
-function queueKey(projectId: string, issue: IssueRef): string {
+function queueKey(projectId: string, issue: Pick<IssueRef, "number">): string {
   return `${projectId}#${issue.number}`;
 }
 

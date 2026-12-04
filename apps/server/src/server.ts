@@ -42,6 +42,7 @@ import { SearchBackfill } from "./services/search/backfill";
 import { createSecretStore, MemorySecretStore, type SecretStore } from "./services/secrets";
 import { sessionWorkdir } from "./services/sessions/workdir";
 import type { Locate } from "./services/setup/tool-lookup";
+import { resumeInterruptedApprovals } from "./services/trackers/breakdown-approval";
 import type { UtilityService } from "./services/utility";
 import { SettingsStore } from "./settings-store";
 
@@ -286,6 +287,9 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
   services.statusMoves.start();
   services.itsaplanDispatch.start();
   services.itsaplanChat.start();
+  services.trackerScheduler.start();
+  // Breakdown approvals the last stop cut short create their missing children (CDEN-67).
+  resumeInterruptedApprovals(services, log).catch((e) => log(`breakdown resume: ${e}`));
   // Also shows the images of tool calls stored while the server stopped mid-copy.
   void services.generatedImages.start();
   services.prFeedback.start();
@@ -457,6 +461,7 @@ export async function startServer(opts: StartServerOptions): Promise<RunningServ
       services.itsaplanDispatch.stop();
       services.itsaplanChat.stop();
       services.itsaplanRunner.stop();
+      services.trackerScheduler.stop();
       services.generatedImages.stop();
       services.prFeedback.stop();
       services.autoRetry.stop();

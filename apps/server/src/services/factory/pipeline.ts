@@ -6,6 +6,7 @@ import type {
   Session,
 } from "@codeden/contracts";
 import { badRequest, errorMessage } from "../errors";
+import type { TrackerDocument } from "../trackers/types";
 import { type FactoryContext, raiseInbox } from "./context";
 import { fixStep, implementStep } from "./prompts";
 import { SPEC_AWAITS_APPROVAL } from "./prompts-spec";
@@ -43,6 +44,38 @@ async function comment(ctx: FactoryContext, item: FactoryItem, body: string): Pr
   await ctx.issues
     .comment(item.projectId, item.issue.number, body)
     .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
+}
+
+/**
+ * FR-L10: where the tracker has documents, the spec is posted as a document linked to the issue
+ * and the comment links it; null (the comment carries the spec, as on GitHub) when it has none,
+ * the spec is empty, or posting fails. A revision, or a retry's new analysis, updates the issue's
+ * spec document in place (CDEN-180), so a later brief carries only the current spec.
+ */
+async function postSpecDocument(
+  ctx: FactoryContext,
+  item: FactoryItem,
+): Promise<TrackerDocument | null> {
+  const spec = item.investigation?.details;
+  if (!item.issue || !spec || !ctx.issues.attachDocument) return null;
+  const content = [
+    spec,
+    "",
+    "## Acceptance criteria",
+    "",
+    ...item.acceptanceCriteria.map((c) => `- ${c}`),
+  ].join("\n");
+  const title = `Spec: ${item.issue.key} ${item.title}`.slice(0, 255);
+  try {
+    return await ctx.issues.attachDocument(item.projectId, item.issue.number, {
+      title,
+      content,
+      spec: true,
+    });
+  } catch (error) {
+    ctx.log?.(`factory: spec document: ${errorMessage(error)}`);
+    return null;
+  }
 }
 
 /** Stop an item after its first step, telling the issue and the user why. */
@@ -197,17 +230,16 @@ export async function submitAnalysis(
     specApproval: approvalOnSubmit(ctx, i, gated),
     note: gated ? "Waiting for you to approve the spec" : null,
   }));
+  const specDoc = await postSpecDocument(ctx, updated);
   await comment(
     ctx,
     item,
     [
       `**CodeDen software factory**: ${revising ? "revised the analysis" : "analyzed"}. ${report.summary}`,
       "",
-      "<details><summary>Spec</summary>",
-      "",
-      investigation.details ?? "",
-      "",
-      "</details>",
+      ...(specDoc
+        ? [`Spec: [${specDoc.title}](${specDoc.url})`]
+        : ["<details><summary>Spec</summary>", "", investigation.details ?? "", "", "</details>"]),
       "",
       "Acceptance criteria:",
       ...updated.acceptanceCriteria.map((c) => `- [ ] ${c}`),

@@ -6,7 +6,9 @@ import type { Project, ProjectTracker } from "@codeden/contracts";
  * An in-process itsaplan for tests (CDEN-29, FR-I6), plugged into `ItsaplanClient` as `fetch`.
  * It answers the routes the adapter calls (`client.ts`, `sync.ts`, `write.ts`) with the shapes
  * and error messages of the CDEN-24 fixtures in `test/fixtures/itsaplan`, and keeps a board
- * marker (`board:<projectId>`) that moves on every issue or label change, as itsaplan's does.
+ * marker (`board:<projectId>`) that moves on every issue or label change, as itsaplan's does,
+ * and an `issue:<id>` marker per issue that also moves on its links (the source's) and
+ * checklists, which leave the issue's `updatedAt` alone.
  */
 
 const FIXTURES = join(import.meta.dirname, "../fixtures/itsaplan");
@@ -33,6 +35,10 @@ interface FakeIssue {
   labelIds: number[];
   parentId: number | null;
   cycleId: number | null;
+  priority: string | null;
+  assigneeUserId: string | null;
+  delegateUserId: string | null;
+  initiative: { id: number; title: string } | null;
   createdAt: string;
   updatedAt: string;
   statusSince: string;
@@ -89,6 +95,23 @@ export class FakeItsaplan {
   readonly entries: FakeEntry[] = [];
   readonly checklists: FakeChecklist[] = [];
   readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
+  readonly cycles: Array<{ id: number; name: string; startDate: string; endDate: string }> = [];
+  /** When set, `GET .../cycles` answers 403 with this message (cycles off, or no permission). */
+  cyclesDenied: string | null = null;
+  /** Docs (CDEN-45): `issueIds` are the issues each is linked to. */
+  readonly documents: Array<{
+    id: number;
+    title: string;
+    content: string;
+    archived: boolean;
+    issueIds: number[];
+    /** itsaplan's free-form Doc metadata: set on create, replaced whole by an update that sends it. */
+    metadata: Record<string, unknown>;
+    /** itsaplan's optimistic-lock version: a PATCH sends the one it read. */
+    version: number;
+    /** A locked Doc refuses edits with 409, as itsaplan does. */
+    locked?: boolean;
+  }> = [];
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
   /** Runs queued for the key's agent, handed out by `POST /agent-runs/claim` (one per claim). */
@@ -119,6 +142,7 @@ export class FakeItsaplan {
   /** Who the request being answered authenticated as. */
   private actor!: FakeUser;
   private rev = 0;
+  private readonly issueRev = new Map<number, number>();
   private clock = Date.parse("2026-12-01T09:00:00.000Z");
   private nextId = 1000;
 
@@ -201,6 +225,10 @@ export class FakeItsaplan {
       labelIds: (input.labels ?? []).map((name) => this.label(name)),
       parentId: null,
       cycleId: null,
+      priority: null,
+      assigneeUserId: null,
+      delegateUserId: null,
+      initiative: null,
       createdAt: now,
       updatedAt: now,
       statusSince: now,
@@ -208,8 +236,42 @@ export class FakeItsaplan {
     };
     this.issues.set(issue.id, issue);
     this.log(issue.id, "activity", this.user(input.author ?? "ann"), null, "created");
-    this.bump();
+    this.bump(issue.id);
     return issue;
+  }
+
+  /** A cycle of the project. */
+  addCycle(name: string, startDate: string, endDate: string): number {
+    const cycle = { id: this.id(), name, startDate, endDate };
+    this.cycles.push(cycle);
+    this.bump();
+    return cycle.id;
+  }
+
+  /** Someone links two issues: `from` blocks, relates to or duplicates `to`. */
+  linkIssues(from: number, to: number, kind: string): void {
+    this.link(this.mustIssue(from).id, { targetIssueId: to, kind });
+  }
+
+  /** Someone removes a link; like adding one, only the source's markers move. */
+  unlinkIssues(from: number, to: number): void {
+    const index = this.links.findIndex((l) => l.from === from && l.to === to);
+    if (index < 0) throw new Error("no such link");
+    this.links.splice(index, 1);
+    this.bump(from);
+  }
+
+  /** Someone adds a checklist to the issue; its `updatedAt` stays. */
+  addChecklist(issueId: number, items: string[]): FakeChecklist {
+    const list: FakeChecklist = { id: this.id(), issueId, title: "Checklist", items: [] };
+    this.checklists.push(list);
+    this.addItems(list.id, { items: items.map((content) => ({ content })) });
+    return list;
+  }
+
+  /** Someone ticks or unticks a checklist item; its issue's `updatedAt` stays. */
+  setItem(itemId: number, done: boolean): void {
+    this.patchItem(itemId, { done });
   }
 
   /** Someone edits the issue: it moves to the top of `updatedFrom` and the board marker moves. */
@@ -217,7 +279,7 @@ export class FakeItsaplan {
     const issue = this.mustIssue(issueId);
     change(issue);
     issue.updatedAt = this.tick();
-    this.bump();
+    this.bump(issue.id);
   }
 
   /** Someone comments. itsaplan doesn't move the issue's `updatedAt` for a comment. */
@@ -231,6 +293,21 @@ export class FakeItsaplan {
     const queued = { ...base, id: this.id(), ...run };
     this.runQueue.push(queued);
     return queued;
+  }
+
+  /** A Doc in the project, linked to the given issues (by internal id). */
+  addDocument(title: string, content: string, issueIds: number[] = [], archived = false) {
+    const doc: FakeItsaplan["documents"][number] = {
+      id: this.id(),
+      title,
+      content,
+      archived,
+      issueIds,
+      metadata: {},
+      version: 1,
+    };
+    this.documents.push(doc);
+    return doc;
   }
 
   /** The issue by its project number. */
@@ -381,10 +458,64 @@ export class FakeItsaplan {
       case "POST /issues/:n/checklists": {
         const list = { id: this.id(), issueId: this.mustIssue(n).id, title: String(body.title) };
         this.checklists.push({ ...list, items: [] });
+        this.bump(list.issueId);
         return { status: 201, body: list };
       }
       case "POST /checklists/:n/items/batch":
         return { status: 201, body: this.addItems(n, body) };
+      case "PATCH /checklists/items/:n":
+        return { body: this.patchItem(n, body) };
+      case `GET /projects/${this.projectKey}/documents/for-issue/:n`:
+        return {
+          body: this.documents
+            .filter((d) => d.issueIds.includes(this.mustIssue(n).id))
+            .map((d) => ({
+              documentId: d.id,
+              title: d.title,
+              icon: null,
+              isPrivate: false,
+              archived: d.archived,
+              createdAt: "2026-12-01T00:00:00.000Z",
+            })),
+        };
+      case `GET /projects/${this.projectKey}/documents/:n`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        const { id, title, content, metadata, version } = d;
+        return { body: { id, title, content, metadata, version } };
+      }
+      case `PATCH /projects/${this.projectKey}/documents/:n`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        if (d.locked || body.version !== d.version) throw new HttpError(409, "Document changed");
+        d.title = String(body.title ?? d.title);
+        d.content = String(body.content ?? d.content);
+        if (body.metadata !== undefined) d.metadata = body.metadata as Record<string, unknown>;
+        d.version += 1;
+        return { body: { id: d.id, title: d.title, content: d.content, version: d.version } };
+      }
+      case `POST /projects/${this.projectKey}/documents`: {
+        const d = this.addDocument(String(body.title ?? ""), String(body.content ?? ""));
+        d.metadata = (body.metadata as Record<string, unknown> | undefined) ?? {};
+        return { status: 201, body: d };
+      }
+      case `POST /projects/${this.projectKey}/documents/:n/issues`: {
+        const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        d.issueIds.push(this.mustIssue(Number(body.issueId)).id);
+        return { status: 201, body: {} };
+      }
+      case `GET /projects/${this.projectKey}/cycles`:
+        if (this.cyclesDenied) throw new HttpError(403, this.cyclesDenied);
+        return {
+          body: this.cycles.map((c) => ({
+            ...c,
+            projectId: this.project.project.id,
+            goal: "",
+            completedAt: null,
+            status: "active",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+            progress: { completed: 0, canceled: 0, total: 0 },
+          })),
+        };
       default:
         throw new HttpError(404, "Not found");
     }
@@ -404,9 +535,16 @@ export class FakeItsaplan {
 
   private revs(scopes: string): Record<string, string> {
     const revs: Record<string, string> = {};
-    for (const scope of scopes.split(",").filter(Boolean)) {
+    const list = scopes.split(",").filter(Boolean);
+    if (list.length > 20) throw new HttpError(400, "At most 20 scopes");
+    for (const scope of list) {
       const [kind, id] = scope.split(":");
-      if (kind !== "board" || !/^\d+$/.test(id ?? "")) throw new HttpError(400, "Unknown scope");
+      if (!/^\d+$/.test(id ?? "")) throw new HttpError(400, "Unknown scope");
+      if (kind === "issue") {
+        revs[scope] = `${this.issueRev.get(Number(id)) ?? 0}`;
+        continue;
+      }
+      if (kind !== "board") throw new HttpError(400, "Unknown scope");
       // A valid scope with no rev row yet (another project here) reads "0".
       revs[scope] = Number(id) === this.project.project.id && this.rev > 0 ? `${this.rev}` : "0";
     }
@@ -452,6 +590,10 @@ export class FakeItsaplan {
       labelIds,
       parentId: typeof body.parentId === "number" ? body.parentId : null,
       cycleId: typeof body.cycleId === "number" ? body.cycleId : null,
+      priority: null,
+      assigneeUserId: null,
+      delegateUserId: null,
+      initiative: null,
       createdAt: now,
       updatedAt: now,
       statusSince: now,
@@ -460,7 +602,7 @@ export class FakeItsaplan {
     if (!issue.title) throw new HttpError(400, "title is required");
     this.issues.set(issue.id, issue);
     this.log(issue.id, "activity", this.actor, null, "created");
-    this.bump();
+    this.bump(issue.id);
     return issue;
   }
 
@@ -498,9 +640,14 @@ export class FakeItsaplan {
     return this.project.labels.find((l) => l.id === id);
   }
 
-  private link(from: number, body: Record<string, unknown>) {
-    const to = this.mustIssue(Number(body.targetIssueId)).id;
-    const kind = String(body.kind);
+  private link(source: number, body: Record<string, unknown>) {
+    const target = this.mustIssue(Number(body.targetIssueId)).id;
+    const posted = String(body.kind);
+    // itsaplan stores `blocked_by` / `duplicated_by` as `blocks` / `duplicates` the other way
+    // round, and reports them so (an inward `blocks` on the blocked issue).
+    const inverse: Record<string, string> = { blocked_by: "blocks", duplicated_by: "duplicates" };
+    const kind = inverse[posted] ?? posted;
+    const [from, to] = inverse[posted] ? [target, source] : [source, target];
     if (
       this.links.some((l) => (l.from === from && l.to === to) || (l.from === to && l.to === from))
     ) {
@@ -508,7 +655,8 @@ export class FakeItsaplan {
     }
     const link = { id: this.id(), from, to, kind };
     this.links.push(link);
-    this.bump();
+    // itsaplan's trigger moves the posting issue's marker only.
+    this.bump(source);
     return link;
   }
 
@@ -518,7 +666,18 @@ export class FakeItsaplan {
     if (items.length < 1 || items.length > 100) throw new HttpError(422, "1-100 items");
     const added = items.map((i) => ({ id: this.id(), content: i.content, done: false }));
     list.items.push(...added);
+    this.bump(list.issueId);
     return added;
+  }
+
+  private patchItem(itemId: number, body: Record<string, unknown>) {
+    const list = this.checklists.find((c) => c.items.some((i) => i.id === itemId));
+    const item = list?.items.find((i) => i.id === itemId);
+    if (!list || !item) return notFound("Checklist item");
+    if (typeof body.done === "boolean") item.done = body.done;
+    if (typeof body.content === "string") item.content = body.content;
+    this.bump(list.issueId);
+    return { ...item, position: 1000 };
   }
 
   /** Keyset paging like itsaplan's: `nextCursor` is `{ts, id}` of the last item, null at the end. */
@@ -556,14 +715,14 @@ export class FakeItsaplan {
   }
 
   private row(issue: FakeIssue) {
-    const { description: _, archivedAt, ...rest } = issue;
+    const { description: _, archivedAt, initiative, ...rest } = issue;
+    const parent = issue.parentId === null ? null : this.mustIssue(issue.parentId);
     return {
       ...rest,
       identifier: this.identifier(issue),
       archived: archivedAt !== null,
-      assigneeUserId: null,
-      delegateUserId: null,
-      priority: null,
+      initiativeId: initiative?.id ?? null,
+      parent: parent && { id: parent.id, identifier: this.identifier(parent), title: parent.title },
       position: issue.sequenceNumber * 1000,
     };
   }
@@ -571,15 +730,22 @@ export class FakeItsaplan {
   private detail(issue: FakeIssue) {
     const linked = (id: number) => {
       const other = this.mustIssue(id);
-      return { id, sequenceNumber: other.sequenceNumber, identifier: this.identifier(other) };
+      return {
+        id,
+        sequenceNumber: other.sequenceNumber,
+        identifier: this.identifier(other),
+        title: other.title,
+        columnId: other.columnId,
+        typeId: other.typeId,
+        archived: other.archivedAt !== null,
+      };
     };
+    const cycle = this.cycles.find((c) => c.id === issue.cycleId);
     return {
       ...issue,
       projectId: this.project.project.id,
       identifier: this.identifier(issue),
-      assigneeUserId: null,
-      delegateUserId: null,
-      priority: null,
+      cycle: cycle ? { id: cycle.id, name: cycle.name, status: "active" } : null,
       links: this.links
         .filter((l) => l.from === issue.id || l.to === issue.id)
         .map((l) => ({
@@ -589,11 +755,21 @@ export class FakeItsaplan {
           issue: linked(l.from === issue.id ? l.to : l.from),
         })),
       parent: issue.parentId === null ? null : linked(issue.parentId),
+      ancestors: this.ancestorsOf(issue).map((i) => linked(i.id)),
       subtasks: [...this.issues.values()]
         .filter((i) => i.parentId === issue.id)
         .map((i) => linked(i.id)),
       checklists: this.checklists.filter((c) => c.issueId === issue.id),
     };
+  }
+
+  /** From the top level down to the parent, as itsaplan lists them. */
+  private ancestorsOf(issue: FakeIssue): FakeIssue[] {
+    const up: FakeIssue[] = [];
+    for (let at = issue.parentId; at !== null; at = this.mustIssue(at).parentId) {
+      up.unshift(this.mustIssue(at));
+    }
+    return up;
   }
 
   private meUser() {
@@ -633,8 +809,10 @@ export class FakeItsaplan {
     return Math.max(0, ...[...this.issues.values()].map((i) => i.sequenceNumber)) + 1;
   }
 
-  private bump(): void {
+  /** The board marker moves; so does the issue's own when one is named. */
+  private bump(issueId?: number): void {
     this.rev += 1;
+    if (issueId !== undefined) this.issueRev.set(issueId, (this.issueRev.get(issueId) ?? 0) + 1);
   }
 
   private id(): number {

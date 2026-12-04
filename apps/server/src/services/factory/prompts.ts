@@ -7,7 +7,9 @@ import {
   type WorkType,
 } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE } from "../orchestration/prompts";
+import type { LinkedDocument } from "../trackers/types";
 import { commentersText, type UntrustedCommenter } from "./comment-trust";
+import { documentsBlock } from "./prompts-documents";
 import { SPEC_PENDING_STEP, specFeedback, specResumeStep } from "./prompts-spec";
 
 /**
@@ -205,13 +207,14 @@ function featureStep(item: FactoryItem): string {
 }
 
 /**
- * The first message of a builder: the issue, the vision, the project's lessons and its pipeline's
- * current step.
+ * The first message of a builder: the issue, the vision, the issue's linked documents (FR-L10),
+ * the project's lessons and its pipeline's current step.
  */
 export function builderPrompt(
   item: FactoryItem,
   vision: string,
   lessons: BriefLessons = NO_LESSONS,
+  documents: readonly LinkedDocument[] = [],
 ): string {
   const type = item.type ?? "feature";
   // Items accepted before the pipelines existed have no type: build them to their criteria.
@@ -227,6 +230,7 @@ export function builderPrompt(
   const old = item.rebuiltFrom;
   const learned = lessonsBlock(lessons.lessons);
   const strangers = untrustedCommentsLine(lessons.untrusted);
+  const docs = documentsBlock(documents);
   return [
     `You are an agent of this project's software factory, working on ${issueLine(item)}`,
     `Pipeline: ${PIPELINE[type]}.`,
@@ -240,6 +244,7 @@ export function builderPrompt(
       : []),
     "",
     visionBlock(vision),
+    ...(docs ? ["", docs] : []),
     ...(learned ? ["", learned] : []),
     "",
     step,

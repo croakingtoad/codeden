@@ -52,6 +52,31 @@ export function toGithubIssue(projectId: string, raw: RestIssue): GithubIssue {
 }
 
 /**
+ * The lifecycle fields an `issue.updated` names when they change (FR-L5), by `changes` name.
+ * GitHub issues have none of them, so their events are as before.
+ */
+const LIFECYCLE_CHANGES: Array<[string, (i: GithubIssue) => unknown]> = [
+  ["status", (i) => i.statusName],
+  ["parent", (i) => i.parentKey],
+  ["children", (i) => [i.childCount, i.openChildCount]],
+  ["phase", (i) => i.phase],
+  ["blockedBy", (i) => i.blockedBy],
+  ["links", (i) => i.issueLinks],
+  ["checklist", (i) => i.checklist],
+  ["initiative", (i) => i.initiative],
+  ["priority", (i) => i.priority],
+  ["assignee", (i) => i.assignee],
+  ["delegate", (i) => i.delegate],
+  ["type", (i) => [i.type, i.typeName]],
+];
+
+/** The names of the lifecycle fields that differ between two versions of an issue. */
+export function lifecycleChanges(prev: GithubIssue, next: GithubIssue): string[] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return LIFECYCLE_CHANGES.filter(([, read]) => !same(read(prev), read(next))).map(([n]) => n);
+}
+
+/**
  * Events for one issue: opened, labeled (labels added), commented (the comment count went up;
  * the sync fills in the new comments) or updated (anything else).
  */
@@ -74,6 +99,7 @@ export function diffIssue(
   if (next.labels.length !== prev.labels.length + added.length) changes.push("labels");
   // More comments is `issue.commented`; fewer (a deletion) is just an update.
   if (next.comments < prev.comments) changes.push("comments");
+  changes.push(...lifecycleChanges(prev, next));
   const events: NewEvent[] = [];
   if (added.length > 0) {
     events.push({ type: "issue.labeled", sessionId: null, payload: { issue, added } });

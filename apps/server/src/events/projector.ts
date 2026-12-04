@@ -24,6 +24,8 @@ import {
 } from "../services/github/projection";
 import { applyOrchestrationProjection } from "../services/orchestration/projection";
 import { indexUnfinishedItems } from "../services/search/index-writer";
+import { applyBreakdownDecision, applyBreakdownProjection } from "../services/trackers/breakdowns";
+import { watchLifecycle } from "../services/trackers/lifecycle-projection";
 import { syncedItsaplanTeams, trackerSourceChanged } from "../services/trackers/source";
 import { applyUsageReport } from "../services/usage/ledger";
 import { applyMutations, DbProjectionReader, derivedEvents, type Tx } from "./projection-db";
@@ -40,7 +42,8 @@ export { applyDelta } from "./reducer/items";
  *
  * Agent events go through the pure reducer; the session and inbox changes it produces are
  * returned as derived domain events (`session.updated`, `inbox.*`), which the store appends
- * right after in the same transaction. Domain events never derive further events.
+ * right after in the same transaction. Of the domain events, only issue events derive further
+ * ones (the lifecycle events, FR-L5); derived events derive nothing.
  */
 export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
   switch (e.type) {
@@ -126,12 +129,21 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
     case "conflict.created":
       applyOrchestrationProjection(tx, e);
       return [];
-    case "github.synced":
-    case "tracker.synced":
     case "issue.opened":
     case "issue.labeled":
     case "issue.updated":
-    case "issue.commented":
+    case "issue.commented": {
+      const derive = watchLifecycle(tx, e.payload.issue);
+      applyGithubProjection(tx, e);
+      return derive();
+    }
+    // Derived from the issue event before them, which projected the change.
+    case "issue.status_changed":
+    case "issue.unblocked":
+    case "issue.children_completed":
+      return [];
+    case "github.synced":
+    case "tracker.synced":
     case "pr.opened":
     case "pr.updated":
     case "pr.review_requested":
@@ -147,6 +159,12 @@ export function applyProjection(tx: Tx, e: EventEnvelope): NewEvent[] {
     case "factory.digest.created":
     case "factory.lesson.updated":
       applyFactoryProjection(tx, e);
+      return [];
+    case "breakdown.proposed":
+      applyBreakdownProjection(tx, e);
+      return [];
+    case "breakdown.decided":
+      applyBreakdownDecision(tx, e);
       return [];
     case "runner.registered":
     case "runner.deleted":

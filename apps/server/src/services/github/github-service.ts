@@ -127,6 +127,7 @@ export class GithubService {
         new ItsaplanTracker({
           secrets: deps.secrets,
           savedBaseUrl: deps.itsaplanBaseUrl ?? (() => null),
+          projects: () => deps.projects.list(),
           log: deps.log,
         }),
       ]);
@@ -427,7 +428,24 @@ export class GithubService {
           message: "Local-only project: GitHub features are off",
         }
       : await this.connection();
-    return { connection, issue: session.issue, pr };
+    return {
+      connection,
+      issue: session.issue,
+      pr,
+      trackerIssue: this.sessionTrackerIssue(session),
+    };
+  }
+
+  /**
+   * The session's issue from the projection, when it is the same issue (by key): a project that
+   * changed trackers may reuse the number for another issue.
+   */
+  private sessionTrackerIssue(session: Session): GithubIssue | null {
+    if (!session.projectId || !session.issue) return null;
+    const issue = this.data.issue(session.projectId, session.issue.number);
+    if (!issue) return null;
+    const key = session.issue.key ?? `#${session.issue.number}`;
+    return issue.key === key ? issue : null;
   }
 
   // ------------------------------------------------------------ list responses for routes

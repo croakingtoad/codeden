@@ -13,6 +13,7 @@ import {
   TurnStartedEvent,
   UsageUpdatedEvent,
 } from "./agent-events";
+import { BREAKDOWN_EVENT_PAYLOADS } from "./breakdown";
 import { Id, Timestamp } from "./common";
 import { Artifact } from "./entities/artifact";
 import { Automation, AutomationRun } from "./entities/automation";
@@ -164,6 +165,9 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("issue.opened", GITHUB_EVENT_PAYLOADS["issue.opened"]),
   globalEvent("issue.labeled", GITHUB_EVENT_PAYLOADS["issue.labeled"]),
   globalEvent("issue.updated", GITHUB_EVENT_PAYLOADS["issue.updated"]),
+  globalEvent("issue.status_changed", GITHUB_EVENT_PAYLOADS["issue.status_changed"]),
+  globalEvent("issue.unblocked", GITHUB_EVENT_PAYLOADS["issue.unblocked"]),
+  globalEvent("issue.children_completed", GITHUB_EVENT_PAYLOADS["issue.children_completed"]),
   globalEvent("issue.commented", GITHUB_EVENT_PAYLOADS["issue.commented"]),
   globalEvent("pr.opened", GITHUB_EVENT_PAYLOADS["pr.opened"]),
   globalEvent("pr.updated", GITHUB_EVENT_PAYLOADS["pr.updated"]),
@@ -179,6 +183,9 @@ export const EventEnvelope = z.discriminatedUnion("type", [
   globalEvent("factory.item.updated", FACTORY_EVENT_PAYLOADS["factory.item.updated"]),
   globalEvent("factory.digest.created", FACTORY_EVENT_PAYLOADS["factory.digest.created"]),
   globalEvent("factory.lesson.updated", FACTORY_EVENT_PAYLOADS["factory.lesson.updated"]),
+  // Breakdown proposals (FR-L7): stored in CodeDen, never written to the tracker by themselves.
+  globalEvent("breakdown.proposed", BREAKDOWN_EVENT_PAYLOADS["breakdown.proposed"]),
+  globalEvent("breakdown.decided", BREAKDOWN_EVENT_PAYLOADS["breakdown.decided"]),
 ]);
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
 export type EventType = EventEnvelope["type"];

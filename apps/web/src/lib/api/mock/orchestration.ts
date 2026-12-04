@@ -12,6 +12,7 @@ import type { CodeDenClient } from "../client";
 import { checks, mockIssues, mockPrs, searchPrChecksLater } from "./fixtures/github";
 import { mockPrDiff } from "./fixtures/github-pr-diffs";
 import { makeSession } from "./fixtures/helpers";
+import { applyItsaplanDemo, itsaplanDemoIssues, itsaplanDemoOn } from "./itsaplan-demo";
 import { uid } from "./live";
 import { mockTrackerIssues } from "./tracker-issues";
 import type { MockWorld } from "./world";
@@ -57,7 +58,10 @@ function summary(s: Session): WorkSummary {
 
 /** Orchestration, conflicts and GitHub for the mock client. */
 export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationParts {
-  const trackerIssues = mockTrackerIssues(world, connection, mockIssues);
+  const demo = itsaplanDemoOn();
+  if (demo) applyItsaplanDemo(world);
+  const allIssues = demo ? [...mockIssues, ...itsaplanDemoIssues()] : mockIssues;
+  const trackerIssues = mockTrackerIssues(world, connection, allIssues);
   const roleSession = (role: "orchestrator" | "pm", projectId: string | null) =>
     world.snapshot.sessions.find(
       (s) =>
@@ -217,9 +221,16 @@ export function mockOrchestration(world: MockWorld, deps: Deps): OrchestrationPa
       async session(sessionId) {
         const session = world.snapshot.sessions.find((s) => s.id === sessionId);
         const pr = mockPrs.find((p) => p.sessionId === sessionId);
+        const ref = session?.issue;
+        const trackerIssue = ref
+          ? allIssues.find(
+              (i) => i.projectId === session.projectId && i.key === (ref.key ?? `#${ref.number}`),
+            )
+          : undefined;
         return delay({
           connection,
           issue: session?.issue ?? null,
+          trackerIssue: trackerIssue ?? null,
           pr: pr ? (prsFor(pr.projectId).find((p) => p.id === pr.id) ?? null) : null,
         });
       },

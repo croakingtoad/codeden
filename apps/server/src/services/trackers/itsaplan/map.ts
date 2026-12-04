@@ -1,5 +1,11 @@
-import type { TrackerIssue, TrackerIssueStateReason, TrackerIssueType } from "@codeden/contracts";
+import type {
+  TrackerIssue,
+  TrackerIssueStateReason,
+  TrackerIssueType,
+  TrackerPhase,
+} from "@codeden/contracts";
 import type { ItsaplanClient } from "./client";
+import { type ItsaplanDetailFields, isDetail, isDuplicate, lifecycleFields } from "./lifecycle";
 
 /** How itsaplan issues map onto `TrackerIssue` (plan §5.1, FR-I2). */
 
@@ -11,7 +17,7 @@ export type ItsaplanStateType = "backlog" | "unstarted" | "started" | "completed
  * detail carries `description`. itsaplan issues have no creator column: the creator is the
  * actor of the issue's `created` history entry, passed to `toTrackerIssue` separately.
  */
-export interface ItsaplanIssue {
+export interface ItsaplanIssue extends ItsaplanDetailFields {
   id: number;
   sequenceNumber: number;
   identifier: string;
@@ -25,6 +31,22 @@ export interface ItsaplanIssue {
   statusSince: string;
   /** Set while the issue is archived: off the board, so CodeDen treats it as closed. */
   archivedAt?: string | null;
+}
+
+/** One entry of `GET /issues/:id/feed`. */
+export interface FeedItem {
+  id: number;
+  kind: "comment" | "activity";
+  action: string | null;
+  actorUserId: string | null;
+  actorName: string | null;
+  body: string | null;
+  createdAt: string;
+}
+
+export interface FeedPage {
+  items: FeedItem[];
+  nextCursor: unknown;
 }
 
 /** The parts of `GET /projects/:key` the mapping reads. */
@@ -109,6 +131,8 @@ export interface MapContext {
   webBaseUrl: string;
   /** Per-project overrides: itsaplan type name → CodeDen type, ahead of the defaults. */
   typeOverrides?: Record<string, TrackerIssueType>;
+  /** The project's cycles by id, for an issue's phase. */
+  phases?: Map<string, TrackerPhase>;
 }
 
 export interface MapExtras {
@@ -122,12 +146,16 @@ export function isClosedStateType(stateType: ItsaplanStateType | undefined): boo
   return stateType === "completed" || stateType === "canceled";
 }
 
-/** completed → completed, canceled → not_planned; null while open. `duplicate` comes with links (D01). */
+/**
+ * completed → completed; canceled → not_planned, or duplicate when the issue duplicates another
+ * (an outward `duplicates` link, read from the detail); null while open.
+ */
 export function stateReasonFor(
   stateType: ItsaplanStateType | undefined,
+  duplicate = false,
 ): TrackerIssueStateReason | null {
   if (stateType === "completed") return "completed";
-  if (stateType === "canceled") return "not_planned";
+  if (stateType === "canceled") return duplicate ? "duplicate" : "not_planned";
   return null;
 }
 
@@ -156,6 +184,7 @@ export function toTrackerIssue(
   const archivedAt = raw.archivedAt ?? null;
   const closed = doneColumn || archivedAt !== null;
   const typeName = raw.typeId === null ? null : (project.typeNames.get(raw.typeId) ?? null);
+  const detail = isDetail(raw);
   return {
     projectId: ctx.projectId,
     tracker: "itsaplan",
@@ -172,10 +201,35 @@ export function toTrackerIssue(
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     closedAt: doneColumn ? raw.statusSince : archivedAt,
-    stateReason: stateReasonFor(column?.stateType) ?? (archivedAt ? "not_planned" : null),
+    stateReason:
+      stateReasonFor(column?.stateType, detail && isDuplicate(raw)) ??
+      (archivedAt ? "not_planned" : null),
     sessionIds: [],
     type: typeFor(typeName, ctx.typeOverrides),
     typeName,
     statusName: column?.name ?? null,
+    stateType: column?.stateType ?? null,
+    // A list row has no links, checklists or subtasks: lifecycle fields come with a detail only.
+    ...(detail ? lifecycleFields(raw, raw.identifier, project, ctx.phases ?? new Map()) : {}),
   };
+}
+
+/** Whether the cached project data knows every id the issue (and its people) points at. */
+export function knows(
+  map: ItsaplanProjectMap,
+  raw: ItsaplanIssue,
+  creator?: string | null,
+): boolean {
+  const people = [creator, raw.assigneeUserId, raw.delegateUserId];
+  return (
+    map.columns.has(raw.columnId) &&
+    (raw.typeId === null || map.typeNames.has(raw.typeId)) &&
+    raw.labelIds.every((id) => map.labelNames.has(id)) &&
+    people.every((id) => !id || map.usernames.has(id))
+  );
+}
+
+/** Not archived and not in a completed or canceled column. */
+export function isOpen(map: ItsaplanProjectMap, raw: ItsaplanIssue): boolean {
+  return !raw.archivedAt && !isClosedStateType(map.columns.get(raw.columnId)?.stateType);
 }

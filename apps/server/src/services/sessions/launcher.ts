@@ -66,6 +66,11 @@ export interface LauncherDeps extends RunnerDeps {
   sandboxes?: Pick<SandboxService, "wants" | "place" | "release">;
   /** The token saver settings (`Settings.tokenSaver`, #602); absent means off. */
   tokenSaver?: () => TokenSaverSettings;
+  /**
+   * Whether the project's tracker has checklists, so the agent prompt lists `update_checklist`
+   * (FR-L9); absent means no.
+   */
+  checklists?: (project: Project) => boolean;
 }
 
 /**
@@ -402,7 +407,8 @@ export class SessionLauncher {
    * compaction; the others get CodeDen's prompt unchanged.
    */
   private systemPrompt(session: Session, project: Project | null): string {
-    const base = codedenSystemPrompt(session, project);
+    const checklists = project ? (this.deps.checklists?.(project) ?? false) : false;
+    const base = codedenSystemPrompt(session, project, checklists);
     const settings = this.deps.tokenSaver?.();
     if (!settings) return base;
     const provider = runnerForSession(this.deps, session.id)

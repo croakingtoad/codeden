@@ -54,6 +54,7 @@ export function issueToRow(issue: GithubIssue, syncedAt: string): GithubIssueRow
     assignee: issue.assignee ?? null,
     delegate: issue.delegate ?? null,
     statusName: issue.statusName ?? null,
+    stateType: issue.stateType ?? null,
     checklist: issue.checklist ?? null,
     extra: null,
   };
@@ -91,6 +92,7 @@ export function rowToIssue(row: GithubIssueRow, sessionIds: string[] = []): Gith
     assignee: row.assignee ?? undefined,
     delegate: row.delegate ?? undefined,
     statusName: row.statusName ?? undefined,
+    stateType: row.stateType ?? undefined,
     checklist: row.checklist ?? undefined,
   });
 }
