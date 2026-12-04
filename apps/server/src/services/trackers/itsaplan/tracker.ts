@@ -71,6 +71,11 @@ export interface ItsaplanTrackerDeps {
    * The key belongs to it alone: a project whose `tracker.baseUrl` differs gets no requests.
    */
   savedBaseUrl: () => string | null;
+  /**
+   * Every project, for dropping what is kept for an itsaplan project no live project syncs any
+   * more (untracked, switched, archived). Without it nothing is dropped.
+   */
+  projects?: () => Project[];
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -108,6 +113,7 @@ export class ItsaplanTracker implements IssueTracker {
   }
 
   async sync(project: Project, cursor: TrackerCursor): Promise<TrackerSyncResult> {
+    this.forgetUnused();
     const result = await this.syncOf(project).sync(project, cursor);
     await this.rememberTeam(project);
     return result;
@@ -275,6 +281,20 @@ export class ItsaplanTracker implements IssueTracker {
       webBaseUrl: baseUrl,
       teamRef: map.raw.project.teamRef,
     };
+  }
+
+  /** Drop each kept project key that no live itsaplan project on that URL uses (CDEN-270). */
+  private forgetUnused(): void {
+    const projects = this.deps.projects?.();
+    if (!projects) return;
+    const live = new Set<string>();
+    for (const p of projects) {
+      if (p.archivedAt || p.tracker?.kind !== "itsaplan") continue;
+      live.add(`${p.tracker.baseUrl}\n${pathKeyOf(p)}`);
+    }
+    for (const [baseUrl, { sync }] of this.clients) {
+      for (const key of sync.keys()) if (!live.has(`${baseUrl}\n${key}`)) sync.forget(key);
+    }
   }
 
   private entry(project: Project) {

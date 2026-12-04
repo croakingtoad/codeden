@@ -127,6 +127,7 @@ export class GithubService {
         new ItsaplanTracker({
           secrets: deps.secrets,
           savedBaseUrl: deps.itsaplanBaseUrl ?? (() => null),
+          projects: () => deps.projects.list(),
           log: deps.log,
         }),
       ]);

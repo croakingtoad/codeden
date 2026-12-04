@@ -1,7 +1,13 @@
 import { Project } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemorySecretStore } from "../src/services/secrets";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
-import { FakeItsaplan, itsaplanTracker } from "./fakes/itsaplan";
+import {
+  FAKE_ITSAPLAN_URL,
+  FakeItsaplan,
+  itsaplanProject,
+  itsaplanTracker,
+} from "./fakes/itsaplan";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
 /**
@@ -48,5 +54,61 @@ describe("itsaplan issue sync switch (default setup)", () => {
     await env.service.trackerSync.syncProject(project.id);
     expect(fake.requests).toEqual([]);
     expect(env.service.data.issues(project.id, "all")).toEqual([]);
+  });
+});
+
+/**
+ * CDEN-270: what `ItsaplanSync` keeps for an itsaplan project (its read, listing, ids, creators) is
+ * dropped at the next sync once no live project uses that key. The project read shows it: a key
+ * still kept is not read again.
+ */
+describe("ItsaplanTracker drops what it keeps for a project key no longer used", () => {
+  async function setup() {
+    const fake = new FakeItsaplan();
+    fake.addIssue({ title: "One", author: "ann" });
+    const secrets = new MemorySecretStore();
+    await secrets.set("itsaplan.token", fake.key);
+    const project = { ...itsaplanProject(fake), archivedAt: null } as Project;
+    let projects = [project];
+    const tracker = new ItsaplanTracker({
+      secrets,
+      savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+      fetch: fake.fetch,
+      projects: () => projects,
+    });
+    const first = await tracker.sync(project, null);
+    const reads = () =>
+      fake.requests.filter((r) => r === `GET /projects/${fake.projectKey}`).length;
+    const use = (next: Project[]) => {
+      projects = next;
+    };
+    return { tracker, project, first, reads, use };
+  }
+
+  it("keeps it while the key is in use", async () => {
+    const { tracker, project, first, reads } = await setup();
+    const before = reads();
+    await tracker.sync(project, first.cursor);
+    expect(reads()).toBe(before);
+  });
+
+  it("drops it when the project switches to another itsaplan project", async () => {
+    const { tracker, project, first, reads, use } = await setup();
+    const tracker0 = project.tracker as NonNullable<Project["tracker"]> & { kind: "itsaplan" };
+    const switched = { ...project, tracker: { ...tracker0, projectKey: "OTHER" } } as Project;
+    use([switched]);
+    await tracker.sync(switched, null).catch(() => undefined);
+    use([project]);
+    const before = reads();
+    await tracker.sync(project, first.cursor);
+    expect(reads()).toBe(before + 1);
+  });
+
+  it("drops it when the project is archived", async () => {
+    const { tracker, project, first, reads, use } = await setup();
+    use([{ ...project, archivedAt: "2026-12-04T00:00:00.000Z" }]);
+    const before = reads();
+    await tracker.sync(project, first.cursor);
+    expect(reads()).toBe(before + 1);
   });
 });

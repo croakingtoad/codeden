@@ -443,6 +443,33 @@ describe("ItsaplanSync.sync", () => {
     expect(next.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
   });
 
+  it("forgets a project key's kept listing, ids and creators (CDEN-270)", async () => {
+    const { fake, sync } = setup();
+    fake.issue(1, { updatedAt: T1 });
+    // As in CDEN-269: the comment count is refused, so the listing is kept with issue 1 read.
+    fake.quota = 6;
+    await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
+    expect(sync.keys()).toEqual(["CDEN"]);
+
+    sync.forget("CDEN");
+    expect(sync.keys()).toEqual([]);
+    // Nothing is resumed: the project and the issue are read again, from page one.
+    fake.calls.length = 0;
+    fake.quota = Number.POSITIVE_INFINITY;
+    const done = await sync.sync(project, null);
+    expect(done.issues.map((i) => i.key)).toEqual(["CDEN-1"]);
+    expect(fake.calls.map((c) => c.path)).toEqual(
+      expect.arrayContaining(["/projects/CDEN", "/issues/1", "/issues/1/feed"]),
+    );
+    expect(sync.keys()).toEqual(["CDEN"]);
+
+    // The creator read is cached until the key is forgotten.
+    sync.forget("CDEN");
+    fake.calls.length = 0;
+    await sync.sync(project, null);
+    expect(fake.calls.filter((c) => c.path === "/issues/1/feed")).toHaveLength(1);
+  });
+
   it.each([
     ["not JSON", "{oops"],
     ["an unknown shape", JSON.stringify({ version: 2, position: "abc" })],

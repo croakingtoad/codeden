@@ -98,6 +98,27 @@ export class ItsaplanSync {
     return cache;
   }
 
+  /** The project keys this sync keeps anything for. */
+  keys(): string[] {
+    const keys = [...this.caches.keys(), ...this.cycles.keys(), ...this.relists.keys()];
+    for (const key of this.ids.keys()) keys.push(key.slice(0, key.lastIndexOf("#")));
+    return [...new Set(keys)];
+  }
+
+  /** Drop all that is kept for a project key no project syncs any more (CDEN-270). */
+  forget(key: string): void {
+    this.caches.delete(key);
+    this.cycles.delete(key);
+    this.relists.delete(key);
+    const gone: number[] = [];
+    for (const [ref, id] of this.ids) {
+      if (ref.slice(0, ref.lastIndexOf("#")) !== key) continue;
+      this.ids.delete(ref);
+      gone.push(id);
+    }
+    this.reads.forget(gone);
+  }
+
   /** The project's cycles, as phases (read now: the slower tick). */
   phases(project: Project): Promise<TrackerPhase[]> {
     return this.cyclesOf(project).list();

@@ -63,6 +63,11 @@ export class ItsaplanIssueReads {
     return { comments, creatorUserId };
   }
 
+  /** Drop the creators of these issues (their project is no longer synced). */
+  forget(issueIds: number[]): void {
+    for (const id of issueIds) this.creators.delete(id);
+  }
+
   /** A per-issue read, at most `ISSUE_READ_CONCURRENCY` at once; none once `relist` hit a 429. */
   private get<T>(
     path: string,
