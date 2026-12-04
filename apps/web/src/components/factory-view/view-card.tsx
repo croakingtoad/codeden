@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { capText, costText, costTitle, hasCost, nearCap } from "@/components/factory/item-cost";
-import { PR_STATE_LABEL, TYPE_LABEL } from "@/components/factory/meta";
+import { heldText, PR_STATE_LABEL, TYPE_LABEL } from "@/components/factory/meta";
 import { ageShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type CardState, cardNumber, cardStateLabel, prLabel, type ViewCard } from "./stages";
@@ -133,8 +133,10 @@ export function ViewCardButton({
   const checks = card.place === "reviewing" || card.place === "merge" ? w.checks : null;
   const cost = hasCost(w.cost) ? w.cost : null;
   const since = ageShort(card.since, now);
-  // Why the lifecycle scheduler holds it back (FR-F2); absent on GitHub projects (NFR-3).
-  const held = w.ineligible?.length ? w.ineligible.map((r) => r.text).join("; ") : null;
+  // Why the lifecycle scheduler holds it back (FR-F2); absent on GitHub projects (NFR-3). The
+  // activity line then gives that reason instead of the slot message, so it isn't said twice.
+  const held = heldText(w);
+  const activity = held && card.activity === held ? null : card.activity;
   return (
     <button
       type="button"
@@ -217,7 +219,7 @@ export function ViewCardButton({
           )}
         </div>
       )}
-      <div className="mt-0.5 truncate text-2xs text-muted-foreground">{card.activity}</div>
+      {activity && <div className="mt-0.5 truncate text-2xs text-muted-foreground">{activity}</div>}
     </button>
   );
 }

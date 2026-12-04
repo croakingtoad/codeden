@@ -231,6 +231,15 @@ export function stepLabel(step: PipelineStep, type: WorkType | null): string {
   }
 }
 
+/**
+ * Why the lifecycle scheduler holds a queued item back (`ineligible`, FR-F2), as one line:
+ * "waiting on CDEN-7; next cycle (Cycle 4)". Null when it isn't held, so a free agent would
+ * start it; always null on GitHub projects, which have no lifecycle scheduler (NFR-3).
+ */
+export function heldText(item: { ineligible?: readonly { text: string }[] }): string | null {
+  return item.ineligible?.length ? item.ineligible.map((r) => r.text).join("; ") : null;
+}
+
 // ---------------------------------------------------------------- plain-language hints
 
 const LANE_INTRO = "Each issue is sorted into a lane by type, and each lane has its own steps.";
