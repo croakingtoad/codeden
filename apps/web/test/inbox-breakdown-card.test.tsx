@@ -85,7 +85,7 @@ describe("the breakdown card", () => {
       "Split tag filtering out of search",
     );
     const card = screen.getByTestId("breakdown-card");
-    expect(within(card).getByRole("button", { name: /NOTES-12 in itsaplan/ })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: /^NOTES-12$/ })).toBeTruthy();
     expect(button(/^Approve$/).disabled).toBe(false);
     expect(button(/Ask for changes/).disabled).toBe(false);
     expect(button(/Edit in tracker first/).disabled).toBe(false);
