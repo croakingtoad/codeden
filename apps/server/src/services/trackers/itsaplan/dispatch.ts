@@ -151,7 +151,9 @@ export class ItsaplanRunDispatch {
       if (run.failures > 0) clearFailures(this.deps.db, run);
     } catch (error) {
       if (error instanceof ItsaplanRateLimitError) {
-        this.limitedUntil.set(run.baseUrl, error.resetAt);
+        // Keep the later reset: a step in flight can bring back a shorter one after a longer.
+        const until = Math.max(this.limitedUntil.get(run.baseUrl) ?? 0, error.resetAt);
+        this.limitedUntil.set(run.baseUrl, until);
       }
       // Left at its last step: the next tick does the rest (never a step done already).
       await this.failed(run, `${what} it failed: ${errorMessage(error)}`, failureWeight(error));

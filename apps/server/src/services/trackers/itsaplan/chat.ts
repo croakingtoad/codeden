@@ -285,7 +285,9 @@ export class ItsaplanChatRelay {
   }
 
   private limit(project: Project, error: ItsaplanRateLimitError): void {
-    this.limitedUntil.set(baseUrlOf(project), error.resetAt);
+    // Keep the later reset: a long-held claim's 429 can land after a longer one.
+    const key = baseUrlOf(project);
+    this.limitedUntil.set(key, Math.max(this.limitedUntil.get(key) ?? 0, error.resetAt));
     this.deps.log?.(`itsaplan: chat relay waits: ${error.message}`);
   }
 

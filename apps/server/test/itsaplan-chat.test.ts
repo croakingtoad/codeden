@@ -34,6 +34,8 @@ let claimHeld: Promise<void> | null;
 let retryAfterS: number | null;
 /** Requests itsaplan answered 429. */
 let limitedCalls: number;
+/** While set, a claim answered 429 is held (its `retry-after` already chosen) until it resolves. */
+let limitedClaimHeld: Promise<void> | null;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "codeden-itsaplan-chat-"));
@@ -47,7 +49,9 @@ beforeEach(async () => {
     fetch: async (input, init) => {
       if (retryAfterS === null) return fake.fetch(input, init);
       limitedCalls++;
-      return new Response("{}", { status: 429, headers: { "retry-after": String(retryAfterS) } });
+      const retryAfter = String(retryAfterS);
+      if (limitedClaimHeld && String(input).includes("/agent-chats/claim")) await limitedClaimHeld;
+      return new Response("{}", { status: 429, headers: { "retry-after": retryAfter } });
     },
   });
   projects = [{ ...itsaplanProject(fake), archivedAt: null } as Project];
@@ -57,6 +61,7 @@ beforeEach(async () => {
   claimHeld = null;
   retryAfterS = null;
   limitedCalls = 0;
+  limitedClaimHeld = null;
   relay = new ItsaplanChatRelay({
     db: database.db,
     projects: () => projects,
@@ -331,6 +336,45 @@ describe("ItsaplanChatRelay rate limit (CDEN-258)", () => {
     await settle();
     expect(fake.chatEvents.get(9)).toHaveLength(5);
     expect(fake.chatResults).toEqual([{ messageId: 9, status: "success" }]);
+  });
+
+  it("keeps the later reset when a held claim's shorter 429 lands after a longer one (CDEN-265)", async () => {
+    clock = Date.now();
+    const start = clock;
+    const project = projects[0];
+    if (!project) throw new Error("no project");
+    queueChat(11);
+    await relay.tick();
+    await settle();
+    expect(sent).toHaveLength(1);
+
+    // A long-held claim goes out and will come back 429 with a 60 s reset...
+    let release = () => {};
+    limitedClaimHeld = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    retryAfterS = 60;
+    const claim = relay.claimFor(project);
+    await settle();
+    // ...while posting the answer meets a 20-minute limit.
+    retryAfterS = 20 * 60;
+    endTurn("Nothing is blocked.");
+    await settle();
+    release();
+    await claim;
+    expect(limitedCalls).toBe(2);
+
+    // Past the 60 s reset, inside the 20-minute one: itsaplan is not called.
+    retryAfterS = null;
+    clock = start + 2 * 60_000;
+    await relay.tick();
+    await settle();
+    expect(fake.chatResults).toEqual([]);
+
+    clock = start + 20 * 60_000 + 1000;
+    await relay.tick();
+    await settle();
+    expect(fake.chatResults).toEqual([{ messageId: 11, status: "success" }]);
   });
 
   it("still drops a chat after 10 other failures in a row", async () => {

@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/client";
 import { items, itsaplanRuns } from "../src/db/schema";
 import { MemorySecretStore } from "../src/services/secrets";
+import { ItsaplanRateLimitError } from "../src/services/trackers/itsaplan/client";
 import { ItsaplanRunDispatch } from "../src/services/trackers/itsaplan/dispatch";
 import { ItsaplanRunner } from "../src/services/trackers/itsaplan/runner";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
@@ -38,6 +39,10 @@ let runner: ItsaplanRunner;
 let dispatch: ItsaplanRunDispatch;
 /** How many of the next calls of each later step throw, as a 5xx from itsaplan would. */
 let failNext: { move: number; finishRun: number };
+/** The next calls of `finishRun` answer 429, one per entry, with that reset time. */
+let limitResets: number[];
+/** The dispatcher's clock, when a test sets it. */
+let clock: number | undefined;
 
 /** A dispatcher over the test's database; a new one is CodeDen after a restart. */
 function makeDispatch(): ItsaplanRunDispatch {
@@ -58,6 +63,8 @@ function makeDispatch(): ItsaplanRunDispatch {
       heartbeatRun: (project, runId, attempt) => tracker.heartbeatRun(project, runId, attempt),
       runEvents: (project, runId, body) => tracker.runEvents(project, runId, body),
       finishRun: async (project, runId, result) => {
+        const resetAt = limitResets.shift();
+        if (resetAt !== undefined) throw new ItsaplanRateLimitError(resetAt);
         failing("finishRun");
         return tracker.finishRun(project, runId, result);
       },
@@ -83,6 +90,7 @@ function makeDispatch(): ItsaplanRunDispatch {
     sendToRole: async (role, projectId, input: UserInput) => {
       sent.push({ role, projectId, text: input.text });
     },
+    now: () => clock ?? Date.now(),
   });
 }
 
@@ -110,6 +118,8 @@ beforeEach(async () => {
     enabled: () => true,
   });
   failNext = { move: 0, finishRun: 0 };
+  limitResets = [];
+  clock = undefined;
   dispatch = makeDispatch();
 });
 
@@ -346,6 +356,30 @@ describe("ItsaplanRunDispatch", () => {
       expect(starts).toEqual([]);
       expect(sent).toEqual([]);
     });
+  });
+
+  it("keeps the later reset when a shorter 429 lands after a longer one (CDEN-265)", async () => {
+    clock = 1_000_000;
+    const start = clock;
+    limitResets = [start + 20 * 60_000, start + 60_000];
+    const project = projects[0];
+    if (!project) throw new Error("no project");
+    // Two unmapped runs report their failure in one tick: both get a 429, the longer one first.
+    fake.queueRun({ prompt: "Do it", id: 24, trigger: "delegation", issueIdentifier: "OTHER-4" });
+    fake.queueRun({ prompt: "Do it", id: 25, trigger: "delegation", issueIdentifier: "OTHER-5" });
+    await runner.claimFor(project);
+    await runner.claimFor(project);
+    await dispatch.tick();
+    expect(limitResets).toEqual([]);
+
+    // Past the 60 s reset, inside the 20-minute one: itsaplan is not called.
+    clock = start + 2 * 60_000;
+    await dispatch.tick();
+    expect(fake.runResults).toEqual([]);
+
+    clock = start + 20 * 60_000 + 1000;
+    await dispatch.tick();
+    expect(fake.runResults.map((r) => r.runId).sort()).toEqual([24, 25]);
   });
 
   describe("a run with no issue", () => {
