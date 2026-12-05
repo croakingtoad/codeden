@@ -38,7 +38,16 @@ export interface TrackerSyncState {
 export class GithubStore {
   constructor(private readonly db: Db) {}
 
-  issues(projectId: string, state: IssueStateFilter = "open", limit = 500): GithubIssue[] {
+  /**
+   * The project's issues, latest first; with `initiative`, only that initiative's (by its name,
+   * `TrackerIssue.initiative`, FR-L13).
+   */
+  issues(
+    projectId: string,
+    state: IssueStateFilter = "open",
+    limit = 500,
+    initiative?: string,
+  ): GithubIssue[] {
     const rows = this.db
       .select()
       .from(trackerIssues)
@@ -46,6 +55,7 @@ export class GithubStore {
         and(
           eq(trackerIssues.projectId, projectId),
           state === "all" ? undefined : eq(trackerIssues.state, state),
+          initiative === undefined ? undefined : eq(trackerIssues.initiative, initiative),
         ),
       )
       .orderBy(desc(trackerIssues.updatedAt))

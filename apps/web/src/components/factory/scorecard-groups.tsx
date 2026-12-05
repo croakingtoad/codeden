@@ -14,7 +14,11 @@ import { useFactoryScorecardGroups } from "@/lib/factory";
 import { cn } from "@/lib/utils";
 import { doneShare, groupLabel, hasGroups } from "./scorecard";
 
-const BY_LABEL: Record<ScorecardGroupBy, string> = { epic: "Epic", cycle: "Cycle" };
+const BY_LABEL: Record<ScorecardGroupBy, string> = {
+  epic: "Epic",
+  cycle: "Cycle",
+  initiative: "Initiative",
+};
 
 /**
  * The scorecard's work per epic and per cycle (FR-F8): done of total, PRs merged, spend and
@@ -31,7 +35,7 @@ export function ScorecardGroups({ projectId, open }: { projectId: string; open: 
     ] as const
   )
     .filter(([, groups]) => hasGroups(groups))
-    .map(([by]) => by);
+    .map(([by]): ScorecardGroupBy => by);
   const [picked, setPicked] = useState<ScorecardGroupBy>("epic");
   if (offered.length === 0) return null;
   const by = offered.includes(picked) ? picked : (offered[0] as ScorecardGroupBy);

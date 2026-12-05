@@ -198,6 +198,13 @@ export class FakeFactoryGithub implements FactoryGithub {
     return this.nests;
   }
 
+  /** The tracker has initiatives (`capabilities.initiatives`); a test of a tracker sets it. */
+  initiatives = false;
+
+  hasInitiatives(_projectId: string): boolean {
+    return this.initiatives;
+  }
+
   async issueEvidence(_projectId: string, _number: number): Promise<PrEvidence> {
     return { screenshots: false, testOutput: false };
   }

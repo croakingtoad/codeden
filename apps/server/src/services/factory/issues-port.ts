@@ -71,6 +71,11 @@ export interface FactoryIssues {
    * build can be split into children (FR-F5). Absent or false on GitHub Issues (NFR-3).
    */
   nestsIssues?(projectId: string): boolean;
+  /**
+   * Whether the project's tracker groups issues into initiatives (`capabilities.initiatives`), so
+   * the factory reports per initiative (FR-L13). Absent or false on GitHub Issues (NFR-3).
+   */
+  hasInitiatives?(projectId: string): boolean;
   /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
   issueEvidence(projectId: string, number: number): Promise<PrEvidence>;
   /**
@@ -182,6 +187,10 @@ export class TrackerFactoryIssues implements FactoryIssues {
 
   nestsIssues(projectId: string): boolean {
     return (this.tracker(projectId)?.tracker.capabilities.hierarchy ?? 0) > 0;
+  }
+
+  hasInitiatives(projectId: string): boolean {
+    return this.tracker(projectId)?.tracker.capabilities.initiatives === true;
   }
 
   openIssues(projectId: string): GithubIssue[] {

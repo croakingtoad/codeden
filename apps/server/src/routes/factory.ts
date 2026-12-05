@@ -30,7 +30,7 @@ import { jsonBody, queryOf } from "./validate";
  * `items/:itemId/spec` approves a feature's spec or asks for changes (409 `spec_not_pending`
  * unless it waits for approval).
  * `factory/scorecard?days=7|30|90` (30 by default) is the scorecard by builder and reviewer;
- * `&groupBy=epic|cycle` adds the work per epic or cycle.
+ * `&groupBy=epic|cycle|initiative` adds the work per epic, cycle or initiative.
  * `items/:itemId/spot-check` records a person's spot-check of a merge (409
  * `spot_check_not_pending` unless one waits); `spot-check/file-issue` files the follow-up issue of
  * a problem recorded without one (409 `spot_check_not_problem` or `spot_check_issue_filed`).

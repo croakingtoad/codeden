@@ -621,11 +621,18 @@ export const FactoryDigest = z.object({
   text: z.string(),
   createdAt: Timestamp,
   /**
-   * The factory's work per epic and per cycle (FR-F8, `FactoryGroupStats`). Absent when no item
-   * has an epic or a cycle (GitHub, NFR-3); a list is empty when the tracker has none of that kind.
+   * The factory's work per epic and per cycle (FR-F8), and per initiative (FR-L13), as
+   * `FactoryGroupStats`. Absent when no item has an epic, a cycle or an initiative (GitHub,
+   * NFR-3); a list is empty when the tracker has none of that kind. `initiatives` is there only
+   * when the tracker has initiatives (`capabilities.initiatives`); it counts this project's items
+   * only.
    */
   groups: z
-    .object({ epics: z.array(FactoryGroupStats), cycles: z.array(FactoryGroupStats) })
+    .object({
+      epics: z.array(FactoryGroupStats),
+      cycles: z.array(FactoryGroupStats),
+      initiatives: z.array(FactoryGroupStats).optional(),
+    })
     .optional(),
 });
 export type FactoryDigest = z.infer<typeof FactoryDigest>;
@@ -839,6 +846,11 @@ export const FactoryWorkItem = z.object({
   epic: FactoryGroupRef.optional(),
   /** Its issue's cycle, for the board's swimlanes; absent without one (GitHub, NFR-3). */
   cycle: FactoryGroupRef.optional(),
+  /**
+   * Its issue's initiative (FR-L13), for the board's swimlanes: `id` and `name` are both the
+   * initiative's name. Absent without one, and on trackers without initiatives (GitHub, NFR-3).
+   */
+  initiative: FactoryGroupRef.optional(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */
   failureKind: FactoryFailureKind.nullable().default(null),
   /** When it entered its current pipeline step; null when unknown (use `updatedAt`). */

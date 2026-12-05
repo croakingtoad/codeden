@@ -8,9 +8,11 @@ import type {
 import type { FactoryContext } from "./context";
 
 /**
- * Where the factory's work sits in its tracker's plan (FR-F8): each item's parent (its epic,
- * FR-L2) and cycle, read from the issue projection, and the work per epic and per cycle for the
- * scorecard and the digest. Trackers without nesting or cycles (GitHub, NFR-3) give none.
+ * Where the factory's work sits in its tracker's plan (FR-F8, FR-L13): each item's parent (its
+ * epic, FR-L2), cycle and initiative, read from the issue projection, and the work per epic, per
+ * cycle and per initiative for the scorecard and the digest. Trackers without nesting, cycles or
+ * initiatives (GitHub, NFR-3) give none. Only this project's items count: an initiative's issues
+ * in the tracker's other projects are not in its projection.
  */
 
 /** An item's place in the plan; every field absent when the tracker has no such thing. */
@@ -18,6 +20,8 @@ export interface ItemPlace {
   parentKey?: string;
   epic?: FactoryGroupRef;
   cycle?: FactoryGroupRef;
+  /** A reporting group, never a phase (FR-L4): `id` and `name` are both its name. */
+  initiative?: FactoryGroupRef;
 }
 
 /** What doesn't count towards a group: work dropped, split into children, or the factory's own. */
@@ -29,6 +33,7 @@ export function itemPlaces(
   projectId: string,
 ): (item: FactoryItem) => ItemPlace {
   const nests = ctx.issues.nestsIssues?.(projectId) ?? false;
+  const initiatives = ctx.issues.hasInitiatives?.(projectId) ?? false;
   const titles = new Map<string, string>();
   const parentTitle = (key: string): string => {
     let title = titles.get(key);
@@ -49,6 +54,9 @@ export function itemPlaces(
       place.epic = { id: issue.parentKey, name: parentTitle(issue.parentKey) };
     }
     if (issue.phase) place.cycle = { id: issue.phase.id, name: issue.phase.name };
+    if (initiatives && issue.initiative) {
+      place.initiative = { id: issue.initiative, name: issue.initiative };
+    }
     return place;
   };
 }
@@ -56,7 +64,7 @@ export function itemPlaces(
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
 /**
- * The work per epic or per cycle: done/total, PRs merged, spend and blocked items, by group name,
+ * The work per epic, cycle or initiative: done/total, PRs merged, spend and blocked items, by group name,
  * then the items with none. Empty when no item has a group of that kind.
  */
 export function groupStats(

@@ -67,6 +67,13 @@ export const TrackerCapabilities = z.object({
    * (FR-L10). Absent means false: briefs carry no documents and a spec is posted as a comment.
    */
   documents: z.boolean().optional(),
+  /**
+   * Issues belong to initiatives (`TrackerIssue.initiative`), reporting groups across a tracker's
+   * projects that are never phases (FR-L1, FR-L4): the Issues tab shows and filters them, and the
+   * factory's board, scorecard and digest report per initiative (FR-L13). Absent means false
+   * (GitHub Issues, NFR-3).
+   */
+  initiatives: z.boolean().optional(),
 });
 export type TrackerCapabilities = z.infer<typeof TrackerCapabilities>;
 
@@ -156,6 +163,11 @@ const trackerIssueFields = {
    */
   issueLinks: z.array(TrackerIssueLink).nullable().optional(),
   phase: TrackerPhase.nullable().optional(),
+  /**
+   * The name of the initiative the issue belongs to (`capabilities.initiatives`), its title in the
+   * tracker; null without one. The projection keeps the name only, so it also identifies the
+   * initiative (the Issues tab's `initiative` filter, the factory's per-initiative rollups).
+   */
   initiative: z.string().nullable().optional(),
   priority: z.string().nullable().optional(),
   assignee: z.string().nullable().optional(),

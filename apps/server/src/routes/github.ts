@@ -1,6 +1,7 @@
 import {
   CreateGithubIssueRequest,
   GithubCommentRequest,
+  GithubIssuesQuery,
   GithubLabelRequest,
   GithubListQuery,
   MergePrRequest,
@@ -17,12 +18,17 @@ function issueNumber(raw: string): number {
   return n;
 }
 
-/** `/api/projects/:id/github/*`: synced issues and PRs, issue actions, sync now (§9). */
+/**
+ * `/api/projects/:id/github/*`: synced issues and PRs, issue actions, sync now (§9). `issues`
+ * takes `state`, `limit` and an optional `initiative` (its name: only that initiative's issues).
+ */
 export function projectGithubRoutes(s: AppServices) {
   return new Hono()
-    .get("/:id/github/issues", queryOf(GithubListQuery), async (c) => {
+    .get("/:id/github/issues", queryOf(GithubIssuesQuery), async (c) => {
       const q = c.req.valid("query");
-      return c.json(await s.github.issuesResponse(c.req.param("id"), q.state, q.limit));
+      return c.json(
+        await s.github.issuesResponse(c.req.param("id"), q.state, q.limit, q.initiative),
+      );
     })
     .get("/:id/github/prs", queryOf(GithubListQuery), async (c) => {
       const q = c.req.valid("query");

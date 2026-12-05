@@ -19,8 +19,11 @@ export const SCORECARD_WINDOWS = [7, 30, 90] as const;
 export const ScorecardDays = z.union([z.literal(7), z.literal(30), z.literal(90)]);
 export type ScorecardDays = z.infer<typeof ScorecardDays>;
 
-/** What the scorecard can group the factory's work by (FR-F8): the item's epic or its cycle. */
-export const ScorecardGroupBy = z.enum(["epic", "cycle"]);
+/**
+ * What the scorecard can group the factory's work by: the item's epic or its cycle (FR-F8), or its
+ * initiative (FR-L13, trackers with `capabilities.initiatives`).
+ */
+export const ScorecardGroupBy = z.enum(["epic", "cycle", "initiative"]);
 export type ScorecardGroupBy = z.infer<typeof ScorecardGroupBy>;
 
 /**
@@ -84,9 +87,10 @@ export const FactoryScorecardRow = z.object({
 export type FactoryScorecardRow = z.infer<typeof FactoryScorecardRow>;
 
 /**
- * An epic or a cycle of the project's tracker (FR-F8). An epic is the item's parent issue (FR-L2):
- * `id` its key (`CDEN-6`), `name` its title. A cycle is the issue's phase: `id` and `name` of the
- * tracker's phase (`TrackerPhase`).
+ * An epic, a cycle or an initiative of the project's tracker (FR-F8, FR-L13). An epic is the item's
+ * parent issue (FR-L2): `id` its key (`CDEN-6`), `name` its title. A cycle is the issue's phase:
+ * `id` and `name` of the tracker's phase (`TrackerPhase`). An initiative is a reporting group,
+ * never a phase (FR-L4): `id` and `name` are both its name (`TrackerIssue.initiative`).
  */
 export const FactoryGroupRef = z.object({
   id: z.string().min(1),
@@ -95,11 +99,12 @@ export const FactoryGroupRef = z.object({
 export type FactoryGroupRef = z.infer<typeof FactoryGroupRef>;
 
 /**
- * The factory's work in one epic or cycle (FR-F8), over all its items whatever the window: every
- * item except ignored, rejected and split ones and the factory's own reverts.
+ * The factory's work in one epic, cycle or initiative (FR-F8, FR-L13), over all this project's
+ * items whatever the window: every item except ignored, rejected and split ones and the factory's
+ * own reverts. Issues of the same initiative in other projects are not counted.
  */
 export const FactoryGroupStats = z.object({
-  /** The epic or cycle; null: the items that have none. */
+  /** The epic, cycle or initiative; null: the items that have none. */
   group: FactoryGroupRef.nullable(),
   /** Items merged (stage `merged`). */
   done: z.int().nonnegative(),
@@ -131,9 +136,9 @@ export const FactoryScorecard = z.object({
   /** The grouping asked for (`FactoryScorecardQuery.groupBy`); absent when none was. */
   groupBy: ScorecardGroupBy.optional(),
   /**
-   * With `groupBy`: one entry per epic or cycle, by name, then the items with none (`group:
-   * null`) when there are any. Empty when the tracker has no epics or cycles (GitHub). Absent
-   * without `groupBy`.
+   * With `groupBy`: one entry per epic, cycle or initiative, by name, then the items with none
+   * (`group: null`) when there are any. Empty when the tracker has none of that kind (GitHub, and
+   * `initiative` on a tracker without `capabilities.initiatives`). Absent without `groupBy`.
    */
   groups: z.array(FactoryGroupStats).optional(),
 });

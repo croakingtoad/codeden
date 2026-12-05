@@ -6,7 +6,9 @@ import {
   FactoryScorecardQuery,
   type FactoryScorecardRow,
   FactoryWorkItem,
+  GithubIssuesQuery,
   SCORECARD_WINDOWS,
+  TrackerCapabilities,
 } from "../src";
 import { ts } from "./fixtures";
 
@@ -110,7 +112,7 @@ describe("per-epic and per-cycle figures (CDEN-54, FR-F8)", () => {
       days: 7,
       groupBy: "cycle",
     });
-    expect(FactoryScorecardQuery.safeParse({ groupBy: "initiative" }).success).toBe(false);
+    expect(FactoryScorecardQuery.safeParse({ groupBy: "label" }).success).toBe(false);
   });
 
   it("round-trips the groups, and a scorecard without them stays as it was", () => {
@@ -173,5 +175,85 @@ describe("per-epic and per-cycle figures (CDEN-54, FR-F8)", () => {
     expect("groups" in FactoryDigest.parse(digest)).toBe(false);
     const grouped = FactoryDigest.parse({ ...digest, groups: { epics: [epic, none], cycles: [] } });
     expect(FactoryDigest.parse(JSON.parse(JSON.stringify(grouped)))).toEqual(grouped);
+  });
+
+  it("carries a work item's initiative and a digest's initiatives (CDEN-68, FR-L13)", () => {
+    const initiative = { id: "Pluggable trackers", name: "Pluggable trackers" };
+    expect(FactoryScorecardQuery.parse({ groupBy: "initiative" })).toEqual({
+      days: 30,
+      groupBy: "initiative",
+    });
+    const work = FactoryWorkItem.parse({
+      id: "i1",
+      title: "Initiative lanes",
+      workKey: "issue:CDEN-68",
+      issue: null,
+      pr: null,
+      score: null,
+      sessionId: null,
+      stage: "backlog",
+      source: "issue",
+      reason: null,
+      note: null,
+      updatedAt: ts,
+      initiative,
+    });
+    expect(FactoryWorkItem.parse(JSON.parse(JSON.stringify(work)))).toEqual(work);
+    expect(work.initiative).toEqual(initiative);
+    const groups = {
+      epics: [],
+      cycles: [],
+      initiatives: [{ ...epic, group: initiative }, none],
+    };
+    const grouped = FactoryScorecard.parse({
+      ...card,
+      pairs: [],
+      groupBy: "initiative",
+      groups: groups.initiatives,
+    });
+    expect(FactoryScorecard.parse(JSON.parse(JSON.stringify(grouped)))).toEqual(grouped);
+    const digest = FactoryDigest.parse({
+      id: "d1",
+      projectId: "p1",
+      day: "2026-12-05",
+      shipped: [],
+      rejected: [],
+      spend: { usd: 0, tokens: 0, budgetUsd: null, budgetTokens: null },
+      waiting: [],
+      text: "",
+      createdAt: ts,
+      groups,
+    });
+    expect(FactoryDigest.parse(JSON.parse(JSON.stringify(digest)))).toEqual(digest);
+    // A digest written before initiatives (epics and cycles only) still parses, without them.
+    const before = FactoryDigest.parse({ ...digest, groups: { epics: [], cycles: [] } });
+    expect(before.groups && "initiatives" in before.groups).toBe(false);
+  });
+
+  it("takes an optional initiative filter on the issues list and an additive capability", () => {
+    expect(GithubIssuesQuery.parse({})).toEqual({ state: "open", limit: 100 });
+    expect(GithubIssuesQuery.parse({ initiative: " Billing ", state: "all" })).toEqual({
+      state: "all",
+      limit: 100,
+      initiative: "Billing",
+    });
+    expect(GithubIssuesQuery.safeParse({ initiative: "" }).success).toBe(false);
+    const caps = {
+      labels: true,
+      createLabels: true,
+      stateReasons: true,
+      issueTypes: false,
+      hierarchy: 0,
+      phases: false,
+      dependencies: false,
+      checklists: false,
+      priority: false,
+      conditionalPolling: true,
+      nativePrLinking: true,
+      runnerClaim: true,
+    };
+    // Capabilities written before the flag (GitHub's) still parse: absent means false.
+    expect("initiatives" in TrackerCapabilities.parse(caps)).toBe(false);
+    expect(TrackerCapabilities.parse({ ...caps, initiatives: true }).initiatives).toBe(true);
   });
 });

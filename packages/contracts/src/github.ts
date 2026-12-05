@@ -328,6 +328,16 @@ export const GithubListQuery = z.object({
 export type GithubListQuery = z.infer<typeof GithubListQuery>;
 
 /**
+ * `GET /api/projects/:id/github/issues?initiative=<name>`: the list query, plus only the issues of
+ * one initiative (`TrackerIssue.initiative`, its name) when given (FR-L13). Without it the list is
+ * as before; on a tracker without initiatives (GitHub, NFR-3) no issue matches one.
+ */
+export const GithubIssuesQuery = GithubListQuery.extend({
+  initiative: z.string().trim().min(1).max(256).optional(),
+});
+export type GithubIssuesQuery = z.infer<typeof GithubIssuesQuery>;
+
+/**
  * `GET /api/projects/:id/github/issues`: the project's issues and the state of the service they
  * come from. For a tracker on the code host (GitHub Issues) `connection` and `sync` are GitHub's;
  * for any other tracker (itsaplan) they are the tracker's own: `connection.connected` is whether

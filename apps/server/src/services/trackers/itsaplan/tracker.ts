@@ -58,6 +58,7 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   statusColumns: true,
   relations: true,
   documents: true,
+  initiatives: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */

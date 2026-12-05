@@ -87,8 +87,9 @@ export async function writeDigest(
 }
 
 /**
- * The work per epic and per cycle (FR-F8) over all the project's items; undefined when no item
- * has an epic or a cycle (GitHub, NFR-3), without reading the ledger.
+ * The work per epic and per cycle (FR-F8), and per initiative when the tracker has initiatives
+ * (FR-L13), over all the project's items; undefined when no item has an epic, a cycle or an
+ * initiative (GitHub, NFR-3), without reading the ledger.
  */
 async function digestGroups(
   ctx: FactoryContext,
@@ -97,12 +98,14 @@ async function digestGroups(
 ): Promise<FactoryDigest["groups"]> {
   const placeOf = itemPlaces(ctx, project.id);
   const places = new Map(items.map((i) => [i.id, placeOf(i)]));
-  if (![...places.values()].some((p) => p.epic || p.cycle)) return undefined;
+  if (![...places.values()].some((p) => p.epic || p.cycle || p.initiative)) return undefined;
   const costs = await itemCosts(ctx, project.id, project.factoryLimits, items);
   const place = (i: FactoryItem) => places.get(i.id) ?? {};
+  const initiatives = ctx.issues.hasInitiatives?.(project.id) ?? false;
   return {
     epics: groupStats(items, place, costs, "epic"),
     cycles: groupStats(items, place, costs, "cycle"),
+    ...(initiatives ? { initiatives: groupStats(items, place, costs, "initiative") } : {}),
   };
 }
 
@@ -165,7 +168,7 @@ export function buildDigest(opts: {
   lessons?: DigestLesson[];
   /** Review follow-ups held, filed and dropped during the day (`digestFollowUps`). */
   followUps?: DigestFollowUps;
-  /** The work per epic and per cycle (`digestGroups`); none on GitHub projects. */
+  /** The work per epic, cycle and initiative (`digestGroups`); none on GitHub projects. */
   groups?: FactoryDigest["groups"];
   now?: Date;
 }): FactoryDigest {
@@ -379,6 +382,8 @@ export function renderDigest(
   if (d.groups) {
     lines.push(...groupLines("By epic", (e) => `${e.id} ${e.name}`, "No epic", d.groups.epics));
     lines.push(...groupLines("By cycle", (c) => c.name, "No cycle", d.groups.cycles));
+    const initiatives = d.groups.initiatives ?? [];
+    lines.push(...groupLines("By initiative", (i) => i.name, "No initiative", initiatives));
   }
   const spot = spotCheckLine(d.spotChecks);
   if (spot) lines.push("", spot);
