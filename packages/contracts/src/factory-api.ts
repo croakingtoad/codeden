@@ -24,6 +24,7 @@ import {
   WorkType,
 } from "./factory-pipeline";
 import { FactoryFailureKind, FactoryPrEntry } from "./factory-prs";
+import { FactoryGroupRef, FactoryGroupStats } from "./factory-scorecard";
 import {
   DigestSpotChecks,
   FactorySpotChecks,
@@ -619,6 +620,13 @@ export const FactoryDigest = z.object({
   followUps: DigestFollowUps.prefault({}),
   text: z.string(),
   createdAt: Timestamp,
+  /**
+   * The factory's work per epic and per cycle (FR-F8, `FactoryGroupStats`). Absent when no item
+   * has an epic or a cycle (GitHub, NFR-3); a list is empty when the tracker has none of that kind.
+   */
+  groups: z
+    .object({ epics: z.array(FactoryGroupStats), cycles: z.array(FactoryGroupStats) })
+    .optional(),
 });
 export type FactoryDigest = z.infer<typeof FactoryDigest>;
 
@@ -822,6 +830,15 @@ export const FactoryWorkItem = z.object({
    * starts, and on GitHub projects (NFR-3).
    */
   ineligible: z.array(LeafIneligibleReason).optional(),
+  /**
+   * The key of its issue's parent (`CDEN-6`), for the card (FR-F8). Absent when the issue has no
+   * parent, and on trackers whose issues don't nest (GitHub, NFR-3).
+   */
+  parentKey: z.string().min(1).optional(),
+  /** Its epic, the parent issue (key and title), for the board's swimlanes; absent as `parentKey`. */
+  epic: FactoryGroupRef.optional(),
+  /** Its issue's cycle, for the board's swimlanes; absent without one (GitHub, NFR-3). */
+  cycle: FactoryGroupRef.optional(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */
   failureKind: FactoryFailureKind.nullable().default(null),
   /** When it entered its current pipeline step; null when unknown (use `updatedAt`). */

@@ -34,6 +34,7 @@ import {
   type RawEventEnvelope,
   type ReviewVerdict,
   type ScorecardDays,
+  type ScorecardGroupBy,
   type Session,
   type SetAutonomyModeRequest,
   type SetAutonomyModeResponse,
@@ -519,10 +520,14 @@ export class FactoryService {
 
   /**
    * The scorecard (`scorecard.ts`): how each builder and reviewer, by provider and model, did on
-   * the work that finished in the last `days`.
+   * the work that finished in the last `days`; with `groupBy`, also per epic or cycle (FR-F8).
    */
-  scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard> {
-    return buildScorecard(this.ctx, projectId, days);
+  scorecard(
+    projectId: string,
+    days: ScorecardDays,
+    groupBy?: ScorecardGroupBy,
+  ): Promise<FactoryScorecard> {
+    return buildScorecard(this.ctx, projectId, days, groupBy);
   }
 
   /** Write today's digest now (the loop writes one per day on its own). */

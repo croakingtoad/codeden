@@ -191,6 +191,13 @@ export class FakeFactoryGithub implements FactoryGithub {
     return true;
   }
 
+  /** The tracker nests issues (`capabilities.hierarchy > 0`); a test of a tracker sets it. */
+  nests = false;
+
+  nestsIssues(_projectId: string): boolean {
+    return this.nests;
+  }
+
   async issueEvidence(_projectId: string, _number: number): Promise<PrEvidence> {
     return { screenshots: false, testOutput: false };
   }

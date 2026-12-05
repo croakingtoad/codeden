@@ -19,9 +19,17 @@ export const SCORECARD_WINDOWS = [7, 30, 90] as const;
 export const ScorecardDays = z.union([z.literal(7), z.literal(30), z.literal(90)]);
 export type ScorecardDays = z.infer<typeof ScorecardDays>;
 
-/** `GET /api/projects/:id/factory/scorecard?days=30`: the window, 30 days by default. */
+/** What the scorecard can group the factory's work by (FR-F8): the item's epic or its cycle. */
+export const ScorecardGroupBy = z.enum(["epic", "cycle"]);
+export type ScorecardGroupBy = z.infer<typeof ScorecardGroupBy>;
+
+/**
+ * `GET /api/projects/:id/factory/scorecard?days=30&groupBy=epic`: the window, 30 days by default,
+ * and optionally a grouping (`FactoryScorecard.groups`). Without `groupBy` the response is as before.
+ */
 export const FactoryScorecardQuery = z.object({
   days: z.coerce.number().pipe(ScorecardDays).default(30),
+  groupBy: ScorecardGroupBy.optional(),
 });
 export type FactoryScorecardQuery = z.infer<typeof FactoryScorecardQuery>;
 
@@ -75,6 +83,37 @@ export const FactoryScorecardRow = z.object({
 });
 export type FactoryScorecardRow = z.infer<typeof FactoryScorecardRow>;
 
+/**
+ * An epic or a cycle of the project's tracker (FR-F8). An epic is the item's parent issue (FR-L2):
+ * `id` its key (`CDEN-6`), `name` its title. A cycle is the issue's phase: `id` and `name` of the
+ * tracker's phase (`TrackerPhase`).
+ */
+export const FactoryGroupRef = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+});
+export type FactoryGroupRef = z.infer<typeof FactoryGroupRef>;
+
+/**
+ * The factory's work in one epic or cycle (FR-F8), over all its items whatever the window: every
+ * item except ignored, rejected and split ones and the factory's own reverts.
+ */
+export const FactoryGroupStats = z.object({
+  /** The epic or cycle; null: the items that have none. */
+  group: FactoryGroupRef.nullable(),
+  /** Items merged (stage `merged`). */
+  done: z.int().nonnegative(),
+  /** Items counted. */
+  total: z.int().nonnegative(),
+  /** Items whose pull request merged, including merges reverted since. */
+  prsMerged: z.int().nonnegative(),
+  /** What the items cost, all their sessions, all time (`FactoryItemCost.usd`). */
+  spendUsd: z.number().nonnegative(),
+  /** Queued items the lifecycle scheduler holds back because an issue blocking them is open. */
+  blocked: z.int().nonnegative(),
+});
+export type FactoryGroupStats = z.infer<typeof FactoryGroupStats>;
+
 /** `GET /api/projects/:id/factory/scorecard`. Each list: most finished work first, then merges. */
 export const FactoryScorecard = z.object({
   projectId: Id,
@@ -89,5 +128,13 @@ export const FactoryScorecard = z.object({
   reviewers: z.array(FactoryScorecardRow),
   /** By builder and reviewer together. */
   pairs: z.array(FactoryScorecardRow),
+  /** The grouping asked for (`FactoryScorecardQuery.groupBy`); absent when none was. */
+  groupBy: ScorecardGroupBy.optional(),
+  /**
+   * With `groupBy`: one entry per epic or cycle, by name, then the items with none (`group:
+   * null`) when there are any. Empty when the tracker has no epics or cycles (GitHub). Absent
+   * without `groupBy`.
+   */
+  groups: z.array(FactoryGroupStats).optional(),
 });
 export type FactoryScorecard = z.infer<typeof FactoryScorecard>;

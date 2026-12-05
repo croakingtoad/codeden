@@ -4,6 +4,8 @@ import {
   type DigestLesson,
   type DigestSpotChecks,
   type FactoryDigest,
+  type FactoryGroupRef,
+  type FactoryGroupStats,
   type FactoryItem,
   type FactoryLimits,
   type FactoryLoop,
@@ -20,6 +22,8 @@ import type { InboxService } from "../inbox-service";
 import { budgetSpend, type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { drainLine } from "./drain";
 import { digestFollowUps } from "./follow-ups-held";
+import { groupStats, itemPlaces } from "./groups";
+import { itemCosts } from "./item-cost";
 import { digestLessons } from "./lessons";
 import { prInboxIds } from "./merge";
 import { localDay } from "./policy";
@@ -57,6 +61,7 @@ export async function writeDigest(
     lessons: digestLessons(ctx, project.id, day),
     // Every item: a follow-up of a merge weeks ago may have expired today.
     followUps: digestFollowUps(all, day),
+    groups: await digestGroups(ctx, project, all),
     now: ctx.now(),
   });
   ctx.store.saveDigest(digest);
@@ -79,6 +84,26 @@ export async function writeDigest(
     wake: false,
   });
   return digest;
+}
+
+/**
+ * The work per epic and per cycle (FR-F8) over all the project's items; undefined when no item
+ * has an epic or a cycle (GitHub, NFR-3), without reading the ledger.
+ */
+async function digestGroups(
+  ctx: FactoryContext,
+  project: Project,
+  items: FactoryItem[],
+): Promise<FactoryDigest["groups"]> {
+  const placeOf = itemPlaces(ctx, project.id);
+  const places = new Map(items.map((i) => [i.id, placeOf(i)]));
+  if (![...places.values()].some((p) => p.epic || p.cycle)) return undefined;
+  const costs = await itemCosts(ctx, project.id, project.factoryLimits, items);
+  const place = (i: FactoryItem) => places.get(i.id) ?? {};
+  return {
+    epics: groupStats(items, place, costs, "epic"),
+    cycles: groupStats(items, place, costs, "cycle"),
+  };
 }
 
 /**
@@ -140,6 +165,8 @@ export function buildDigest(opts: {
   lessons?: DigestLesson[];
   /** Review follow-ups held, filed and dropped during the day (`digestFollowUps`). */
   followUps?: DigestFollowUps;
+  /** The work per epic and per cycle (`digestGroups`); none on GitHub projects. */
+  groups?: FactoryDigest["groups"];
   now?: Date;
 }): FactoryDigest {
   const shipped = opts.items
@@ -218,6 +245,7 @@ export function buildDigest(opts: {
     lessons: opts.lessons ?? [],
     followUps: opts.followUps ?? { held: 0, filed: 0, dropped: 0, dismissed: 0, waiting: 0 },
     createdAt: (opts.now ?? new Date()).toISOString(),
+    ...(opts.groups ? { groups: opts.groups } : {}),
   };
   return {
     ...digest,
@@ -278,6 +306,22 @@ export function followUpLine(f: DigestFollowUps | undefined): string | null {
   return `Review follow-ups: ${parts.join(", ")}; ${f.waiting} held now.`;
 }
 
+/**
+ * "- CDEN-6 Factory on trackers: 2/5 done, 2 PRs merged, $1.20 spent, 1 blocked", one line per
+ * group under its heading, `none` for the items without one; nothing for an empty list.
+ */
+function groupLines(
+  heading: string,
+  label: (g: FactoryGroupRef) => string,
+  none: string,
+  groups: FactoryGroupStats[],
+): string[] {
+  if (groups.length === 0) return [];
+  const line = (g: FactoryGroupStats) =>
+    `- ${g.group ? label(g.group) : none}: ${g.done}/${g.total} done, ${g.prsMerged} PR${g.prsMerged === 1 ? "" : "s"} merged, $${g.spendUsd.toFixed(2)} spent, ${g.blocked} blocked`;
+  return ["", `${heading}:`, ...groups.map(line)];
+}
+
 /** "from #3": the issue of the work whose review taught it, else its pull request. */
 function lessonSource(l: DigestLesson): string {
   const number = l.issueNumber ?? l.prNumber;
@@ -332,6 +376,10 @@ export function renderDigest(
     for (const l of d.lessons) lines.push(`- New lesson: ${l.text}, ${lessonSource(l)}`);
   }
   lines.push("", `Spend: ${budget}`);
+  if (d.groups) {
+    lines.push(...groupLines("By epic", (e) => `${e.id} ${e.name}`, "No epic", d.groups.epics));
+    lines.push(...groupLines("By cycle", (c) => c.name, "No cycle", d.groups.cycles));
+  }
   const spot = spotCheckLine(d.spotChecks);
   if (spot) lines.push("", spot);
   const followUps = followUpLine(d.followUps);
