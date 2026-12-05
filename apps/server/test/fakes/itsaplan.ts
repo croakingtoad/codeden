@@ -95,7 +95,14 @@ export class FakeItsaplan {
   readonly entries: FakeEntry[] = [];
   readonly checklists: FakeChecklist[] = [];
   readonly links: Array<{ id: number; from: number; to: number; kind: string }> = [];
-  readonly cycles: Array<{ id: number; name: string; startDate: string; endDate: string }> = [];
+  readonly cycles: Array<{
+    id: number;
+    name: string;
+    startDate: string;
+    endDate: string;
+    /** Set when the cycle was finished early; its endDate stays as planned. */
+    completedAt?: string | null;
+  }> = [];
   /** When set, `GET .../cycles` answers 403 with this message (cycles off, or no permission). */
   cyclesDenied: string | null = null;
   /** Docs (CDEN-45): `issueIds` are the issues each is linked to. */
@@ -416,8 +423,8 @@ export class FakeItsaplan {
             ...c,
             projectId: this.project.project.id,
             goal: "",
-            completedAt: null,
-            status: "active",
+            completedAt: c.completedAt ?? null,
+            status: c.completedAt ? "completed" : "active",
             createdAt: "2026-12-01T00:00:00.000Z",
             updatedAt: "2026-12-01T00:00:00.000Z",
             progress: { completed: 0, canceled: 0, total: 0 },
@@ -473,6 +480,9 @@ export class FakeItsaplan {
     const labelIds = (body.labelIds as number[] | undefined) ?? [];
     if (labelIds.some((id) => !this.project.labels.some((l) => l.id === id))) {
       throw new HttpError(400, "Label not found");
+    }
+    if (this.cycles.some((c) => c.id === body.cycleId && c.completedAt)) {
+      throw new HttpError(400, "Cannot add issues to a completed cycle");
     }
     const now = this.tick();
     const issue: FakeIssue = {

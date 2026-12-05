@@ -159,6 +159,28 @@ describe("itsaplan lifecycle sync (CDEN-39)", () => {
     expect(reason(original.sequenceNumber)).toBeNull();
   });
 
+  it("ends a cycle finished early when it was finished, not on its planned end date (CDEN-301)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const early = fake.addCycle("Early", "2026-12-01", "2026-12-14");
+    const open = fake.addCycle("Open", "2026-12-15", "2026-12-28");
+    const late = fake.addCycle("Late", "2026-11-01", "2026-11-14");
+    for (const [id, completedAt] of [
+      [early, "2026-12-05T10:30:00.000Z"],
+      [late, "2026-11-20T09:00:00.000Z"],
+    ] as const) {
+      const cycle = fake.cycles.find((c) => c.id === id);
+      if (cycle) cycle.completedAt = completedAt;
+    }
+
+    const phases = await tracker.listPhases(itsaplanProject(fake));
+    const endsAt = (id: number) => phases.find((p) => p.id === String(id))?.endsAt;
+    expect(endsAt(early)).toBe("2026-12-05T10:30:00.000Z");
+    expect(endsAt(open)).toBe("2026-12-28T00:00:00.000Z");
+    // Finished after its end date: the planned end still comes first.
+    expect(endsAt(late)).toBe("2026-11-14T00:00:00.000Z");
+  });
+
   it("turns the lifecycle capabilities on for itsaplan and leaves GitHub's off", () => {
     expect(ITSAPLAN_CAPABILITIES).toMatchObject({
       hierarchy: 8,

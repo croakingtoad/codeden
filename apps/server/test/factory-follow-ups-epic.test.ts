@@ -112,6 +112,13 @@ async function epicWithLeaf() {
   return { epic, leaf, loose };
 }
 
+/** Finish the fake's cycle `id` early at `at`; its end date stays as planned. */
+function finishEarly(id: number, at: string): void {
+  const cycle = fake.cycles.find((c) => c.id === id);
+  if (!cycle) throw new Error(`no cycle ${id}`);
+  cycle.completedAt = at;
+}
+
 /** A merged item for the tracker issue `number`, with one follow-up (held for the scout with `heldAt`). */
 function mergedItem(number: number, followUp: string, heldAt?: string): FactoryItem {
   const issue = services.github.data.issue(project.id, number);
@@ -152,6 +159,52 @@ describe("factory follow-ups filed under the epic (CDEN-55)", () => {
     await services.factory.fileFollowUp(project.id, item.id, 0);
 
     expect(created("Debounce the export")).toMatchObject({ parentId: epic.id, cycleId: next });
+  });
+
+  it("files into the next cycle when the current one was finished early (CDEN-301)", async () => {
+    await setup("software_factory");
+    // Current by its dates, but finished early: itsaplan refuses new issues in it.
+    const early = fake.addCycle("Cycle 1", "2026-11-20", "2026-12-15");
+    finishEarly(early, "2026-11-30T17:00:00.000Z");
+    const next = fake.addCycle("Cycle 2", "2026-12-15", "2026-12-31");
+    const { epic, leaf } = await epicWithLeaf();
+    const item = mergedItem(leaf.sequenceNumber, "Debounce the export");
+
+    await services.factory.fileFollowUp(project.id, item.id, 0);
+
+    expect(created("Debounce the export")).toMatchObject({ parentId: epic.id, cycleId: next });
+  });
+
+  it("files with no cycle when the one finished early has no next (CDEN-301)", async () => {
+    await setup("software_factory");
+    const early = fake.addCycle("Cycle 1", "2026-11-20", "2026-12-15");
+    finishEarly(early, "2026-11-30T17:00:00.000Z");
+    const { epic, leaf } = await epicWithLeaf();
+    const item = mergedItem(leaf.sequenceNumber, "Debounce the export");
+
+    await services.factory.fileFollowUp(project.id, item.id, 0);
+
+    expect(created("Debounce the export")).toMatchObject({ parentId: epic.id, cycleId: null });
+  });
+
+  it.each([
+    ["has no cycles", () => {}],
+    [
+      "has cycles turned off",
+      () => {
+        fake.addCycle("Cycle 1", "2026-11-20", "2026-12-15");
+        fake.cyclesDenied = "Cycles are turned off for this project";
+      },
+    ],
+  ])("files under the epic with no cycle when the tracker %s", async (_case, arrange) => {
+    await setup("software_factory");
+    arrange();
+    const { epic, leaf } = await epicWithLeaf();
+    const item = mergedItem(leaf.sequenceNumber, "Debounce the export");
+
+    await services.factory.fileFollowUp(project.id, item.id, 0);
+
+    expect(created("Debounce the export")).toMatchObject({ parentId: epic.id, cycleId: null });
   });
 
   it("relates the follow-up to its epic when a child would nest too deep", async () => {

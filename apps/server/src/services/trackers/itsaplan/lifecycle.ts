@@ -53,6 +53,8 @@ interface ItsaplanCycle {
   name: string;
   startDate: string;
   endDate: string;
+  /** When the cycle was finished early (endDate stays as planned); null when it wasn't. */
+  completedAt?: string | null;
 }
 
 const LINK_KINDS: readonly string[] = ["blocks", "relates", "duplicates"];
@@ -191,7 +193,7 @@ export class ItsaplanCycles {
       id: String(c.id),
       name: c.name,
       startsAt: dayStart(c.startDate),
-      endsAt: dayStart(c.endDate),
+      endsAt: endOf(c),
     }));
     this.phases = new Map(phases.map((p) => [p.id, p]));
     return phases;
@@ -210,6 +212,17 @@ export class ItsaplanCycles {
     }
     return this.phases ?? new Map();
   }
+}
+
+/**
+ * When a cycle ends: its end date, or when it was finished early if that came first (CDEN-301),
+ * so a cycle itsaplan has closed is never the current one to file into.
+ */
+function endOf(cycle: ItsaplanCycle): string | null {
+  const planned = dayStart(cycle.endDate);
+  const completed = cycle.completedAt ? dayStart(cycle.completedAt) : null;
+  if (completed === null) return planned;
+  return planned === null || completed < planned ? completed : planned;
 }
 
 /** A cycle's `YYYY-MM-DD` date as a timestamp (midnight UTC); full timestamps pass through. */
