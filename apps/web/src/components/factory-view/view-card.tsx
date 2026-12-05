@@ -2,6 +2,7 @@ import type { WorkType } from "@codeden/contracts";
 import {
   AlertTriangle,
   Coins,
+  CornerLeftUp,
   Hourglass,
   ListChecks,
   RotateCcw,
@@ -137,11 +138,18 @@ export function ViewCardButton({
   // activity line then gives that reason instead of the slot message, so it isn't said twice.
   const held = heldText(w);
   const activity = held && card.activity === held ? null : card.activity;
+  // Its parent issue (FR-F8), on trackers whose issues nest; GitHub items have none (NFR-3).
+  const parent = w.parentKey ?? null;
+  const parentTitle = parent
+    ? w.epic?.id === parent && w.epic.name
+      ? `Part of ${parent}: ${w.epic.name}`
+      : `Part of ${parent}`
+    : null;
   return (
     <button
       type="button"
       onClick={() => onOpen(card)}
-      aria-label={`${number} ${w.title}, ${cardStateLabel(card)}${held ? `, held back: ${held}` : ""}${cost ? `, cost ${costText(cost)}` : ""}`}
+      aria-label={`${number} ${w.title}${parent ? `, part of ${parent}` : ""}, ${cardStateLabel(card)}${held ? `, held back: ${held}` : ""}${cost ? `, cost ${costText(cost)}` : ""}`}
       data-testid="factory-view-card"
       data-state={card.state}
       className={cn(
@@ -155,6 +163,16 @@ export function ViewCardButton({
       <div className="flex min-w-0 items-center gap-1 overflow-hidden">
         <StateMarker state={card.state} />
         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{number}</span>
+        {parent && (
+          <span
+            className="inline-flex shrink-0 items-center gap-px font-mono text-[10px] text-muted-foreground/80"
+            title={parentTitle ?? undefined}
+            data-testid="factory-view-card-parent"
+          >
+            <CornerLeftUp className="size-2.5 shrink-0" aria-hidden />
+            {parent}
+          </span>
+        )}
         <TypeBadge type={w.type} fit />
         {w.trust === "admitted" && (
           <ShieldAlert

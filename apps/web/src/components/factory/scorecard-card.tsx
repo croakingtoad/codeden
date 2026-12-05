@@ -29,6 +29,7 @@ import {
   spotChecks,
   spotChecksTitle,
 } from "./scorecard";
+import { ScorecardGroups } from "./scorecard-groups";
 
 const VIEWS: Array<{ id: ScorecardView; label: string }> = [
   { id: "builders", label: "Builder" },
@@ -115,6 +116,7 @@ export function ScorecardCard({ projectId }: { projectId: string }) {
           ) : (
             <ScorecardTable rows={rows} view={view} names={names} />
           )}
+          <ScorecardGroups projectId={projectId} open={open} />
           <p className="px-1 text-3xs text-muted-foreground/80">
             Each item counts for the builder and reviewer of its last attempt. Infrastructure
             failures, rejected and escalated work and the factory's own reverts don't count.
