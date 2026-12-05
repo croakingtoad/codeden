@@ -20,7 +20,7 @@ function issueNumber(raw: string): number {
 
 /**
  * `/api/projects/:id/github/*`: synced issues and PRs, issue actions, sync now (§9). `issues`
- * takes `state`, `limit` and an optional `initiative` (its name: only that initiative's issues).
+ * takes `state`, `limit` and an optional `initiative` (its `initiativeKey`: only that initiative's issues).
  */
 export function projectGithubRoutes(s: AppServices) {
   return new Hono()

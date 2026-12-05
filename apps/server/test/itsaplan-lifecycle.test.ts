@@ -88,6 +88,7 @@ describe("itsaplan lifecycle sync (CDEN-39)", () => {
         endsAt: "2026-12-14T00:00:00.000Z",
       },
       initiative: "Pluggable trackers",
+      initiativeId: "2",
       priority: "high",
       assignee: "patrick",
       delegate: "gary",

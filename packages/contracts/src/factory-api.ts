@@ -847,8 +847,8 @@ export const FactoryWorkItem = z.object({
   /** Its issue's cycle, for the board's swimlanes; absent without one (GitHub, NFR-3). */
   cycle: FactoryGroupRef.optional(),
   /**
-   * Its issue's initiative (FR-L13), for the board's swimlanes: `id` and `name` are both the
-   * initiative's name. Absent without one, and on trackers without initiatives (GitHub, NFR-3).
+   * Its issue's initiative (FR-L13), for the board's swimlanes: `id` is `initiativeKey` (the
+   * tracker's id) and `name` its latest title. Absent without one, and on trackers without initiatives (GitHub, NFR-3).
    */
   initiative: FactoryGroupRef.optional(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */

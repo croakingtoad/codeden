@@ -90,7 +90,7 @@ export type FactoryScorecardRow = z.infer<typeof FactoryScorecardRow>;
  * An epic, a cycle or an initiative of the project's tracker (FR-F8, FR-L13). An epic is the item's
  * parent issue (FR-L2): `id` its key (`CDEN-6`), `name` its title. A cycle is the issue's phase:
  * `id` and `name` of the tracker's phase (`TrackerPhase`). An initiative is a reporting group,
- * never a phase (FR-L4): `id` and `name` are both its name (`TrackerIssue.initiative`).
+ * never a phase (FR-L4): `id` is `initiativeKey` (the tracker's id) and `name` its latest title.
  */
 export const FactoryGroupRef = z.object({
   id: z.string().min(1),
@@ -101,7 +101,7 @@ export type FactoryGroupRef = z.infer<typeof FactoryGroupRef>;
 /**
  * The factory's work in one epic, cycle or initiative (FR-F8, FR-L13), over all this project's
  * items whatever the window: every item except ignored, rejected and split ones and the factory's
- * own reverts. Issues of the same initiative in other projects are not counted.
+ * own reverts. An itsaplan initiative belongs to one project, so its issues are all this project's.
  */
 export const FactoryGroupStats = z.object({
   /** The epic, cycle or initiative; null: the items that have none. */

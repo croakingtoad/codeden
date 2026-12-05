@@ -124,7 +124,7 @@ export function IssueTree({
     [picked, initiatives],
   );
   const phases = useMemo(() => issuePhases(issues), [issues]);
-  const initiativeNames = useMemo(
+  const initiativeOptions = useMemo(
     () => (initiatives ? issueInitiatives(issues) : []),
     [issues, initiatives],
   );
@@ -173,7 +173,7 @@ export function IssueTree({
             </option>
           ))}
         </select>
-        {initiatives && initiativeNames.length > 0 && (
+        {initiatives && initiativeOptions.length > 0 && (
           <>
             <label htmlFor={initiativeId} className="ml-1 text-3xs text-muted-foreground">
               Initiative
@@ -185,9 +185,9 @@ export function IssueTree({
               onChange={(e) => setFilter((f) => ({ ...f, initiative: e.target.value || null }))}
             >
               <option value="">All initiatives</option>
-              {initiativeNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
+              {initiativeOptions.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
                 </option>
               ))}
               {noInitiative && <option value={NO_INITIATIVE}>No initiative</option>}

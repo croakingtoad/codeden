@@ -80,14 +80,30 @@ afterEach(() => localStorage.clear());
 
 describe("the Issues tab's initiatives", () => {
   it("lists the initiatives and filters the tree by one, keeping parents for context", () => {
-    expect(issueInitiatives(demo)).toEqual(["Cross-device sync", "Data portability"]);
+    expect(issueInitiatives(demo)).toEqual([
+      { id: "1", name: "Cross-device sync" },
+      { id: "2", name: "Data portability" },
+    ]);
     const keys = (initiative: string) =>
       flattenTree(buildIssueTree(demo, { phaseId: null, type: null, initiative })).map(
         (n) => `${n.issue.key}${n.match ? "" : " (context)"}`,
       );
-    expect(keys("Data portability")).toEqual(["NOTE-20", "NOTE-21"]);
+    expect(keys("2")).toEqual(["NOTE-20", "NOTE-21"]);
     // NOTE-22 has no initiative of its own; its epic stays above it, dimmed.
     expect(keys(NO_INITIATIVE)).toEqual(["NOTE-20 (context)", "NOTE-22", "NOTE-25"]);
+  });
+
+  it("offers same-titled initiatives apart, by id (CDEN-302)", () => {
+    const [a, b, c] = demo;
+    const issues = [
+      { ...a, initiative: "Roadmap", initiativeId: "7" },
+      { ...b, initiative: "Roadmap", initiativeId: "8" },
+      { ...c, initiative: "Roadmap", initiativeId: "7" },
+    ] as typeof demo;
+    expect(issueInitiatives(issues)).toEqual([
+      { id: "7", name: "Roadmap" },
+      { id: "8", name: "Roadmap" },
+    ]);
   });
 
   it("shows each issue's initiative badge and a filter next to cycle and type", async () => {
@@ -105,7 +121,7 @@ describe("the Issues tab's initiatives", () => {
     // The bug in no initiative has no badge.
     expect(within(rows[7] as HTMLElement).queryByTestId("issue-initiative-badge")).toBeNull();
 
-    fireEvent.change(filter, { target: { value: "Data portability" } });
+    fireEvent.change(filter, { target: { value: "2" } });
     const filtered = within(tree).getAllByTestId("project-issue-row");
     expect(filtered.map((r) => r.textContent?.match(/NOTE-\d+/)?.[0])).toEqual([
       "NOTE-20",
@@ -138,8 +154,8 @@ describe("the Issues tab's initiatives", () => {
   });
 });
 
-const billing = { id: "Billing", name: "Billing" };
-const search = { id: "Search", name: "Search" };
+const billing = { id: "3", name: "Billing" };
+const search = { id: "4", name: "Search" };
 const queued = (id: string, n: number, patch: Partial<FactoryWorkItem> = {}) =>
   w(id, n, { stage: "backlog", step: "queued", ...patch });
 const placed = status({
@@ -182,7 +198,7 @@ describe("the board's initiative lanes", () => {
     await board(withInitiatives());
     fireEvent.click(await screen.findByTestId("factory-view-lanes-initiative"));
     const lanes = screen.getAllByTestId("factory-view-lane");
-    expect(lanes.map((l) => l.dataset.lane)).toEqual(["Billing", "Search", ""]);
+    expect(lanes.map((l) => l.dataset.lane)).toEqual(["3", "4", ""]);
     expect(within(lanes[0] as HTMLElement).getAllByTestId("factory-view-card")).toHaveLength(2);
     expect(within(lanes[2] as HTMLElement).getByText("No initiative")).toBeTruthy();
     expect(localStorage.getItem("codeden.factoryView.lanes")).toBe("initiative");

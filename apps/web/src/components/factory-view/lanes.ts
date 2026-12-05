@@ -28,7 +28,7 @@ const NO_GROUP: Record<Exclude<LaneMode, "none">, string> = {
 };
 
 export interface Lane {
-  /** The epic's key, the cycle's id or the initiative's name; null for the items without one. */
+  /** The epic's key, the cycle's id or the initiative's id; null for the items without one. */
   id: string | null;
   /** "CDEN-6 · Software factory on trackers", "Cycle 2", or "No epic". */
   label: string;

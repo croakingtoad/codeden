@@ -328,8 +328,8 @@ export const GithubListQuery = z.object({
 export type GithubListQuery = z.infer<typeof GithubListQuery>;
 
 /**
- * `GET /api/projects/:id/github/issues?initiative=<name>`: the list query, plus only the issues of
- * one initiative (`TrackerIssue.initiative`, its name) when given (FR-L13). Without it the list is
+ * `GET /api/projects/:id/github/issues?initiative=<key>`: the list query, plus only the issues of
+ * one initiative (its `initiativeKey`) when given (FR-L13). Without it the list is
  * as before; on a tracker without initiatives (GitHub, NFR-3) no issue matches one.
  */
 export const GithubIssuesQuery = GithubListQuery.extend({

@@ -65,6 +65,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
   return [
     note(10, "Sync notes between devices", {
       initiative: "Cross-device sync",
+      initiativeId: "1",
       typeName: "Epic",
       childCount: 3,
       openChildCount: 2,
@@ -72,6 +73,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
     }),
     note(13, "Conflict-free merge of concurrent edits", {
       initiative: "Cross-device sync",
+      initiativeId: "1",
       typeName: "Story",
       parentKey: "NOTE-10",
       childCount: 2,
@@ -81,6 +83,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
     }),
     note(14, "Merge two edits of one paragraph", {
       initiative: "Cross-device sync",
+      initiativeId: "1",
       typeName: "Subtask",
       parentKey: "NOTE-13",
       phase: cycle2,
@@ -90,6 +93,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
     }),
     note(16, "Device pairing with a QR code", {
       initiative: "Cross-device sync",
+      initiativeId: "1",
       typeName: "Story",
       parentKey: "NOTE-10",
       phase: cycle2,
@@ -97,6 +101,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
     }),
     note(20, "Export and import", {
       initiative: "Data portability",
+      initiativeId: "2",
       typeName: "Epic",
       childCount: 2,
       openChildCount: 2,
@@ -104,6 +109,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
     }),
     note(21, "Export a notebook to Markdown", {
       initiative: "Data portability",
+      initiativeId: "2",
       typeName: "Story",
       parentKey: "NOTE-20",
       phase: cycle1,

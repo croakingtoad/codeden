@@ -95,18 +95,21 @@ function merge(number: number, usd: number) {
 }
 
 const TRACKERS = "Pluggable trackers";
-const ref = { id: TRACKERS, name: TRACKERS };
+const ref = { id: "2", name: TRACKERS };
+/** The initiative fields itsaplan's sync projects: the id beside the title. */
+const trackers = { initiative: TRACKERS, initiativeId: "2" };
+const billing = { initiative: "Billing", initiativeId: "3" };
 
 describe("board, scorecard and digest by initiative (CDEN-68)", () => {
   it("groups the work by initiative, with an item that has none, beside epic and cycle", async () => {
     await setup("itsaplan");
-    const first = issue("First", { initiative: TRACKERS, phase: cycle4, priority: "urgent" });
+    const first = issue("First", { ...trackers, phase: cycle4, priority: "urgent" });
     const blocked = issue("Blocked", {
-      initiative: TRACKERS,
+      ...trackers,
       phase: cycle4,
       blockedBy: [`TT-${first.number}`],
     });
-    const other = issue("Other", { initiative: "Billing", priority: "high" });
+    const other = issue("Other", { ...billing, priority: "high" });
     const loose = issue("Loose", { priority: "low" });
     await env.factory.tick(env.project.id);
 
@@ -116,7 +119,7 @@ describe("board, scorecard and digest by initiative (CDEN-68)", () => {
     // The card carries its initiative for the board's lanes; an item without one has none.
     expect(await onBoard(blocked.number)).toMatchObject({ initiative: ref, cycle: { id: "c4" } });
     expect(await onBoard(other.number)).toMatchObject({
-      initiative: { id: "Billing", name: "Billing" },
+      initiative: { id: "3", name: "Billing" },
     });
     expect(await onBoard(loose.number)).not.toHaveProperty("initiative");
 
@@ -127,7 +130,7 @@ describe("board, scorecard and digest by initiative (CDEN-68)", () => {
     expect(byInitiative.groupBy).toBe("initiative");
     expect(byInitiative.groups).toEqual([
       {
-        group: { id: "Billing", name: "Billing" },
+        group: { id: "3", name: "Billing" },
         done: 0,
         total: 1,
         prsMerged: 0,
@@ -165,7 +168,7 @@ describe("board, scorecard and digest by initiative (CDEN-68)", () => {
 
   it("reports initiatives even when no item has an epic or a cycle", async () => {
     await setup("itsaplan");
-    const only = issue("Only", { initiative: TRACKERS });
+    const only = issue("Only", trackers);
     await env.factory.tick(env.project.id);
     merge(only.number, 1);
 
@@ -179,10 +182,32 @@ describe("board, scorecard and digest by initiative (CDEN-68)", () => {
     expect(digest.text).toContain(`By initiative:\n- ${TRACKERS}: 1/1 done`);
   });
 
+  it("keys an initiative on its id: same-titled initiatives stay apart (CDEN-302)", async () => {
+    await setup("itsaplan");
+    const a = issue("A", { initiative: "Roadmap", initiativeId: "7" });
+    const b = issue("B", { initiative: "Roadmap", initiativeId: "8" });
+    // Synced before ids were kept: grouped by its title until its next sync, apart from both.
+    const legacy = issue("Legacy", { initiative: "Roadmap" });
+    await env.factory.tick(env.project.id);
+
+    expect((await onBoard(a.number))?.initiative).toEqual({ id: "7", name: "Roadmap" });
+    expect((await onBoard(b.number))?.initiative).toEqual({ id: "8", name: "Roadmap" });
+    expect((await onBoard(legacy.number))?.initiative).toEqual({
+      id: "title:Roadmap",
+      name: "Roadmap",
+    });
+    const groups = (await env.factory.scorecard(env.project.id, 30, "initiative")).groups ?? [];
+    expect(groups.map((g) => [g.group?.id, g.group?.name, g.total])).toEqual([
+      ["7", "Roadmap", 1],
+      ["8", "Roadmap", 1],
+      ["title:Roadmap", "Roadmap", 1],
+    ]);
+  });
+
   it("leaves a GitHub project's board, scorecard and digest as they were (NFR-3)", async () => {
     await setup("github");
     // Even an initiative in the projection is not reported on a tracker without initiatives.
-    const first = issue("First", { initiative: TRACKERS });
+    const first = issue("First", trackers);
     issue("Second");
     await env.factory.tick(env.project.id);
     merge(first.number, 1);

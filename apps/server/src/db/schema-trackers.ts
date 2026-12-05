@@ -45,6 +45,8 @@ export const trackerIssues = sqliteTable(
     blockedBy: json<string[]>("blocked_by"),
     phase: json<TrackerPhase>("phase"),
     initiative: text("initiative"),
+    /** The tracker's id of the initiative (`TrackerIssue.initiativeId`); null on rows synced before it was kept. */
+    initiativeId: text("initiative_id"),
     priority: text("priority"),
     assignee: text("assignee"),
     delegate: text("delegate"),

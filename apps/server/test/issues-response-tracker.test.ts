@@ -164,11 +164,43 @@ describe("issues response and sync now for a tracker off the code host (CDEN-121
       "Billing issue": "Billing",
     });
 
-    const only = await env.service.issuesResponse(id, "open", 100, "Pluggable trackers");
+    // The sync keeps the initiative's id beside its title; the filter takes the id (CDEN-302).
+    const idOf = Object.fromEntries(all.issues.map((i) => [i.title, i.initiativeId]));
+    expect(idOf).toEqual({ "Plan issue": "2", "Loose issue": undefined, "Billing issue": "3" });
+    const only = await env.service.issuesResponse(id, "open", 100, "2");
     expect(only.issues.map((i) => i.title)).toEqual(["Plan issue"]);
-    expect((await env.service.issuesResponse(id, "open", 100, "Nope")).issues).toEqual([]);
+    expect(
+      (await env.service.issuesResponse(id, "open", 100, "Pluggable trackers")).issues,
+    ).toEqual([]);
     const tracker = env.service.trackers.forProject({ tracker: itsaplanTracker(fake) });
     expect(tracker?.capabilities.initiatives).toBe(true);
+  });
+
+  it("keeps same-titled initiatives apart and a renamed one together (CDEN-302)", async () => {
+    const a = fake.addIssue({ title: "A", author: "ann" });
+    const b = fake.addIssue({ title: "B", author: "ann" });
+    const c = fake.addIssue({ title: "C", author: "ann" });
+    fake.touch(a.id, (i) => (i.initiative = { id: 7, title: "Roadmap" }));
+    fake.touch(b.id, (i) => (i.initiative = { id: 7, title: "Roadmap" }));
+    fake.touch(c.id, (i) => (i.initiative = { id: 8, title: "Roadmap" }));
+    const id = onItsaplan(env.localProject);
+    await env.service.syncNow(id);
+    const titles = async (key: string) =>
+      (await env.service.issuesResponse(id, "open", 100, key)).issues.map((i) => i.title).sort();
+    expect(await titles("7")).toEqual(["A", "B"]);
+    expect(await titles("8")).toEqual(["C"]);
+
+    // Renamed in itsaplan, which re-reads only A here: B takes the new title too.
+    fake.touch(a.id, (i) => (i.initiative = { id: 7, title: "Roadmap 2027" }));
+    await env.service.syncNow(id);
+    const all = (await env.service.issuesResponse(id, "open", 100)).issues;
+    const named = Object.fromEntries(all.map((i) => [i.title, [i.initiativeId, i.initiative]]));
+    expect(named).toEqual({
+      A: ["7", "Roadmap 2027"],
+      B: ["7", "Roadmap 2027"],
+      C: ["8", "Roadmap"],
+    });
+    expect(await titles("7")).toEqual(["A", "B"]);
   });
 
   it("GitHub Issues carry no initiative and match no initiative filter (CDEN-68, NFR-3)", async () => {

@@ -27,10 +27,10 @@ const CYCLES: FactoryGroupRef[] = [
   { id: "c8", name: "Cycle 8" },
 ];
 
-/** An initiative's `id` and `name` are both its name, as the server reads it (FR-L13). */
+/** An initiative's `id` is the tracker's id and `name` its title, as the server reads it (FR-L13). */
 const INITIATIVES: FactoryGroupRef[] = [
-  { id: "Faster checkout", name: "Faster checkout" },
-  { id: "Self-serve discovery", name: "Self-serve discovery" },
+  { id: "1", name: "Faster checkout" },
+  { id: "2", name: "Self-serve discovery" },
 ];
 
 function seed(id: string): number {

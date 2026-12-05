@@ -1,0 +1,1 @@
+ALTER TABLE `tracker_issues` ADD `initiative_id` text;

@@ -5,14 +5,16 @@ import type {
   FactoryItemCost,
   ScorecardGroupBy,
 } from "@codeden/contracts";
+import { initiativeKey } from "@codeden/contracts";
 import type { FactoryContext } from "./context";
 
 /**
  * Where the factory's work sits in its tracker's plan (FR-F8, FR-L13): each item's parent (its
  * epic, FR-L2), cycle and initiative, read from the issue projection, and the work per epic, per
  * cycle and per initiative for the scorecard and the digest. Trackers without nesting, cycles or
- * initiatives (GitHub, NFR-3) give none. Only this project's items count: an initiative's issues
- * in the tracker's other projects are not in its projection.
+ * initiatives (GitHub, NFR-3) give none. Only this project's items count, and that is all of an
+ * initiative's: in itsaplan an initiative belongs to one project, which alone can hold its issues.
+ * An initiative is keyed on its id (`initiativeKey`) and named by its latest title.
  */
 
 /** An item's place in the plan; every field absent when the tracker has no such thing. */
@@ -20,7 +22,7 @@ export interface ItemPlace {
   parentKey?: string;
   epic?: FactoryGroupRef;
   cycle?: FactoryGroupRef;
-  /** A reporting group, never a phase (FR-L4): `id` and `name` are both its name. */
+  /** A reporting group, never a phase (FR-L4): `id` is its `initiativeKey`, `name` its title. */
   initiative?: FactoryGroupRef;
 }
 
@@ -54,9 +56,9 @@ export function itemPlaces(
       place.epic = { id: issue.parentKey, name: parentTitle(issue.parentKey) };
     }
     if (issue.phase) place.cycle = { id: issue.phase.id, name: issue.phase.name };
-    if (initiatives && issue.initiative) {
-      place.initiative = { id: issue.initiative, name: issue.initiative };
-    }
+    const initiative = initiatives ? initiativeKey(issue) : null;
+    if (initiative && issue.initiative)
+      place.initiative = { id: initiative, name: issue.initiative };
     return place;
   };
 }

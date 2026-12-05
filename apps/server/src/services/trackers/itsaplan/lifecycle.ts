@@ -112,6 +112,7 @@ export function lifecycleFields(
     issueLinks: links,
     phase: phaseOf(raw, phases),
     initiative: raw.initiative?.title ?? null,
+    initiativeId: raw.initiative ? String(raw.initiative.id) : null,
     priority: raw.priority ?? null,
     assignee: user(raw.assigneeUserId),
     delegate: user(raw.delegateUserId),
