@@ -271,6 +271,8 @@ async function buildAndMerge(issueId: number) {
     mergedAt: at,
     closedAt: at,
   };
+  // The code host's poller records the merge in the PR projection, where the epic rollup reads it.
+  env.store.append([{ type: "pr.merged", sessionId: null, payload: { pr: merged } }]);
   await followUp.handle("pr.merged", merged);
   expect(stateOf(issueId)).toBe("completed");
   expect(
@@ -402,7 +404,7 @@ describe("the software factory end to end on itsaplan (CDEN-56)", () => {
     expect(stateOf(api.id)).not.toBe("started");
     expect(stateOf(epic.id)).toBe("started");
 
-    await buildAndMerge(schema.id);
+    const schemaPr = (await buildAndMerge(schema.id)).pr;
     // The merged leaf unblocks the next one in the same cycle; the next cycle still waits.
     await factoryTick();
     await syncNow();
@@ -412,7 +414,7 @@ describe("the software factory end to end on itsaplan (CDEN-56)", () => {
     expect(env.notices.filter((n) => n.type === "phase.closed")).toHaveLength(0);
 
     // 5. Cycle 1's last leaf merges: the cycle closes once, and cycle 2's leaf starts at once.
-    await buildAndMerge(api.id);
+    const apiPr = (await buildAndMerge(api.id)).pr;
     await factoryTick();
     await syncNow();
     const closed = env.notices.filter((n) => n.type === "phase.closed");
@@ -429,12 +431,23 @@ describe("the software factory end to end on itsaplan (CDEN-56)", () => {
     expect(stateOf(epic.id)).toBe("started");
 
     // 6. The last leaf merges: the epic rolls up to completed with a summary comment.
-    await buildAndMerge(button.id);
+    const buttonPr = (await buildAndMerge(button.id)).pr;
     await factoryTick();
     await syncNow(2);
     expect(stateOf(epic.id)).toBe("completed");
+    // Each built leaf lists the PR that closed it; the spec, done by hand, has none.
     const summary = commentsOn(epic.id).at(-1) ?? "";
-    for (const id of [spec.id, schema.id, api.id, button.id]) expect(summary).toContain(keyOf(id));
+    const line = (id: number) => `- ${keyOf(id)} ${plan.issues.get(id)?.title}:`;
+    const prLine = (id: number, pr: { ref: { number: number; url: string } }) =>
+      `${line(id)} [#${pr.ref.number}](${pr.ref.url})`;
+    expect(summary.split("\n")).toEqual(
+      expect.arrayContaining([
+        `${line(spec.id)} no merged PR`,
+        prLine(schema.id, schemaPr),
+        prLine(api.id, apiPr),
+        prLine(button.id, buttonPr),
+      ]),
+    );
 
     // The board and scorecard roll the work up by epic and by cycle.
     const byEpic = await env.factory.scorecard(env.project.id, 30, "epic");
