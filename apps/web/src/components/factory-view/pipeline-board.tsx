@@ -1,6 +1,7 @@
 import type { FactoryStatus } from "@codeden/contracts";
 import { ChevronDown, ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import { InfoHint } from "@/components/common/info-hint";
 import { FactoryGuideLink } from "@/components/factory/factory-guide";
 import { GUIDE_ANCHOR } from "@/lib/factory-guide";
@@ -250,8 +251,10 @@ export function PipelineBoard({
   const ignored = f.ignored.length;
   // Held issues sit under Intake, beside the scout: the loop skips them until released.
   const extra = (id: ViewStageId) => (id === "intake" ? (scout ? 1 : 0) + f.held.length : 0);
-  // Swimlanes by epic or cycle (FR-F8), offered only when the items have them (not on GitHub).
-  const offered = laneModesOf(pipeline);
+  // Swimlanes by epic, cycle or initiative (FR-F8, FR-L13), offered only when the items have them
+  // (not on GitHub); initiatives only where the tracker has them.
+  const initiatives = useTrackerCapabilities(f.projectId).capabilities?.initiatives === true;
+  const offered = laneModesOf(pipeline, initiatives);
   const lanes = useLaneMode(offered);
   const ignoredNote = ignored > 0 && (
     <p

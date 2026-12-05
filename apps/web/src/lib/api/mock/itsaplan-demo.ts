@@ -4,7 +4,7 @@ import type { MockWorld } from "./world";
 
 /**
  * `?mock-itsaplan` (dev only): the local notes-cli project takes its issues from an itsaplan
- * project `NOTE` with a hierarchy, cycles and a blocker, and its Export session works on
+ * project `NOTE` with a hierarchy, cycles, initiatives and a blocker, and its Export session works on
  * NOTE-14, so the Issues tab tree and the session header's `part of NOTE-10 · Cycle 2` can be
  * seen without a server. Off by default, so the mock and its tests read as before.
  */
@@ -64,12 +64,14 @@ function note(
 export function itsaplanDemoIssues(): GithubIssue[] {
   return [
     note(10, "Sync notes between devices", {
+      initiative: "Cross-device sync",
       typeName: "Epic",
       childCount: 3,
       openChildCount: 2,
       phase: cycle2,
     }),
     note(13, "Conflict-free merge of concurrent edits", {
+      initiative: "Cross-device sync",
       typeName: "Story",
       parentKey: "NOTE-10",
       childCount: 2,
@@ -78,6 +80,7 @@ export function itsaplanDemoIssues(): GithubIssue[] {
       checklist: { done: 2, total: 4 },
     }),
     note(14, "Merge two edits of one paragraph", {
+      initiative: "Cross-device sync",
       typeName: "Subtask",
       parentKey: "NOTE-13",
       phase: cycle2,
@@ -86,18 +89,21 @@ export function itsaplanDemoIssues(): GithubIssue[] {
       comments: 3,
     }),
     note(16, "Device pairing with a QR code", {
+      initiative: "Cross-device sync",
       typeName: "Story",
       parentKey: "NOTE-10",
       phase: cycle2,
       blockedBy: ["NOTE-13"],
     }),
     note(20, "Export and import", {
+      initiative: "Data portability",
       typeName: "Epic",
       childCount: 2,
       openChildCount: 2,
       phase: cycle1,
     }),
     note(21, "Export a notebook to Markdown", {
+      initiative: "Data portability",
       typeName: "Story",
       parentKey: "NOTE-20",
       phase: cycle1,

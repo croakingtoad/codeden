@@ -63,7 +63,7 @@ function LaneCards({
   );
 }
 
-/** A lane's header: its epic or cycle, the cards in it, and a button that folds it. */
+/** A lane's header: its epic, cycle or initiative, the cards in it, and a button that folds it. */
 function LaneHeading({
   lane,
   open,
@@ -109,7 +109,7 @@ function LaneHeading({
 /**
  * The pipeline in swimlanes (FR-F8). Wide: the six stages as columns, headed once, and one row
  * per lane. Narrow: one foldable section per lane with its non-empty stages. `intake` is drawn
- * in the Intake cell of the lane without an epic or cycle (the scout and the held issues).
+ * in the Intake cell of the lane without an epic, cycle or initiative (the scout and the held issues).
  */
 export function SwimlaneBoard({
   lanes,

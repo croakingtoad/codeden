@@ -1,6 +1,7 @@
 import type { FactoryGroupStats, ScorecardGroupBy } from "@codeden/contracts";
 import { useState } from "react";
 import { Segmented } from "@/components/automations/form-bits";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import {
   Table,
   TableBody,
@@ -21,17 +22,27 @@ const BY_LABEL: Record<ScorecardGroupBy, string> = {
 };
 
 /**
- * The scorecard's work per epic and per cycle (FR-F8): done of total, PRs merged, spend and
- * blocked items. Offers only the groupings the tracker has; on GitHub projects, which have
- * neither, nothing is drawn (NFR-3). Fetched only while the scorecard is open.
+ * The scorecard's work per epic and per cycle (FR-F8), and per initiative on a tracker with
+ * initiatives (`capabilities.initiatives`, FR-L13): done of total, PRs merged, spend and blocked
+ * items. Offers only the groupings the tracker has; on GitHub projects, which have none, nothing
+ * is drawn (NFR-3). Fetched only while the scorecard is open. The figures count this project's
+ * items only.
  */
 export function ScorecardGroups({ projectId, open }: { projectId: string; open: boolean }) {
+  const withInitiatives = useTrackerCapabilities(projectId).capabilities?.initiatives === true;
   const epics = useFactoryScorecardGroups(projectId, "epic", open);
   const cycles = useFactoryScorecardGroups(projectId, "cycle", open);
+  const initiatives = useFactoryScorecardGroups(projectId, "initiative", open && withInitiatives);
+  const data: Record<ScorecardGroupBy, FactoryGroupStats[] | undefined> = {
+    epic: epics.data,
+    cycle: cycles.data,
+    initiative: withInitiatives ? initiatives.data : undefined,
+  };
   const offered = (
     [
-      ["epic", epics.data],
-      ["cycle", cycles.data],
+      ["epic", data.epic],
+      ["cycle", data.cycle],
+      ["initiative", data.initiative],
     ] as const
   )
     .filter(([, groups]) => hasGroups(groups))
@@ -39,7 +50,7 @@ export function ScorecardGroups({ projectId, open }: { projectId: string; open: 
   const [picked, setPicked] = useState<ScorecardGroupBy>("epic");
   if (offered.length === 0) return null;
   const by = offered.includes(picked) ? picked : (offered[0] as ScorecardGroupBy);
-  const groups = (by === "epic" ? epics.data : cycles.data) ?? [];
+  const groups = data[by] ?? [];
   return (
     <section className="space-y-1.5 pt-1" data-testid="factory-scorecard-groups" data-by={by}>
       <div className="flex flex-wrap items-center gap-2">

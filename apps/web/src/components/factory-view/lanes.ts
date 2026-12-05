@@ -3,30 +3,32 @@ import { useState } from "react";
 import { VIEW_STAGES, type ViewCard, type ViewPipeline, type ViewStageId } from "./stages";
 
 /**
- * The board's swimlanes (FR-F8): the pipeline split into rows by the items' epic or cycle. Only
- * trackers with epics or cycles give items one (itsaplan); elsewhere (GitHub, NFR-3) there is
- * nothing to split by and the board stays as it is.
+ * The board's swimlanes (FR-F8, FR-L13): the pipeline split into rows by the items' epic, cycle or
+ * initiative. Only trackers with epics, cycles or initiatives give items one (itsaplan); elsewhere
+ * (GitHub, NFR-3) there is nothing to split by and the board stays as it is.
  */
 
 const LANES_KEY = "codeden.factoryView.lanes";
 
-/** How the board splits into lanes: not at all, by epic, or by cycle. */
-export type LaneMode = "none" | "epic" | "cycle";
+/** How the board splits into lanes: not at all, by epic, by cycle, or by initiative. */
+export type LaneMode = "none" | "epic" | "cycle" | "initiative";
 
 export const LANE_LABEL: Record<LaneMode, string> = {
   none: "None",
   epic: "Epic",
   cycle: "Cycle",
+  initiative: "Initiative",
 };
 
-/** The lane of the items without an epic (or cycle). */
+/** The lane of the items without an epic (or cycle, or initiative). */
 const NO_GROUP: Record<Exclude<LaneMode, "none">, string> = {
   epic: "No epic",
   cycle: "No cycle",
+  initiative: "No initiative",
 };
 
 export interface Lane {
-  /** The epic's key or the cycle's id; null for the items without one. */
+  /** The epic's key, the cycle's id or the initiative's name; null for the items without one. */
   id: string | null;
   /** "CDEN-6 · Software factory on trackers", "Cycle 2", or "No epic". */
   label: string;
@@ -39,7 +41,7 @@ export interface Lane {
 }
 
 function groupOf(item: FactoryWorkItem, mode: Exclude<LaneMode, "none">): FactoryGroupRef | null {
-  return (mode === "epic" ? item.epic : item.cycle) ?? null;
+  return item[mode] ?? null;
 }
 
 function allCards(p: ViewPipeline): ViewCard[] {
@@ -48,13 +50,16 @@ function allCards(p: ViewPipeline): ViewCard[] {
 
 /**
  * The lane modes the board can offer: `none` always, `epic` and `cycle` only when some item has
- * one. With only `none` the toggle isn't shown.
+ * one, and `initiative` only when some item has one and the tracker has initiatives
+ * (`capabilities.initiatives`, FR-L13; never on GitHub, NFR-3). With only `none` the toggle isn't
+ * shown.
  */
-export function laneModesOf(p: ViewPipeline): LaneMode[] {
+export function laneModesOf(p: ViewPipeline, initiatives = false): LaneMode[] {
   const cards = allCards(p);
   const modes: LaneMode[] = ["none"];
   if (cards.some((c) => c.item.epic)) modes.push("epic");
   if (cards.some((c) => c.item.cycle)) modes.push("cycle");
+  if (initiatives && cards.some((c) => c.item.initiative)) modes.push("initiative");
   return modes;
 }
 
@@ -65,17 +70,17 @@ function emptyStages(): Record<ViewStageId, ViewCard[]> {
   >;
 }
 
-/** "CDEN-6 · Software factory on trackers" for an epic, the name for a cycle. */
+/** "CDEN-6 · Software factory on trackers" for an epic, the name for a cycle or an initiative. */
 function laneLabel(group: FactoryGroupRef, mode: Exclude<LaneMode, "none">): string {
-  if (mode === "cycle") return group.name || group.id;
+  if (mode !== "epic") return group.name || group.id;
   return group.name ? `${group.id} · ${group.name}` : group.id;
 }
 
 /**
  * The pipeline's stage cards (not the "Needs you" lane, which stays above the board) in one lane
- * per epic or cycle, by name then key as the scorecard lists them, then the lane of
+ * per epic, cycle or initiative, by name then key as the scorecard lists them, then the lane of
  * the items without one. With `withNoGroup` that last lane is kept even when empty (it holds the
- * scout and the held issues, which belong to no epic or cycle).
+ * scout and the held issues, which belong to no epic, cycle or initiative).
  */
 export function lanesOf(
   p: ViewPipeline,
@@ -116,9 +121,9 @@ export function lanesOf(
   return none.count > 0 || withNoGroup ? [...sorted, none] : sorted;
 }
 
-/** The stored lane mode: `epic` or `cycle`; anything else, or nothing, is `none`. */
+/** The stored lane mode: `epic`, `cycle` or `initiative`; anything else, or nothing, is `none`. */
 export function storedLaneMode(value: string | null): LaneMode {
-  return value === "epic" || value === "cycle" ? value : "none";
+  return value === "epic" || value === "cycle" || value === "initiative" ? value : "none";
 }
 
 export interface LaneChoice {

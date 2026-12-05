@@ -1,5 +1,5 @@
 import type { GithubIssue } from "@codeden/contracts";
-import { CalendarRange, ListChecks, ListTree, OctagonAlert } from "lucide-react";
+import { CalendarRange, Flag, ListChecks, ListTree, OctagonAlert } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { ListBox } from "@/components/github/list-bits";
 import { IssueRow } from "@/components/project/project-issue-row";
@@ -8,10 +8,12 @@ import {
   buildIssueTree,
   flattenTree,
   type IssueTreeFilter,
+  issueInitiatives,
   issuePhases,
   issueTypeName,
   issueTypes,
   NO_CYCLE,
+  NO_INITIATIVE,
 } from "@/lib/issue-tree";
 import { cn } from "@/lib/utils";
 
@@ -20,8 +22,37 @@ const CHIP =
 const SELECT =
   "h-7 rounded-md border border-border bg-card/50 px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-/** The cycle, blocker, children and checklist badges of one issue in the tree. */
-export function LifecycleBadges({ issue }: { issue: GithubIssue }) {
+const NO_FILTER: IssueTreeFilter = { phaseId: null, type: null, initiative: null };
+
+/**
+ * An issue's initiative (FR-L13), a reporting group across the tracker's projects. Nothing when
+ * the issue has none; only shown for trackers with initiatives (`capabilities.initiatives`).
+ */
+export function InitiativeBadge({ issue }: { issue: GithubIssue }) {
+  if (!issue.initiative) return null;
+  return (
+    <span
+      className={cn(CHIP, "max-w-48 border-chart-4/40 bg-chart-4/10 text-chart-4")}
+      title={`Initiative: ${issue.initiative}`}
+      data-testid="issue-initiative-badge"
+    >
+      <Flag className="size-2.5 shrink-0" />
+      <span className="truncate">{issue.initiative}</span>
+    </span>
+  );
+}
+
+/**
+ * The cycle, blocker, children and checklist badges of one issue in the tree, and its initiative
+ * when the tracker has initiatives.
+ */
+export function LifecycleBadges({
+  issue,
+  initiatives = false,
+}: {
+  issue: GithubIssue;
+  initiatives?: boolean;
+}) {
   const blockers = blockedBy(issue);
   const children = issue.childCount ?? 0;
   const closedChildren = children - (issue.openChildCount ?? 0);
@@ -67,24 +98,44 @@ export function LifecycleBadges({ issue }: { issue: GithubIssue }) {
           {issue.phase.name}
         </span>
       )}
+      {initiatives && <InitiativeBadge issue={issue} />}
     </span>
   );
 }
 
 /**
  * The Issues tab for a tracker with a hierarchy (FR-U3): epic → stories → subtasks, each with
- * its cycle and blockers, filtered by cycle and by type. A parent that doesn't match a filter
+ * its cycle and blockers, filtered by cycle and by type. With `initiatives` (the tracker's
+ * `capabilities.initiatives`, FR-L13) each issue also shows its initiative and the tree filters by
+ * initiative; without it (GitHub, NFR-3) neither is there. A parent that doesn't match a filter
  * stays (dimmed) above its matching children so they keep their place.
  */
-export function IssueTree({ issues }: { issues: readonly GithubIssue[] }) {
-  const [filter, setFilter] = useState<IssueTreeFilter>({ phaseId: null, type: null });
+export function IssueTree({
+  issues,
+  initiatives = false,
+}: {
+  issues: readonly GithubIssue[];
+  initiatives?: boolean;
+}) {
+  const [picked, setFilter] = useState<IssueTreeFilter>(NO_FILTER);
+  // The initiative filter only applies where the tracker has initiatives.
+  const filter = useMemo(
+    () => (initiatives ? picked : { ...picked, initiative: null }),
+    [picked, initiatives],
+  );
   const phases = useMemo(() => issuePhases(issues), [issues]);
+  const initiativeNames = useMemo(
+    () => (initiatives ? issueInitiatives(issues) : []),
+    [issues, initiatives],
+  );
   const types = useMemo(() => issueTypes(issues), [issues]);
   const rows = useMemo(() => flattenTree(buildIssueTree(issues, filter)), [issues, filter]);
   const cycleId = useId();
   const typeId = useId();
-  const filtered = filter.phaseId !== null || filter.type !== null;
+  const initiativeId = useId();
+  const filtered = filter.phaseId !== null || filter.type !== null || filter.initiative != null;
   const noCycle = issues.some((i) => !i.phase);
+  const noInitiative = issues.some((i) => !i.initiative);
 
   return (
     <div className="space-y-2" data-testid="project-issue-tree">
@@ -122,11 +173,32 @@ export function IssueTree({ issues }: { issues: readonly GithubIssue[] }) {
             </option>
           ))}
         </select>
+        {initiatives && initiativeNames.length > 0 && (
+          <>
+            <label htmlFor={initiativeId} className="ml-1 text-3xs text-muted-foreground">
+              Initiative
+            </label>
+            <select
+              id={initiativeId}
+              className={cn(SELECT, "max-w-56")}
+              value={filter.initiative ?? ""}
+              onChange={(e) => setFilter((f) => ({ ...f, initiative: e.target.value || null }))}
+            >
+              <option value="">All initiatives</option>
+              {initiativeNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+              {noInitiative && <option value={NO_INITIATIVE}>No initiative</option>}
+            </select>
+          </>
+        )}
         {filtered && (
           <button
             type="button"
             className="text-3xs text-muted-foreground hover:text-foreground hover:underline"
-            onClick={() => setFilter({ phaseId: null, type: null })}
+            onClick={() => setFilter(NO_FILTER)}
           >
             Clear filters
           </button>
@@ -142,7 +214,7 @@ export function IssueTree({ issues }: { issues: readonly GithubIssue[] }) {
               depth={depth}
               dim={!match}
               meta={type ? <span className="font-medium text-foreground/70">{type} ·</span> : null}
-              badges={<LifecycleBadges issue={issue} />}
+              badges={<LifecycleBadges issue={issue} initiatives={initiatives} />}
             />
           );
         })}
