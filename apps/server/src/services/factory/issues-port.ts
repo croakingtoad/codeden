@@ -9,12 +9,14 @@ import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
+import { filingPhase } from "../trackers/scheduler";
 import type {
   Commenter,
   IssueAuthor,
   IssueTracker,
   LinkedDocument,
   TrackerDocument,
+  TrackerRef,
 } from "../trackers/types";
 import { addEvidence, type MergedPr, type PrEvidence } from "./github-port";
 
@@ -36,9 +38,14 @@ export interface FactoryIssues {
    * and, with `pr`, the pull request's reviews and review comments.
    */
   commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]>;
+  /**
+   * File an issue. `epic` is the key of the epic the work came from (FR-F9): where the tracker
+   * nests issues, the issue is its child (or `relates` to it past the nesting depth), in the
+   * current or next phase. Ignored where issues don't nest (GitHub Issues, NFR-3).
+   */
   createIssue(
     projectId: string,
-    req: { title: string; body: string; labels: string[] },
+    req: { title: string; body: string; labels: string[]; epic?: string },
   ): Promise<GitHubIssueRef>;
   labelIssue(projectId: string, number: number, labels: string[]): Promise<void>;
   /** Remove labels from an issue (one it doesn't have is no error); the projection follows. */
@@ -115,11 +122,49 @@ export class TrackerFactoryIssues implements FactoryIssues {
     return t ? t.tracker.commenters(t.project, this.ref(projectId, number)) : [];
   }
 
-  async createIssue(projectId: string, req: { title: string; body: string; labels: string[] }) {
+  async createIssue(
+    projectId: string,
+    { epic, ...req }: { title: string; body: string; labels: string[]; epic?: string },
+  ) {
     const { project, tracker } = this.required(projectId);
-    const issue = await tracker.createIssue(project, req);
+    const under = epic ? this.under(projectId, tracker, epic) : {};
+    const issue = await tracker.createIssue(project, { ...req, ...under.place });
     const { number, url, title, key } = issue;
+    if (under.relates && tracker.link) {
+      // The issue is filed; a link the tracker refuses leaves it loose, as before FR-F9, rather
+      // than failing the filing (which would file it again).
+      await tracker
+        .link(project, { number, key }, { relates: [under.relates] })
+        .catch(() => undefined);
+    }
     return { number, url, title, key, tracker: issue.tracker };
+  }
+
+  /**
+   * Where an issue from `epic`'s work goes (FR-F9): its child while the nesting depth allows,
+   * else `relates` to it; in the current phase, or the next when the current one ended.
+   */
+  private under(
+    projectId: string,
+    tracker: IssueTracker,
+    epic: string,
+  ): { place?: { parent?: string; phase?: string }; relates?: TrackerRef } {
+    const caps = tracker.capabilities;
+    if (caps.hierarchy <= 0) return {};
+    const data = this.deps.github.data;
+    const byKey = (key: string) => {
+      const found = data.issue(projectId, Number(/-(\d+)$/.exec(key)?.[1]));
+      return found?.key === key ? found : undefined;
+    };
+    let ancestors = 0;
+    for (let at = byKey(epic)?.parentKey; at && ancestors <= caps.hierarchy; ancestors++) {
+      at = byKey(at)?.parentKey;
+    }
+    const phase = caps.phases ? filingPhase(data.phases(projectId), new Date()) : null;
+    const place = phase ? { phase: phase.id } : {};
+    if (ancestors < caps.hierarchy) return { place: { ...place, parent: epic } };
+    const number = byKey(epic)?.number;
+    return caps.relations && number ? { place, relates: { number, key: epic } } : { place };
   }
 
   async labelIssue(projectId: string, number: number, labels: string[]): Promise<void> {

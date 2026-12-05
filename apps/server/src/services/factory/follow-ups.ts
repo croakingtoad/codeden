@@ -18,6 +18,7 @@ import {
   scoutHoldsFollowUps,
   setFollowUp,
 } from "./follow-ups-held";
+import { itemPlaces } from "./groups";
 import { FACTORY_LABEL } from "./intake";
 import { FOLLOW_UPS_DUE } from "./store";
 
@@ -89,6 +90,8 @@ async function fileOne(
       title: f.title,
       body: issueBody(item, f),
       labels: [FACTORY_LABEL, FOLLOW_UP_LABEL],
+      // Under the epic of the work it was found in (FR-F9).
+      epic: itemPlaces(ctx, project.id)(item).parentKey,
     }));
   filed.push({ ...issue, title: issue.title ?? f.title });
   setFollowUp(ctx, item.id, index, { issue, filedAt: ctx.now().toISOString() });
