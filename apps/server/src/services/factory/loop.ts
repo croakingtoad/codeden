@@ -31,6 +31,7 @@ import { advanceScout } from "./scout";
 import { claimSlot } from "./slots";
 import { settleSpecInbox } from "./spec-approval";
 import { closeEarlyPrs } from "./spec-early-pr";
+import { closeSplitPrs } from "./split";
 import { settleSpotCheckInbox } from "./spot-checks";
 import { OWNED_STAGES } from "./store";
 import { mayAutoMerge } from "./trust";
@@ -148,6 +149,10 @@ export async function runTick(
   // PRs opened before their spec was approved: adopted after it, or closed once the work stopped.
   await closeEarlyPrs(ctx, project).catch((error: unknown) =>
     ctx.log?.(`factory: settling PRs opened before the spec: ${errorMessage(error)}`),
+  );
+  // Split items whose PR the code host refused to close when they split: tried again each tick.
+  await closeSplitPrs(ctx, project).catch((error: unknown) =>
+    ctx.log?.(`factory: closing split PRs: ${errorMessage(error)}`),
   );
   // Merged work's review follow-ups are held for the scout or become issues (dark factory), also
   // while paused.

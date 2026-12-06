@@ -13,7 +13,7 @@ import { ensureHome } from "../src/paths";
 import { type AppServices, createServices } from "../src/services/container";
 import { handleFailure } from "../src/services/factory/failures";
 import { FACTORY_LABEL } from "../src/services/factory/intake";
-import { splitNoticeId } from "../src/services/factory/split";
+import { closeAsSplit, closeSplitPrs, splitNoticeId } from "../src/services/factory/split";
 import type { RunnerPort } from "../src/services/runner-port";
 import { MemorySecretStore } from "../src/services/secrets";
 import { breakdownInboxId, decideBreakdown } from "../src/services/trackers/breakdown-approval";
@@ -297,5 +297,69 @@ describe("splitting an oversized leaf (CDEN-51)", () => {
     expect(failed.split).toBeNull();
     expect(pmNotices().some((n) => n.id.startsWith("factory.too-large:"))).toBe(true);
     expect(pmNotices().some((n) => n.id.startsWith("factory.split:"))).toBe(false);
+  });
+});
+
+describe("a split item's pull request the code host refused to close (CDEN-294)", () => {
+  const CHILD_KEYS = ["CDEN-90", "CDEN-91"];
+  const closes = (number: number | undefined) =>
+    env.gh.requests.filter(
+      (r) =>
+        r.method === "PATCH" &&
+        r.path.endsWith(`/pulls/${number}`) &&
+        (r.body as { state?: string } | null)?.state === "closed",
+    ).length;
+
+  /** An item whose size check failed with an open PR, split while the code host refuses once. */
+  async function splitRefused(): Promise<{ item: FactoryItem; logs: string[] }> {
+    await setup("software_factory");
+    const { leaf } = await leafWithLinks();
+    const failed = await failOnSize(leaf.sequenceNumber);
+    const ctx = services.factory.ctx;
+    const logs: string[] = [];
+    ctx.log = (message) => logs.push(message);
+    vi.spyOn(ctx.codeHost, "closePr").mockRejectedValueOnce(new Error("HTTP 502"));
+    const item = await closeAsSplit(ctx, failed, CHILD_KEYS);
+    return { item, logs };
+  }
+
+  it("keeps the item split and records the close to try again", async () => {
+    const { item, logs } = await splitRefused();
+
+    expect(item.stage).toBe("split");
+    expect(item.split?.childKeys).toEqual(CHILD_KEYS);
+    expect(item.nudges.split_pr_close).toBeDefined();
+    expect(services.factory.data.item(item.id)?.nudges.split_pr_close).toBeDefined();
+    expect(logs).toContain("factory: close split PR: HTTP 502");
+    expect(closes(item.pr?.number)).toBe(0);
+  });
+
+  it("closes the PR on a later tick and clears the record", async () => {
+    const { item } = await splitRefused();
+
+    await tick();
+    expect(closes(item.pr?.number)).toBe(1);
+    expect(services.factory.data.item(item.id)?.nudges.split_pr_close).toBeUndefined();
+    const close = env.gh.requests.find(
+      (r) => r.method === "POST" && r.path.endsWith(`/issues/${item.pr?.number}/comments`),
+    );
+    expect((close?.body as { body?: string } | undefined)?.body).toContain(
+      `split into ${CHILD_KEYS.join(", ")}`,
+    );
+
+    // Nothing left to do: a further tick doesn't close it again.
+    await tick();
+    expect(closes(item.pr?.number)).toBe(1);
+  });
+
+  it("keeps the record while the code host still refuses", async () => {
+    const { item, logs } = await splitRefused();
+    const ctx = services.factory.ctx;
+    vi.spyOn(ctx.codeHost, "closePr").mockRejectedValueOnce(new Error("HTTP 503"));
+
+    await closeSplitPrs(ctx, project);
+    expect(closes(item.pr?.number)).toBe(0);
+    expect(services.factory.data.item(item.id)?.nudges.split_pr_close).toBeDefined();
+    expect(logs).toContain(`factory: close split PR #${item.pr?.number}: HTTP 503`);
   });
 });

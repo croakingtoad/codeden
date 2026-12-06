@@ -1,4 +1,10 @@
-import type { FactoryItem, FactoryItemStage, FactoryLoop, MergeCheck } from "@codeden/contracts";
+import type {
+  FactoryItem,
+  FactoryItemStage,
+  FactoryLoop,
+  MergeCheck,
+  Project,
+} from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { type FactoryContext, factoryNotice } from "./context";
 import { failItem } from "./outcomes";
@@ -130,14 +136,65 @@ export async function closeAsSplit(
     if (session && isBusy(session)) await ctx.sessions.stop(session.id);
   }
   if (item.pr && (item.pr.state === "open" || item.pr.state === "draft")) {
-    const name = item.issue?.key ?? (item.issue ? `#${item.issue.number}` : "its issue");
-    await ctx.codeHost
-      .closePr(
-        item.projectId,
-        item.pr.number,
-        `${name} was too large for the CodeDen factory and was split into ${children}, which the factory builds instead. This pull request is closed; its branch is kept for reference.`,
-      )
-      .catch((error: unknown) => ctx.log?.(`factory: close split PR: ${errorMessage(error)}`));
+    const refused = await ctx.codeHost
+      .closePr(item.projectId, item.pr.number, splitPrComment(closed, children))
+      .then(
+        () => false,
+        (error: unknown) => {
+          ctx.log?.(`factory: close split PR: ${errorMessage(error)}`);
+          return true;
+        },
+      );
+    // Refused: `closeSplitPrs` tries again on a later tick (a split item is never revisited).
+    if (refused) {
+      return ctx.store.updateItem(
+        item.id,
+        (i) => ({ ...i, nudges: { ...i.nudges, [SPLIT_PR_CLOSE]: at } }),
+        { touch: false },
+      );
+    }
   }
   return closed;
+}
+
+/** Set on a split item whose pull request couldn't be closed; cleared once it is. */
+const SPLIT_PR_CLOSE = "split_pr_close";
+
+/** The comment a split item's pull request is closed with. */
+function splitPrComment(item: FactoryItem, children: string): string {
+  const name = item.issue?.key ?? (item.issue ? `#${item.issue.number}` : "its issue");
+  return `${name} was too large for the CodeDen factory and was split into ${children}, which the factory builds instead. This pull request is closed; its branch is kept for reference.`;
+}
+
+/**
+ * Close, each tick, the pull requests of split items that the code host refused to close when
+ * they split (`closeAsSplit`): the record stays while it still refuses, and goes once the PR is
+ * closed or is no longer open.
+ */
+export async function closeSplitPrs(ctx: FactoryContext, project: Project): Promise<void> {
+  for (const item of ctx.store.items(project.id)) {
+    if (!item.nudges[SPLIT_PR_CLOSE]) continue;
+    const pr = item.stage === "split" ? item.pr : null;
+    const state = pr ? (ctx.codeHost.prRef(project.id, pr.number)?.state ?? pr.state) : null;
+    if (pr && (state === "open" || state === "draft")) {
+      try {
+        await ctx.codeHost.closePr(
+          project.id,
+          pr.number,
+          splitPrComment(item, (item.split?.childKeys ?? []).join(", ")),
+        );
+      } catch (error) {
+        ctx.log?.(`factory: close split PR #${pr.number}: ${errorMessage(error)}`);
+        continue;
+      }
+    }
+    ctx.store.updateItem(
+      item.id,
+      (i) => {
+        const { [SPLIT_PR_CLOSE]: _closed, ...nudges } = i.nudges;
+        return { ...i, nudges };
+      },
+      { touch: false },
+    );
+  }
 }
