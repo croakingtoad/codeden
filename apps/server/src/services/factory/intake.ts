@@ -11,7 +11,7 @@ import { isEpic } from "../trackers/epics";
 import { classifyIssue, TYPE_LABEL } from "./classify";
 import { closedIssueReason } from "./closed-issues";
 import type { FactoryContext } from "./context";
-import { decomposeEpic } from "./decompose";
+import { decomposeEpic, decomposeLetInEpic } from "./decompose";
 import { issueHeld, itemHeld } from "./hold";
 import { slugify } from "./policy";
 import { isTrustedAuthor, trustedLogins } from "./trust";
@@ -70,7 +70,8 @@ export function delegatedTo(
  * so a person merges the result. While the account CodeDen uses on the tracker is unknown,
  * issues by authors not listed by name wait for the next tick rather than being ignored by
  * mistake. A held issue (`hold.ts`) isn't taken in until released. An epic isn't built (FR-L3:
- * only leaves are) but goes to the Decompose step (`decompose.ts`, FR-F4) on the same terms.
+ * only leaves are) but goes to the Decompose step (`decompose.ts`, FR-F4) on the same terms; an
+ * untrusted one is listed as ignored like a leaf, and goes to Decompose once it is let in.
  */
 export async function intakeIssues(
   ctx: FactoryContext,
@@ -95,8 +96,10 @@ export async function intakeIssues(
     if (!delegated && !takenIn(loop, issue)) continue;
     const ok = isTrustedAuthor(issue.author, trusted);
     if (!ok && !delegated && viewer === null) continue;
-    if (isEpic(issue)) {
-      if (ok || delegated) decomposeEpic(ctx, project, issue);
+    // An epic let in goes to the Decompose step and has no item; an untrusted one is listed as
+    // ignored below, like a leaf, so a person sees why nothing happens (CDEN-291).
+    if (isEpic(issue) && (ok || delegated)) {
+      decomposeEpic(ctx, project, issue);
       continue;
     }
     const by = issue.author ? `@${issue.author}` : "an unknown author";
@@ -133,23 +136,25 @@ export async function intakeIssues(
         reason: closedIssueReason(ctx, project.id),
         finishedAt: ctx.now().toISOString(),
       }));
-    } else if (isTrustedAuthor(item.author, trusted)) {
-      ctx.store.updateItem(item.id, (i) => ({
-        ...i,
-        stage: "candidate",
-        trust: "trusted",
-        reason: null,
-        note: `@${i.author} is now a trusted author`,
-      }));
-    } else if (delegatedTo(current, viewer)) {
-      ctx.store.updateItem(item.id, (i) => ({
-        ...i,
-        stage: "candidate",
-        trust: "admitted",
-        reason: null,
-        note: "Delegated to CodeDen",
-      }));
+      continue;
     }
+    const letIn = isTrustedAuthor(item.author, trusted)
+      ? { trust: "trusted" as const, note: `@${item.author} is now a trusted author` }
+      : delegatedTo(current, viewer)
+        ? { trust: "admitted" as const, note: "Delegated to CodeDen" }
+        : null;
+    if (!letIn) continue;
+    if (current && isEpic(current)) {
+      decomposeLetInEpic(ctx, project, item, current, letIn);
+      continue;
+    }
+    ctx.store.updateItem(item.id, (i) => ({
+      ...i,
+      stage: "candidate",
+      trust: letIn.trust,
+      reason: null,
+      note: letIn.note,
+    }));
   }
   return loop;
 }

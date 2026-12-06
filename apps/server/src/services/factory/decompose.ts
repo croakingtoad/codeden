@@ -1,4 +1,4 @@
-import type { GithubIssue, Project } from "@codeden/contracts";
+import type { FactoryItem, GithubIssue, Project } from "@codeden/contracts";
 import { type FactoryContext, factoryNotice } from "./context";
 
 /**
@@ -31,4 +31,28 @@ export function decomposeEpic(ctx: FactoryContext, project: Project, epic: Githu
       "If the existing subtasks already cover the work, propose nothing. The factory builds the children once they are in the tracker.",
     ].join(" "),
   });
+}
+
+/**
+ * An epic listed as ignored (its author isn't trusted, CDEN-291) that was let in since: its author
+ * became trusted, it was delegated to CodeDen, or a person let it in. It goes to the Decompose
+ * step like any epic taken in, never to classification (only leaves are built, FR-L3), and its
+ * item closes as `split`: the factory builds the children instead.
+ */
+export function decomposeLetInEpic(
+  ctx: FactoryContext,
+  project: Project,
+  item: FactoryItem,
+  epic: GithubIssue,
+  letIn: { trust: FactoryItem["trust"]; note: string },
+): FactoryItem {
+  decomposeEpic(ctx, project, epic);
+  return ctx.store.updateItem(item.id, (i) => ({
+    ...i,
+    stage: "split",
+    trust: letIn.trust,
+    reason: "An epic: handed to the PM to decompose; its subtasks are built instead",
+    note: letIn.note,
+    finishedAt: ctx.now().toISOString(),
+  }));
 }

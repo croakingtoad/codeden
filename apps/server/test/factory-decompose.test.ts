@@ -82,15 +82,27 @@ async function setup(mode: "software_factory" | "dark_factory"): Promise<void> {
   project = services.projects.get(project.id);
 }
 
-/** An epic by a trusted author with one subtask, synced into CodeDen. */
-async function epicInTracker() {
-  const epic = fake.addIssue({ title: "CSV export", author: "ann", labels: [FACTORY_LABEL] });
-  const child = fake.addIssue({ title: "Export button", author: "ann" });
+/**
+ * An epic with one subtask, synced into CodeDen: by the trusted `ann` unless another author is
+ * given, delegated to CodeDen's account on the tracker when asked.
+ */
+async function epicInTracker(opts: { author?: string; delegated?: boolean } = {}) {
+  const author = opts.author ?? "ann";
+  const epic = fake.addIssue({ title: "CSV export", author, labels: [FACTORY_LABEL] });
+  const child = fake.addIssue({ title: "Export button", author });
   fake.touch(child.id, (i) => {
     i.parentId = epic.id;
   });
+  if (opts.delegated) delegate(epic.id);
   await sync();
   return { epic, child };
+}
+
+/** Delegate an issue to the account CodeDen uses on the tracker (FR-F1). */
+function delegate(issueId: number): void {
+  fake.touch(issueId, (i) => {
+    i.delegateUserId = fake.viewer.userId;
+  });
 }
 
 const sync = () => services.github.trackerSync.syncProject(project.id);
@@ -168,5 +180,94 @@ describe("the Decompose step for epics (CDEN-50)", () => {
       expect(itemFor(c.sequenceNumber)).toMatchObject({ source: "issue", trust: "trusted" });
     }
     expect(itemFor(epic.sequenceNumber)).toBeUndefined();
+  });
+});
+
+/**
+ * CDEN-291: the trust gate on epics. An epic by an author who isn't trusted never reaches the PM
+ * (in a dark factory `plan_epic` would create its children unattended): it is listed once as
+ * ignored with the reason, like a leaf, and nothing classifies or builds it. Once it is let in
+ * (delegated to CodeDen, its author trusted, or a person lets it in) it goes to Decompose, not to
+ * the leaf pipeline.
+ */
+describe("the trust gate on epics (CDEN-291)", () => {
+  const items = (number: number) =>
+    services.factory.data.items(project.id).filter((i) => i.issue?.number === number);
+
+  it("never hands an untrusted author's epic to the PM, and lists it once as ignored", async () => {
+    await setup("dark_factory");
+    const { epic } = await epicInTracker({ author: "mallory" });
+    await tick();
+    await tick();
+
+    expect(decomposeNotices()).toEqual([]);
+    const listed = items(epic.sequenceNumber);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      stage: "ignored",
+      trust: "untrusted",
+      author: "mallory",
+      reason: "Opened by @mallory, who is not a trusted author",
+      type: null,
+      classification: null,
+    });
+    expect([...fake.issues.values()].filter((i) => i.parentId === epic.id)).toHaveLength(1);
+  });
+
+  it("hands an untrusted author's epic to the PM when it is delegated to CodeDen", async () => {
+    await setup("software_factory");
+    const { epic } = await epicInTracker({ author: "mallory", delegated: true });
+    await tick();
+    await tick();
+
+    expect(decomposeNotices().map((n) => n.id)).toEqual([
+      decomposeNoticeId(project.id, { number: epic.sequenceNumber }),
+    ]);
+    expect(itemFor(epic.sequenceNumber)).toBeUndefined();
+  });
+
+  it("sends an ignored epic to Decompose, not to classification, once it is delegated", async () => {
+    await setup("software_factory");
+    const { epic } = await epicInTracker({ author: "mallory" });
+    await tick();
+    expect(itemFor(epic.sequenceNumber)?.stage).toBe("ignored");
+    expect(decomposeNotices()).toEqual([]);
+
+    delegate(epic.id);
+    await sync();
+    await tick();
+    await tick();
+
+    expect(decomposeNotices().map((n) => n.id)).toEqual([
+      decomposeNoticeId(project.id, { number: epic.sequenceNumber }),
+    ]);
+    const listed = items(epic.sequenceNumber);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      stage: "split",
+      trust: "admitted",
+      note: "Delegated to CodeDen",
+      type: null,
+      classification: null,
+    });
+  });
+
+  it("sends an ignored epic a person lets in to Decompose, not to classification", async () => {
+    await setup("software_factory");
+    const { epic } = await epicInTracker({ author: "mallory" });
+    await tick();
+    const ignored = itemFor(epic.sequenceNumber);
+    expect(ignored?.stage).toBe("ignored");
+
+    const admitted = await services.factory.admit(
+      project.id,
+      { itemId: ignored?.id ?? "", type: "feature" },
+      "user",
+    );
+    await tick();
+
+    expect(admitted).toMatchObject({ stage: "split", trust: "admitted", type: null });
+    expect(decomposeNotices()).toHaveLength(1);
+    expect(items(epic.sequenceNumber)).toHaveLength(1);
   });
 });
