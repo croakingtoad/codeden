@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureHome } from "../src/paths";
 import { type AppServices, createServices } from "../src/services/container";
 import { heldFollowUpId } from "../src/services/factory/follow-ups-held";
+import { TrackerFactoryIssues } from "../src/services/factory/issues-port";
 import { FOLLOW_UPS_HELD } from "../src/services/factory/store";
 import type { RunnerPort } from "../src/services/runner-port";
 import { MemorySecretStore } from "../src/services/secrets";
@@ -31,6 +32,7 @@ let env: GithubEnv;
 let services: AppServices;
 let project: Project;
 let fake: FakeItsaplan;
+let itsaplan: ItsaplanTracker;
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -48,6 +50,11 @@ async function setup(
   const paths = ensureHome(join(env.dir, "home"));
   const secrets = new MemorySecretStore();
   void secrets.set("itsaplan.token", fake.key);
+  itsaplan = new ItsaplanTracker({
+    secrets,
+    savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+    fetch: fake.fetch,
+  });
   const runner: RunnerPort = {
     isConnected: () => true,
     runnerId: () => "r1",
@@ -74,13 +81,7 @@ async function setup(
     // A GitHub project gets the default registry, whose GitHub Issues tracker files on GitHub.
     ...(tracker === "itsaplan"
       ? {
-          trackers: new TrackerRegistry([
-            new ItsaplanTracker({
-              secrets,
-              savedBaseUrl: () => FAKE_ITSAPLAN_URL,
-              fetch: fake.fetch,
-            }),
-          ]),
+          trackers: new TrackerRegistry([itsaplan]),
         }
       : {}),
   });
@@ -232,6 +233,44 @@ describe("factory follow-ups filed under the epic (CDEN-55)", () => {
     expect(fake.links).toContainEqual(
       expect.objectContaining({ from: filed?.id, to: parent.id, kind: "relates" }),
     );
+  });
+
+  it("logs a refused relates link and still files the issue (CDEN-300)", async () => {
+    await setup("software_factory");
+    // A chain of epics 8 deep (itsaplan's nesting depth), so a new issue can only relate to it.
+    let parent = fake.addIssue({ title: "Level 0", author: "ann" });
+    for (let level = 1; level <= 8; level++) {
+      const child = fake.addIssue({ title: `Level ${level}`, author: "ann" });
+      fake.touch(child.id, (i) => {
+        i.parentId = parent.id;
+      });
+      parent = child;
+    }
+    await sync();
+    const epic = services.github.data.issue(project.id, parent.sequenceNumber)?.key;
+    if (!epic) throw new Error("the epic was not synced");
+    vi.spyOn(itsaplan, "link").mockRejectedValue(new Error("Linking is turned off"));
+    const log = vi.fn();
+    const issues = new TrackerFactoryIssues({
+      trackers: new TrackerRegistry([itsaplan]),
+      projects: services.projects,
+      github: services.github,
+      log,
+    });
+
+    const filed = await issues.createIssue(project.id, {
+      title: "Debounce the export",
+      body: "Found in review.",
+      labels: [],
+      epic,
+    });
+
+    expect(created("Debounce the export")).toMatchObject({ parentId: null });
+    expect(filed.key).toBeTruthy();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]?.[0]).toContain(filed.key);
+    expect(log.mock.calls[0]?.[0]).toContain(`epic ${epic}`);
+    expect(log.mock.calls[0]?.[0]).toContain("Linking is turned off");
   });
 
   it("files a follow-up of work with no epic as before: no parent, no cycle", async () => {

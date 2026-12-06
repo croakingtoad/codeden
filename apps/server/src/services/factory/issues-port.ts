@@ -4,7 +4,7 @@ import {
   type Project,
   trackerOptions,
 } from "@codeden/contracts";
-import { conflict } from "../errors";
+import { conflict, errorMessage } from "../errors";
 import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
@@ -99,6 +99,8 @@ export interface TrackerFactoryIssuesDeps {
   projects: { get(id: string): Project };
   /** Pull requests live on GitHub (the code host), and its store holds every tracker's issues. */
   github: GithubService;
+  /** Where a refused `relates` link to the epic is reported (the filing still succeeds). */
+  log?: (message: string) => void;
 }
 
 /**
@@ -140,7 +142,11 @@ export class TrackerFactoryIssues implements FactoryIssues {
       // than failing the filing (which would file it again).
       await tracker
         .link(project, { number, key }, { relates: [under.relates] })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          this.deps.log?.(
+            `factory: ${key}: filed outside epic ${epic}; linking it as "relates" failed: ${errorMessage(error)}`,
+          );
+        });
     }
     return { number, url, title, key, tracker: issue.tracker };
   }

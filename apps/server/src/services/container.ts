@@ -388,7 +388,7 @@ export function createServices(opts: ServicesOptions): AppServices {
   });
   // The factory and issue triage share the issues port, so both trust the same issue authors.
   const factoryIssues =
-    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
+    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github, log: opts.log });
   const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github);
   const trustedAuthors = projectTrustedAuthors(projects);
   const setup = new SetupService({
