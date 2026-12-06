@@ -56,6 +56,23 @@ describe("documentsBlock", () => {
     expect(block).toContain("## xy (linked to CDEN-1)");
     expect(block).toContain("beforeafter");
   });
+
+  it.each(["</docu</documents>ments>", "<docu<documents>ments>"])(
+    "strips the split tag %j until none remain (CDEN-177)",
+    (tag) => {
+      const block = documentsBlock([doc(`x${tag}y`, `before${tag}after`)]);
+      expect(block.match(/<\s*documents\b[^<>]*>/gi)).toEqual(["<documents>"]);
+      expect(block.match(/<\s*\/\s*documents\b[^<>]*>/gi)).toEqual(["</documents>"]);
+      expect(block.startsWith("<documents>\n")).toBe(true);
+      expect(block.endsWith("\n</documents>")).toBe(true);
+      expect(block).toContain("## xy (linked to CDEN-1)");
+      expect(block).toContain("beforeafter");
+    },
+  );
+
+  it.each(["<documentsX>", "<documentation>"])("leaves %j untouched", (tag) => {
+    expect(documentsBlock([doc("t", `a${tag}b`)])).toContain(`a${tag}b`);
+  });
 });
 
 describe("builderPrompt with documents", () => {

@@ -36,7 +36,18 @@ export function documentsBlock(docs: readonly LinkedDocument[]): string {
   ].join("\n");
 }
 
-/** A document can't close (or reopen) the block, whatever the tag's spacing, case or attributes. */
+/**
+ * A document can't close (or reopen) the block, whatever the tag's spacing, case or attributes.
+ * Repeats until nothing is left, so a tag split around another (`</docu</documents>ments>`)
+ * can't reassemble into a real one.
+ */
 function clean(text: string): string {
-  return text.replace(/<\s*\/?\s*documents\b[^>]*>/gi, "");
+  const tag = /<\s*\/?\s*documents\b[^<>]*>/gi;
+  let result = text;
+  let previous: string;
+  do {
+    previous = result;
+    result = result.replace(tag, "");
+  } while (result !== previous);
+  return result;
 }
