@@ -131,6 +131,50 @@ describe("the scorecard's work by epic and cycle", () => {
     await waitFor(() => expect(scorecard).toHaveBeenCalledWith("p-app", 30, "cycle"));
     await screen.findByText(/No finished factory work/);
     expect(screen.queryByTestId("factory-scorecard-groups")).toBeNull();
+    expect(screen.queryByTestId("factory-scorecard-groups-error")).toBeNull();
+  });
+
+  // CDEN-298: a failed grouped request must not look like "this tracker has no epics or cycles".
+  it("says when the work by epic fails to load, and Retry asks again", async () => {
+    const client = createMockClient();
+    let epicFails = true;
+    const scorecard = vi.fn(async (_id: string, days: ScorecardDays, by?: ScorecardGroupBy) => {
+      if (by === "epic" && epicFails) throw new Error("projection read failed");
+      return card(days, by, by === "epic" ? EPICS : by === "cycle" ? [] : undefined);
+    });
+    client.factory.scorecard = scorecard;
+    renderWithClient(<ScorecardCard projectId="p-app" />, client);
+    open();
+
+    const error = await screen.findByTestId("factory-scorecard-groups-error");
+    expect(error.textContent).toContain("Couldn't load the work by epic: projection read failed");
+    expect(screen.queryByTestId("factory-scorecard-groups-table")).toBeNull();
+    const epicCalls = () => scorecard.mock.calls.filter(([, , by]) => by === "epic").length;
+    const before = epicCalls();
+
+    epicFails = false;
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(epicCalls()).toBe(before + 1));
+    const section = await screen.findByTestId("factory-scorecard-groups-table");
+    expect(within(section).getAllByTestId("factory-scorecard-group")).toHaveLength(3);
+    expect(screen.queryByTestId("factory-scorecard-groups-error")).toBeNull();
+  });
+
+  it("still offers the cycles when only the epics fail", async () => {
+    const client = createMockClient();
+    client.factory.scorecard = async (_id, days, by) => {
+      if (by === "epic") throw new Error("boom");
+      return card(days, by, by === "cycle" ? CYCLES : undefined);
+    };
+    renderWithClient(<ScorecardCard projectId="p-app" />, client);
+    open();
+
+    const error = await screen.findByTestId("factory-scorecard-groups-error");
+    expect(error.textContent).toContain("Couldn't load the work by epic: boom");
+    const section = screen.getByTestId("factory-scorecard-groups");
+    expect(section.dataset.by).toBe("cycle");
+    const rows = within(section).getAllByTestId("factory-scorecard-group");
+    expect(rows.map((r) => r.querySelector("td")?.textContent)).toEqual(["Cycle 3", "No cycle"]);
   });
 });
 

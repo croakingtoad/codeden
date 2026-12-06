@@ -2,6 +2,7 @@ import type { FactoryGroupStats, ScorecardGroupBy } from "@codeden/contracts";
 import { useState } from "react";
 import { Segmented } from "@/components/automations/form-bits";
 import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -26,7 +27,8 @@ const BY_LABEL: Record<ScorecardGroupBy, string> = {
  * initiatives (`capabilities.initiatives`, FR-L13): done of total, PRs merged, spend and blocked
  * items. Offers only the groupings the tracker has; on GitHub projects, which have none, nothing
  * is drawn (NFR-3). Fetched only while the scorecard is open. The figures count this project's
- * items only.
+ * items only. A grouping whose request failed is named in an error line with a Retry, so a
+ * failure never looks like "this tracker has no epics or cycles"; the loaded ones still show.
  */
 export function ScorecardGroups({ projectId, open }: { projectId: string; open: boolean }) {
   const withInitiatives = useTrackerCapabilities(projectId).capabilities?.initiatives === true;
@@ -47,28 +49,81 @@ export function ScorecardGroups({ projectId, open }: { projectId: string; open: 
   )
     .filter(([, groups]) => hasGroups(groups))
     .map(([by]): ScorecardGroupBy => by);
+  // A disabled query (initiatives without the capability, or the scorecard closed) never errors.
+  const failed = (
+    [
+      ["epic", epics],
+      ["cycle", cycles],
+      ["initiative", initiatives],
+    ] as const
+  ).filter(([by, query]) => query.isError && (by !== "initiative" || withInitiatives));
   const [picked, setPicked] = useState<ScorecardGroupBy>("epic");
-  if (offered.length === 0) return null;
-  const by = offered.includes(picked) ? picked : (offered[0] as ScorecardGroupBy);
-  const groups = data[by] ?? [];
+  if (offered.length === 0 && failed.length === 0) return null;
+  const by = offered.includes(picked) ? picked : offered[0];
   return (
     <section className="space-y-1.5 pt-1" data-testid="factory-scorecard-groups" data-by={by}>
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="px-1 text-2xs font-medium text-muted-foreground">
-          By {BY_LABEL[by].toLowerCase()}
-          <span className="font-normal text-muted-foreground/80"> · all the factory's work</span>
-        </h3>
-        {offered.length > 1 && (
-          <Segmented
-            label="Work by"
-            value={by}
-            options={offered.map((id) => ({ id, label: BY_LABEL[id] }))}
-            onChange={setPicked}
-          />
-        )}
-      </div>
-      <GroupsTable groups={groups} by={by} />
+      {by && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="px-1 text-2xs font-medium text-muted-foreground">
+              By {BY_LABEL[by].toLowerCase()}
+              <span className="font-normal text-muted-foreground/80">
+                {" "}
+                · all the factory's work
+              </span>
+            </h3>
+            {offered.length > 1 && (
+              <Segmented
+                label="Work by"
+                value={by}
+                options={offered.map((id) => ({ id, label: BY_LABEL[id] }))}
+                onChange={setPicked}
+              />
+            )}
+          </div>
+          <GroupsTable groups={data[by] ?? []} by={by} />
+        </>
+      )}
+      {failed.length > 0 && (
+        <GroupsError
+          what={failed.map(([b]) => BY_LABEL[b].toLowerCase())}
+          message={failed[0]?.[1].error?.message ?? ""}
+          retrying={failed.some(([, q]) => q.isFetching)}
+          onRetry={() => {
+            for (const [, q] of failed) void q.refetch();
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/** The groupings that failed to load, named, with a Retry that asks for them again. */
+function GroupsError({
+  what,
+  message,
+  retrying,
+  onRetry,
+}: {
+  what: string[];
+  message: string;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  const names =
+    what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what[what.length - 1]}` : what[0];
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 px-1"
+      data-testid="factory-scorecard-groups-error"
+    >
+      <p className="text-3xs text-status-failed">
+        Couldn't load the work by {names}: {message}
+      </p>
+      <Button size="xs" variant="outline" disabled={retrying} onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
   );
 }
 
