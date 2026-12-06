@@ -254,11 +254,15 @@ export async function autoMerge(
       .filter((c) => c.state === "pass")
       .map((c) => c.name)
       .join(", ");
+    // On a tracker off the code host, `#N` would name the tracker's issue N, not the PR (CDEN-295).
+    const inPr = ctx.issues.issueOnCodeHost(project.id)
+      ? `#${pr.ref.number}`
+      : `[PR #${pr.ref.number}](${pr.ref.url})`;
     await ctx.issues
       .comment(
         project.id,
         current.issue.number,
-        `Merged automatically by the CodeDen factory in #${pr.ref.number} after every merge check passed (${passed}).`,
+        `Merged automatically by the CodeDen factory in ${inPr} after every merge check passed (${passed}).`,
       )
       .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
   }

@@ -238,7 +238,9 @@ async function buildAndMerge(issueId: number) {
   expect(item(it.id).stage).toBe("watching");
   expect(
     commentsOn(issueId).some((c) =>
-      c.startsWith(`Merged automatically by the CodeDen factory in #${pr.ref.number}`),
+      c.startsWith(
+        `Merged automatically by the CodeDen factory in [PR #${pr.ref.number}](${pr.ref.url})`,
+      ),
     ),
   ).toBe(true);
   // Main's checks pass on the merge commit: the item is merged.
@@ -275,9 +277,9 @@ async function buildAndMerge(issueId: number) {
   env.store.append([{ type: "pr.merged", sessionId: null, payload: { pr: merged } }]);
   await followUp.handle("pr.merged", merged);
   expect(stateOf(issueId)).toBe("completed");
-  expect(
-    commentsOn(issueId).filter((c) => c.includes(`Resolved by [#${pr.ref.number}]`)),
-  ).toHaveLength(1);
+  // One comment links the PR: the factory's merge comment names it by its URL (CDEN-295), so the
+  // follow-up's "Resolved by" doesn't say it again.
+  expect(commentsOn(issueId).filter((c) => c.includes(pr.ref.url))).toHaveLength(1);
   await syncNow(2);
   return { item: it, pr };
 }

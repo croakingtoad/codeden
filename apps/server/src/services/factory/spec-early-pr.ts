@@ -53,7 +53,12 @@ export async function holdEarlyPr(
   const note = earlyPrNote(pr);
   let told = Boolean(item.nudges[key]);
   if (!told) {
-    const on = item.issue ? `#${item.issue.number}` : `"${item.title}"`;
+    // `#N` on the PR links GitHub's own issue N: right only when the issue lives there (CDEN-295).
+    const on = !item.issue
+      ? `"${item.title}"`
+      : ctx.issues.issueOnCodeHost(item.projectId)
+        ? `#${item.issue.number}`
+        : `[${item.issue.key ?? item.issue.url}](${item.issue.url})`;
     told = await ctx.codeHost
       .commentOnPr(
         item.projectId,
