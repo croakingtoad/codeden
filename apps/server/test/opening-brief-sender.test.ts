@@ -8,6 +8,7 @@ afterEach(() => env?.close());
 /** A classified feature, waiting for an agent. */
 function backlogItem(): FactoryItem {
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:3",
     title: "Add a counter",

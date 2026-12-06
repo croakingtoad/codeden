@@ -66,6 +66,7 @@ function review(id: string, verdict: ReviewVerdictInit = APPROVE) {
 /** A feature built until its PR is in verification. */
 async function verifying(checks: FakePr["checks"] = "none") {
   const created = env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:3",
     title: "Add a counter",

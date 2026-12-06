@@ -36,6 +36,7 @@ const item = (id: string) => env.factory.data.item(id) as FactoryItem;
 /** A classified feature, already analyzed, waiting for an agent. */
 function backlogItem(title = "Add a counter", score = 0.5): FactoryItem {
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: `issue:${Math.floor(Math.random() * 1000) + 1}`,
     title,
