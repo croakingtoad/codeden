@@ -1,6 +1,7 @@
 import type { FactoryItem, GithubIssue, Project } from "@codeden/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemorySecretStore } from "../src/services/secrets";
+import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import { LifecycleScheduler } from "../src/services/trackers/lifecycle-scheduler";
 import { TrackerRegistry } from "../src/services/trackers/registry";
@@ -26,12 +27,16 @@ function setup(tracker: "itsaplan" | "github", slots = 1) {
   const limits = { ...env.project.factoryLimits, trustedAuthors: ["itsaplan:ann", "ann"] };
   env.updateProject({
     factoryLimits: limits,
-    ...(tracker === "itsaplan" ? { tracker: itsaplanTracker(fake) } : {}),
+    // A GitHub project carries the github tracker config, as project creation gives it.
+    tracker: tracker === "itsaplan" ? itsaplanTracker(fake) : { kind: "github" },
   });
   const secrets = new MemorySecretStore();
   void secrets.set("itsaplan.token", fake.key);
   const scheduler = new LifecycleScheduler({
     trackers: new TrackerRegistry([
+      // The real GitHub tracker the server registers; the scheduler reads only its capabilities,
+      // so it needs no client (as `github-tools.test.ts` builds it).
+      new GithubIssuesTracker({} as never),
       new ItsaplanTracker({ secrets, savedBaseUrl: () => FAKE_ITSAPLAN_URL, fetch: fake.fetch }),
     ]),
     projects: { get: (id) => env.factory.ctx.projects.get(id) },
@@ -101,6 +106,34 @@ describe("factory on the lifecycle scheduler (CDEN-49)", () => {
     expect((await onBoard(blocked.number))?.ineligible).toBeUndefined();
   });
 
+  it("keeps a blocked leaf in the backlog while its blocker builds, even with free slots", async () => {
+    const { enable } = setup("itsaplan", 3);
+    await enable();
+    const low = issue("Older, low priority", { priority: "low" });
+    const blocked = issue("Blocked", { priority: "urgent", blockedBy: [`TT-${low.number}`] });
+    await tick();
+
+    // Two slots stay free, yet only the blocker starts: the blocked leaf waits on it.
+    expect(byIssue(low.number).stage).toBe("building");
+    expect(byIssue(blocked.number)).toMatchObject({
+      stage: "backlog",
+      ineligible: [
+        { code: "blocked", text: `waiting on TT-${low.number}`, keys: [`TT-${low.number}`] },
+      ],
+    });
+    expect(await onBoard(blocked.number)).toMatchObject({
+      stage: "backlog",
+      ineligible: [{ code: "blocked", text: `waiting on TT-${low.number}` }],
+    });
+
+    // Another tick with the slots still free changes nothing while the blocker is open.
+    await tick();
+    expect(byIssue(blocked.number).stage).toBe("backlog");
+    expect(
+      env.factory.data.items(env.project.id).filter((i) => i.stage === "building"),
+    ).toHaveLength(1);
+  });
+
   it("drops the reason once a held item leaves the queue (CDEN-286)", async () => {
     const { enable } = setup("itsaplan");
     await enable();
@@ -148,7 +181,10 @@ describe("factory on the lifecycle scheduler (CDEN-49)", () => {
     const linked = issue("Says it is blocked", { priority: "urgent", blockedBy: ["#999"] });
     await tick();
 
-    expect(env.factory.ctx.eligibility?.(env.factory.ctx.projects.get(env.project.id))).toBeNull();
+    // The project resolves the real GitHub tracker, whose capabilities have no lifecycle.
+    const project = env.factory.ctx.projects.get(env.project.id);
+    expect(project.tracker?.kind).toBe("github");
+    expect(env.factory.ctx.eligibility?.(project)).toBeNull();
     for (const started of [plain, linked]) {
       expect(byIssue(started.number).stage).toBe("building");
       expect(byIssue(started.number).ineligible).toBeUndefined();
