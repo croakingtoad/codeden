@@ -36,7 +36,7 @@ export function documentsBlock(docs: readonly LinkedDocument[]): string {
   ].join("\n");
 }
 
-/** A document can't close the block early. */
+/** A document can't close (or reopen) the block, whatever the tag's spacing, case or attributes. */
 function clean(text: string): string {
-  return text.replace(/<\/?documents>/gi, "");
+  return text.replace(/<\s*\/?\s*documents\b[^>]*>/gi, "");
 }
