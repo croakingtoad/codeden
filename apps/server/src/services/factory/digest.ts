@@ -380,7 +380,8 @@ export function renderDigest(
   }
   lines.push("", `Spend: ${budget}`);
   if (d.groups) {
-    lines.push(...groupLines("By epic", (e) => `${e.id} ${e.name}`, "No epic", d.groups.epics));
+    const epic = (e: FactoryGroupRef) => (e.name ? `${e.id} ${e.name}` : e.id);
+    lines.push(...groupLines("By epic", epic, "No epic", d.groups.epics));
     lines.push(...groupLines("By cycle", (c) => c.name, "No cycle", d.groups.cycles));
     const initiatives = d.groups.initiatives ?? [];
     lines.push(...groupLines("By initiative", (i) => i.name, "No initiative", initiatives));

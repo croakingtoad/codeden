@@ -163,6 +163,27 @@ describe("board, scorecard and digest by epic and cycle (CDEN-54)", () => {
     );
   });
 
+  it("shows an epic whose parent isn't in the projection by its key once (CDEN-299)", async () => {
+    await setup("itsaplan");
+    // The parent was never synced: an epic in another project, so no issue carries its key.
+    const ek = "OTHER-6";
+    const child = issue("Child of an unsynced epic", { parentKey: ek });
+    await env.factory.tick(env.project.id);
+    merge(child.number, 1);
+
+    expect(await onBoard(child.number)).toMatchObject({
+      parentKey: ek,
+      epic: { id: ek, name: "" },
+    });
+    const byEpic = await env.factory.scorecard(env.project.id, 30, "epic");
+    expect(byEpic.groups).toEqual([
+      expect.objectContaining({ group: { id: ek, name: "" }, done: 1, total: 1 }),
+    ]);
+    const digest = await env.factory.digestNow(env.project.id);
+    expect(digest.text).toContain(`By epic:\n- ${ek}: 1/1 done, 1 PR merged, $1.00 spent`);
+    expect(digest.text).not.toContain(`${ek} ${ek}`);
+  });
+
   it("leaves a GitHub project's board, scorecard and digest as they were (NFR-3)", async () => {
     await setup("github");
     const first = issue("First");

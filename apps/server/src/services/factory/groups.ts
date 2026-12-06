@@ -42,7 +42,9 @@ export function itemPlaces(
     if (title === undefined) {
       const number = Number(/-(\d+)$/.exec(key)?.[1]);
       const parent = number > 0 ? ctx.issues.issue(projectId, number) : null;
-      title = parent?.key === key ? parent.title : key;
+      // A parent not in the projection (not synced, or in another project) has no title: the
+      // epic is shown by its key alone, never "KEY KEY".
+      title = parent?.key === key ? parent.title : "";
       titles.set(key, title);
     }
     return title;
