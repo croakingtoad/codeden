@@ -86,7 +86,9 @@ export function diffIssue(
   opts: DiffOptions = {},
 ): NewEvent[] {
   const issue = { ...next, sessionIds: [] };
-  if (!prev && isOld(next.createdAt, opts)) {
+  // First seen already closed: stored like an import, so nothing keyed on `issue.opened`
+  // (triage, notices) starts on it (CDEN-103).
+  if (!prev && (next.state === "closed" || isOld(next.createdAt, opts))) {
     return [{ type: "issue.updated", sessionId: null, payload: { issue, changes: ["imported"] } }];
   }
   if (!prev) return [{ type: "issue.opened", sessionId: null, payload: { issue } }];
