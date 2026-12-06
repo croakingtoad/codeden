@@ -120,7 +120,6 @@ export function CheckRow({ check }: { check: MergeCheck }) {
   );
 }
 
-/** The first step's result: the bug's reproduction or the feature's analysis. */
 /**
  * Why the lifecycle scheduler holds a queued item back (FR-F2): it starts when that clears, not
  * when an agent frees up. Nothing when it isn't held, and on GitHub projects (NFR-3).
@@ -142,6 +141,7 @@ export function HeldNote({ item }: { item: FactoryItem }) {
   );
 }
 
+/** The first step's result: the bug's reproduction or the feature's analysis. */
 export function InvestigationCard({ item }: { item: FactoryItem }) {
   const inv = item.investigation;
   if (!inv) return null;
