@@ -24,6 +24,8 @@ let C1: TrackerPhase;
 let C2: TrackerPhase;
 let notices: NoticeDraft[];
 let tracked = false;
+/** Whether the tracker's store holds cycles (false: an itsaplan project without cycles). */
+let withCycles = true;
 
 /** The real lifecycle scheduler over the env's issues and inbox, wired as the container wires it. */
 function wire() {
@@ -34,7 +36,11 @@ function wire() {
       new ItsaplanTracker({ secrets, savedBaseUrl: () => FAKE_ITSAPLAN_URL, fetch: fake.fetch }),
     ]),
     projects: { get: (id) => env.factory.ctx.projects.get(id) },
-    store: { issues: () => env.gh.issues, phases: () => [C1, C2], prs: () => [] },
+    store: {
+      issues: () => env.gh.issues,
+      phases: () => (withCycles ? [C1, C2] : []),
+      prs: () => [],
+    },
     inbox: env.inbox,
     notify: (draft) => notices.push(draft),
     now: () => env.now(),
@@ -43,10 +49,11 @@ function wire() {
   env.factory.ctx.closePhases = (project: Project) => scheduler.checkPhases(project.id);
 }
 
-function setup(tracker: "itsaplan" | "github", advancePhasesAutomatically = false) {
+function setup(tracker: "itsaplan" | "github", advancePhasesAutomatically = false, cycles = true) {
   env = createFactoryEnv({ limits: { maxConcurrentSessions: 4 } });
   notices = [];
   tracked = tracker === "itsaplan";
+  withCycles = cycles;
   const now = env.now().getTime();
   C1 = { id: "c1", name: "Cycle 1", startsAt: iso(now - 7 * DAY), endsAt: iso(now + 7 * DAY) };
   C2 = { id: "c2", name: "Cycle 2", startsAt: iso(now + 8 * DAY), endsAt: iso(now + 21 * DAY) };
@@ -171,5 +178,23 @@ describe("factory phase close (CDEN-52)", () => {
     expect(byIssue(a.number).stage).toBe("rejected");
     expect(phaseClosed()).toHaveLength(0);
     expect(env.inbox.list().some((i) => i.id.startsWith("inbox:phase-closed:"))).toBe(false);
+  });
+
+  it("leaves an itsaplan project without cycles alone: no phases, nothing closes (NFR-3)", async () => {
+    await setup("itsaplan", true, false);
+    const a = leaf("A", null);
+    const b = leaf("B", null);
+    await tick();
+    expect(byIssue(a.number).stage).toBe("building");
+    expect(byIssue(b.number).stage).toBe("building");
+
+    await settleCycleOne(a, b);
+    expect(byIssue(a.number).stage).toBe("rejected");
+    expect(byIssue(b.number).stage).toBe("rejected");
+    expect(phaseClosed()).toHaveLength(0);
+    expect(env.inbox.list().some((i) => i.id.startsWith("inbox:phase-closed:"))).toBe(false);
+    // Later ticks don't invent a phase to close either.
+    await tick();
+    expect(phaseClosed()).toHaveLength(0);
   });
 });
