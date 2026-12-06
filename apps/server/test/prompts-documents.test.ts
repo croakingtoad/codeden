@@ -70,6 +70,19 @@ describe("documentsBlock", () => {
     },
   );
 
+  it("strips a tag with spaces around the slash (CDEN-177)", () => {
+    const block = documentsBlock([doc("t", "before<  /  documents>after")]);
+    expect(block).toContain("beforeafter");
+  });
+
+  it("builds quickly from a '<' followed by many spaces (CDEN-177)", () => {
+    const start = performance.now();
+    const block = documentsBlock([doc("t", `<${" ".repeat(100_000)}x`)]);
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(block.match(/<\s*documents\b[^<>]*>/gi)).toEqual(["<documents>"]);
+    expect(block.match(/<\s*\/\s*documents\b[^<>]*>/gi)).toEqual(["</documents>"]);
+  });
+
   it.each(["<documentsX>", "<documentation>"])("leaves %j untouched", (tag) => {
     expect(documentsBlock([doc("t", `a${tag}b`)])).toContain(`a${tag}b`);
   });

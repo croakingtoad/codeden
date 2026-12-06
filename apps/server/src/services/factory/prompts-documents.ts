@@ -42,7 +42,7 @@ export function documentsBlock(docs: readonly LinkedDocument[]): string {
  * can't reassemble into a real one.
  */
 function clean(text: string): string {
-  const tag = /<\s*\/?\s*documents\b[^<>]*>/gi;
+  const tag = /<\s*(?:\/\s*)?documents\b[^<>]*>/gi;
   let result = text;
   let previous: string;
   do {
