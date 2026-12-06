@@ -17,7 +17,7 @@ import { slugify } from "./policy";
 import { isTrustedAuthor, trustedLogins } from "./trust";
 
 /**
- * Intake and "Identify type" (§10.1): issues opened on GitHub become work items. Issues by
+ * Intake and "Identify type" (§10.1): issues opened in the tracker become work items. Issues by
  * trusted authors are classified as a bug, a feature or a docs change and queued for an agent;
  * issues by anyone else are listed as ignored and nothing runs on them (no model call either)
  * until a person lets them in. A failed check on the default branch becomes a bug by itself.
@@ -245,7 +245,7 @@ export async function announceType(
     .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
 }
 
-/** Items without an issue (from before 0.6) get one, so all work is traceable on GitHub. */
+/** Items without an issue (from before 0.6) get one, so all work is traceable in the tracker. */
 async function createIssueFor(
   ctx: FactoryContext,
   project: Project,
