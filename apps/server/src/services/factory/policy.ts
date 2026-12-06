@@ -55,17 +55,37 @@ const QUEUE_TIER: Record<FactoryItemSource, number> = {
  * The order free agents take queued work in (§10.1 Assign): repairs of the default branch
  * first, then the issues people filed, then the work the scout found; within each, by priority
  * (the scout's, a failed check's), then age. People's issues carry no priority, so ranking by
- * priority alone would put every scout finding ahead of every issue a person filed.
+ * priority alone would put every scout finding ahead of every issue a person filed. Items created
+ * in the same instant fall back to the issue number (items without one after those with one), then the id, so the
+ * order never depends on the order the store returned them in.
  */
-export function queueOrder(
-  a: Pick<FactoryItem, "source" | "score" | "createdAt">,
-  b: Pick<FactoryItem, "source" | "score" | "createdAt">,
-): number {
+export type QueueOrderItem = Pick<FactoryItem, "source" | "score" | "createdAt"> &
+  Partial<Pick<FactoryItem, "id" | "issue">>;
+
+export function queueOrder(a: QueueOrderItem, b: QueueOrderItem): number {
   return (
     QUEUE_TIER[a.source] - QUEUE_TIER[b.source] ||
     (b.score ?? 0.5) - (a.score ?? 0.5) ||
-    a.createdAt.localeCompare(b.createdAt)
+    a.createdAt.localeCompare(b.createdAt) ||
+    issueNumberOrder(a, b) ||
+    idOrder(a.id ?? "", b.id ?? "")
   );
+}
+
+/**
+ * By issue number; an item with no issue yet goes after one that has one. Only comparing when
+ * both have a number would not be a total order (mixed with the id step it can cycle), and the
+ * sort's result would again depend on the input order.
+ */
+function issueNumberOrder(a: QueueOrderItem, b: QueueOrderItem): number {
+  const an = a.issue?.number ?? Number.MAX_SAFE_INTEGER;
+  const bn = b.issue?.number ?? Number.MAX_SAFE_INTEGER;
+  return an - bn;
+}
+
+/** Plain code-unit order: the same on every machine, unlike `localeCompare`. */
+function idOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
@@ -73,7 +93,7 @@ export function queueOrder(
  * first within a tier. Items without a rank (no lifecycle, no issue) keep `queueOrder` after the
  * ranked ones.
  */
-export function rankedQueueOrder<T extends Pick<FactoryItem, "source" | "score" | "createdAt">>(
+export function rankedQueueOrder<T extends QueueOrderItem>(
   rank: (item: T) => number | null | undefined,
 ): (a: T, b: T) => number {
   const r = (i: T) => rank(i) ?? Number.MAX_SAFE_INTEGER;
