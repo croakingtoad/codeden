@@ -46,6 +46,7 @@ const runnerCalls: Array<RunnerCommandOf<RunnerCommandName>> = [];
 afterEach(async () => {
   vi.useRealTimers();
   runnerCalls.length = 0;
+  services?.statusMoves.stop();
   await env?.close();
 });
 
@@ -190,10 +191,14 @@ async function linksOf(number: number): Promise<string[]> {
 }
 const columnType = (id: number) =>
   fake.project.columns.find((c) => c.id === fake.issues.get(id)?.columnId)?.stateType;
+const commentsOn = (id: number) =>
+  fake.entries.filter((e) => e.issueId === id && e.kind === "comment").map((e) => e.body ?? "");
 
 describe("splitting an oversized leaf (CDEN-51)", () => {
   it("proposes a split that waits for a person, then splits the leaf once approved", async () => {
     await setup("software_factory");
+    // The tracker follows the factory's items, as the server has it do.
+    services.statusMoves.start();
     const { leaf, blocker, blocked, related, key } = await leafWithLinks();
     const failed = await failOnSize(leaf.sequenceNumber);
 
@@ -205,12 +210,19 @@ describe("splitting an oversized leaf (CDEN-51)", () => {
       `plan_epic with number ${leaf.sequenceNumber}`,
     );
     expect(pmNotices().some((n) => n.id.startsWith("factory.too-large:"))).toBe(false);
+    // Nor on the tracker: the leaf stays started, not put back to do, with no give-up comment.
+    await flush();
+    expect(columnType(leaf.id)).toBe("started");
+    expect(commentsOn(leaf.id).filter((c) => c.includes("software factory gave up"))).toEqual([]);
 
     const out = await planEpic(leaf.sequenceNumber);
     expect(out.created).toBeUndefined();
     expect(services.inbox.find(breakdownInboxId(project.id, key))?.status).toBe("open");
     expect(childrenOf(leaf.id)).toHaveLength(0);
     expect(itemFor(leaf.sequenceNumber)?.stage).toBe("failed");
+    await flush();
+    expect(columnType(leaf.id)).toBe("started");
+    expect(commentsOn(leaf.id).filter((c) => c.includes("software factory gave up"))).toEqual([]);
 
     await decideBreakdown(services, project.id, key, { decision: "approve", revision: 1 });
     await flush();
