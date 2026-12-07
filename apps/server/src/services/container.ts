@@ -464,6 +464,7 @@ export function createServices(opts: ServicesOptions): AppServices {
     inbox,
     notify: (draft, wake) => orchestration.notify(draft, wake),
     spend: (day, projectId, sessionIds) => usage.spendSince(day, projectId, sessionIds).usd,
+    timeZone: () => usage.timezone(),
     log: opts.log,
   });
   const providerHistory = new ProviderHistoryService({ db: opts.db, runner: opts.runner, runners });

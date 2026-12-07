@@ -14,6 +14,7 @@ import { ServiceError } from "../errors";
 import type { GithubStore } from "../github/store";
 import type { InboxService } from "../inbox-service";
 import type { NoticeDraft } from "../orchestration/notices";
+import { dayKey } from "../usage/aggregate";
 import type { TrackerRegistry } from "./registry";
 import { isLeaf, issueKey, type Schedule, schedule, usesScheduler } from "./scheduler";
 
@@ -31,6 +32,8 @@ export interface LifecycleSchedulerDeps {
   notify: (draft: NoticeDraft, wake: boolean) => void;
   /** Spend (USD) since a local day of some sessions (`UsageService.spendSince`). */
   spend?: (day: string, projectId: string, sessionIds: ReadonlySet<string>) => number;
+  /** The zone `spend` counts its days in (`UsageService.timezone`); the system zone otherwise. */
+  timeZone?: () => string;
   now?: () => Date;
   log?: (msg: string) => void;
 }
@@ -228,7 +231,8 @@ export class LifecycleScheduler {
       (i) =>
         i.state === "open" && !i.phase && i.createdAt !== null && Date.parse(i.createdAt) >= since,
     );
-    const day = (phase.startsAt ?? "1970-01-01").slice(0, 10);
+    // `spend` takes a local day: the phase start's day in the usage zone, not its UTC date.
+    const day = phase.startsAt ? dayKey(phase.startsAt, this.timeZone()) : "1970-01-01";
     return {
       closedLeaves: leaves.length,
       mergedPrs: merged.map((pr) => ({
@@ -250,6 +254,10 @@ export class LifecycleScheduler {
       if (error instanceof ServiceError && error.code === "project_not_found") return null;
       throw error;
     }
+  }
+
+  private timeZone(): string {
+    return this.deps.timeZone?.() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 
   private now(): Date {
