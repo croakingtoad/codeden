@@ -38,7 +38,7 @@ Node 24+ and pnpm 10 (`corepack enable`).
 | `pnpm build` | Build the web app, then bundle `apps/cli/dist` |
 | `pnpm typecheck` | `tsc --noEmit` in every package |
 | `pnpm lint` / `pnpm format` | Biome check / Biome fix + format |
-| `pnpm test` | Vitest, the fast suites (what CI and the release run) |
+| `pnpm test` | Vitest, the fast suites (what CI and the release run). One server file: `pnpm --filter @codeden/server test test/<name>.test.ts`, without `--` (after a `--` vitest ignores the file and runs every server suite) |
 | `pnpm test:slow` | The real-browser and real-process suites (Chromium, terminals, detached runners). Not in CI; run them when working in those areas |
 | `pnpm e2e` | Not in CI. Build the web app and the CLI, then Playwright (`apps/web/e2e`) against a real server + runner with an isolated home and the Fake provider; the update spec also runs the built CLI against a local fake npm registry (first run: `pnpm --filter @codeden/web exec playwright install chromium`) |
 | `pnpm desktop:dev` | Build the web UI and the desktop bundle, then run the desktop app from the checkout with home `.codeden-dev/` and the Fake provider (attaches to `pnpm dev`'s server when it runs). Pass options after `--`, e.g. `pnpm desktop:dev -- --home <dir>` |
