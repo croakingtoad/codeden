@@ -14,7 +14,7 @@ import { diffIssue, lifecycleChanges } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
 import { blockedFirst } from "./lifecycle-projection";
 import type { TrackerRegistry } from "./registry";
-import { projectResetKey } from "./source";
+import { resetWatch } from "./source";
 import type { IssueTracker } from "./types";
 
 export interface TrackerSyncDeps {
@@ -131,7 +131,7 @@ export class TrackerSync {
   async poll(project: Project): Promise<IssuePoll | null> {
     const tracker = this.deps.trackers.forProject(project);
     if (!tracker) return null;
-    const source = projectResetKey(project);
+    const stale = resetWatch(project, () => this.project(project.id));
     const state = this.deps.store.trackerState(project.id);
     const baseline = state.tracker !== tracker.kind || !state.baselineAt;
     const result = await tracker.sync(project, baseline ? null : state.cursor);
@@ -162,7 +162,6 @@ export class TrackerSync {
     }
     // A reset (another repository or issue source) while the tracker was read wipes the state
     // this poll started from: its events and cursor belong to the old source.
-    const stale = () => projectResetKey(this.project(project.id)) !== source;
     return {
       baseline,
       issues: baseline ? result.issues : [],
@@ -223,6 +222,7 @@ export class TrackerSync {
   private async runSync(project: Project): Promise<void> {
     const schedule = this.schedule(project.id);
     const interval = this.deps.intervalMs ?? 60_000;
+    const stale = resetWatch(project, () => this.project(project.id));
     try {
       const poll = await this.poll(project);
       const tracker = this.deps.trackers.forProject(project);
@@ -247,7 +247,7 @@ export class TrackerSync {
       poll.commit();
       schedule.failures = 0;
       schedule.nextAt = this.now() + interval;
-      await this.refreshPhases(project, tracker);
+      await this.refreshPhases(project, tracker, stale);
     } catch (error) {
       schedule.failures++;
       schedule.nextAt =
@@ -272,7 +272,11 @@ export class TrackerSync {
   }
 
   /** Read the project's phases into `tracker_phases` when the slower tick is due (FR-L4). */
-  private async refreshPhases(project: Project, tracker: IssueTracker): Promise<void> {
+  private async refreshPhases(
+    project: Project,
+    tracker: IssueTracker,
+    stale: () => boolean,
+  ): Promise<void> {
     if (!tracker.capabilities?.phases || !tracker.listPhases) return;
     const last = this.phasesAt.get(project.id);
     if (last !== undefined && this.now() - last < (this.deps.phaseIntervalMs ?? 15 * 60_000)) {
@@ -280,7 +284,7 @@ export class TrackerSync {
     }
     try {
       const phases = await tracker.listPhases(project);
-      if (projectResetKey(this.project(project.id)) !== projectResetKey(project)) return;
+      if (stale()) return;
       this.deps.store.savePhases(project.id, phases);
       this.phasesAt.set(project.id, this.now());
     } catch (error) {
