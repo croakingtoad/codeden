@@ -1,5 +1,6 @@
 import { defaultSettings, type Project, type Settings } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GithubStore } from "../src/services/github/store";
 import { ProjectService } from "../src/services/projects/project-service";
 import { ItsaplanConnection } from "../src/services/trackers/itsaplan/connection";
 import { ProjectTrackerService } from "../src/services/trackers/project-tracker";
@@ -132,6 +133,19 @@ describe("issues response and sync now for a tracker off the code host (CDEN-121
     expect(res.connection).toEqual({ connected: true, source: null, login: null, message: null });
     expect(res.sync?.lastSyncAt).not.toBeNull();
     expect(res.sync).toEqual(env.service.trackerSync.status(id));
+  });
+
+  // CDEN-137: tracker sync status reports lastSyncAt/lastError only for a state saved by the project's current tracker kind.
+  it("hides the sync state saved for GitHub once the project is on itsaplan", () => {
+    const id = onItsaplan(env.githubProject);
+    new GithubStore(env.db.db).saveTrackerState(id, {
+      tracker: "github",
+      cursor: null,
+      baselineAt: null,
+      lastSyncAt: ts,
+      lastError: "boom",
+    });
+    expect(env.service.trackerSync.status(id)).toMatchObject({ lastSyncAt: null, lastError: null });
   });
 
   it("GitHub Issues projects keep GitHub's connection, sync and sync now", async () => {
