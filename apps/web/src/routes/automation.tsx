@@ -19,6 +19,7 @@ import { ACTION_LABEL, describeTrigger } from "@/components/automations/meta";
 import { RunConflictCard } from "@/components/automations/run-conflict";
 import { RunsTable } from "@/components/automations/runs-table";
 import { ScheduleCard } from "@/components/automations/schedule-card";
+import { TrackerLoadError } from "@/components/automations/tracker-load-error";
 import { useAutomationActions } from "@/components/automations/use-automation-actions";
 import { SectionLabel } from "@/components/common/bits";
 import { Button } from "@/components/ui/button";
@@ -144,17 +145,25 @@ export function AutomationPage({
                 permissions first.
               </p>
             )}
-            <AutomationForm
-              draft={draft}
-              onChange={setDraft}
-              disabled={readOnly}
-              projectTimezone={tz}
-              projectTracker={project.tracker}
-              trackerCapabilities={tracker.capabilities}
-              defaultAutonomy={defaultAutonomy}
-              docKey={`${a.id}:${savedAt}`}
-              defaultWorkKey={`automation:${a.templateId ?? "name"}`}
-            />
+            {tracker.error ? (
+              <TrackerLoadError
+                error={tracker.error}
+                onRetry={tracker.retry}
+                retrying={tracker.retrying}
+              />
+            ) : (
+              <AutomationForm
+                draft={draft}
+                onChange={setDraft}
+                disabled={readOnly}
+                projectTimezone={tz}
+                projectTracker={project.tracker}
+                trackerCapabilities={tracker.capabilities}
+                defaultAutonomy={defaultAutonomy}
+                docKey={`${a.id}:${savedAt}`}
+                defaultWorkKey={`automation:${a.templateId ?? "name"}`}
+              />
+            )}
           </div>
           <aside className="space-y-4">
             <ScheduleCard item={item} projectId={projectId} actions={actions} />
