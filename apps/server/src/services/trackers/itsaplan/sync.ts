@@ -28,10 +28,10 @@ import { Relist } from "./relist";
 /**
  * The read half of the itsaplan adapter (FR-I3, plan §5.4), for `TrackerSync`: `sync` and
  * `newComments`. Steady state costs one `GET /sync/rev` per tick (NFR-2); only when the board
- * marker moved does it list the issues updated since the cursor, and read the `issue:<id>`
- * markers of the open issues (20 a request): a link or checklist change moves those but not the
- * issue's `updatedAt`. Every changed issue is read whole (`GET /issues/:id`) for its lifecycle
- * fields (FR-L1).
+ * marker moved does it list the issues updated since the cursor, and read the board once for the
+ * open issues' links and checklists: a change to those moves the board marker but not the issue's
+ * `updatedAt` (CDEN-39), and one board read costs the same whatever the backlog (CDEN-160). Every
+ * changed issue is read whole (`GET /issues/:id`) for its lifecycle fields (FR-L1).
  */
 
 /** itsaplan's list limit is 1-500; the largest page keeps a burst to few calls. */
@@ -52,10 +52,15 @@ const ItsaplanCursor = z.object({
   /** The ids archived when the listing was made; absent in cursors written before CDEN-99. */
   archived: z.array(z.number().int()).optional(),
   /**
-   * The `issue:<id>` marker of each open issue, by id, when last read; absent in cursors written
-   * before CDEN-39 (those issues are read again as they change).
+   * Each open issue, by id, with the board's signature of its links and checklists when last
+   * read; absent in cursors written before CDEN-39 (those issues are read again as they change).
    */
   issueRevs: z.record(z.string(), z.string()).optional(),
+  /**
+   * Set once `issueRevs` holds board signatures. Absent in cursors written before CDEN-160: they
+   * hold `issue:<id>` markers, compared one last time with the markers read now.
+   */
+  issueRevsFrom: z.literal("board").optional(),
   /** The number of each watched open issue, by id, to report it once deleted (CDEN-105). */
   numbers: z.record(z.string(), z.number().int()).optional(),
   /** When the open issues were last checked against a full listing (CDEN-105). */
@@ -158,20 +163,25 @@ export class ItsaplanSync {
     const relist = prev ? undefined : this.relistOf(key);
     if (relist) relist.rev ??= rev;
 
-    // The open issues' markers are read before the listing, and every issue read whole after
-    // its marker: a change made in between shows at the next sync.
+    // The board is read before the listing, and every issue read whole after it: a change made
+    // in between shows at the next sync. An open issue gone from the board (deleted, archived)
+    // reads "-": it moved, as its marker did.
     const known = prev?.issueRevs ?? {};
-    const revs = relist?.revs ?? (await this.reads.revs(Object.keys(known).map(Number)));
+    if (relist) relist.sigs ??= await this.reads.boardSigs(key);
+    const sigs = relist?.sigs ?? (await this.reads.boardSigs(key));
+    const markers =
+      prev && !prev.issueRevsFrom ? await this.reads.revs(Object.keys(known).map(Number)) : null;
+    const revs: Record<string, string> = {};
+    for (const id of Object.keys(known)) revs[id] = sigs[id] ?? "-";
     const since = await this.listSince(key, relist ?? positionOf(prev));
     const { updatedAt, ids } = since;
     const archive = await this.archiveChanges(key, prev?.archived, since.listed);
     const rows = [...since.listed, ...archive.changed];
     const seen = new Set(rows.map((raw) => raw.id));
-    const fresh = rows.filter((raw) => isOpen(map, raw) && !(raw.id in revs)).map((r) => r.id);
-    await this.reads.revs(fresh, revs);
-    const moved = Object.keys(revs)
+    for (const raw of rows) if (isOpen(map, raw)) revs[raw.id] ??= sigs[raw.id] ?? "-";
+    const moved = Object.keys(known)
       .map(Number)
-      .filter((id) => !seen.has(id) && known[id] !== undefined && known[id] !== revs[id]);
+      .filter((id) => !seen.has(id) && (markers ?? revs)[id] !== known[id]);
     const listed = (
       await Promise.all([
         ...rows.map((raw) =>
@@ -227,6 +237,7 @@ export class ItsaplanSync {
       ids,
       archived: archive.ids,
       issueRevs: revs,
+      issueRevsFrom: "board",
       numbers,
       reconciledAt: reconcile || !prev ? at : prev.reconciledAt,
       stateTypes: true,
