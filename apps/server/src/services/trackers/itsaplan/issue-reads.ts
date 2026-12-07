@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { ServiceError } from "../../errors";
 import type { ItsaplanClient } from "./client";
 import { Limiter } from "./limiter";
@@ -29,10 +30,12 @@ export class ItsaplanIssueReads {
    * issue with neither reads "0", as an untouched marker did, which keeps the cursor small.
    */
   async boardSigs(key: string): Promise<Record<string, string>> {
-    const res = await this.client.get<{ issues: BoardIssue[] }>(
-      `/projects/${encodeURIComponent(key)}/issues/board`,
-    );
-    return Object.fromEntries(res.issues.map((raw) => [raw.id, boardSig(raw)]));
+    const path = `/projects/${encodeURIComponent(key)}/issues/board`;
+    const res = BoardBody.safeParse(await this.client.get<unknown>(path));
+    if (!res.success) {
+      throw new ServiceError(502, "itsaplan_error", "itsaplan's board answer was not understood");
+    }
+    return Object.fromEntries(res.data.issues.map((raw) => [raw.id, boardSig(raw)]));
   }
 
   /**
@@ -126,12 +129,25 @@ export class ItsaplanIssueReads {
   }
 }
 
-/** The parts of a `GET /projects/:key/issues/board` row the signature reads. */
-interface BoardIssue {
-  id: number;
-  links: Array<{ id: number; relation: string; issueId: number }>;
-  checklists: Array<{ id: number; items: Array<{ id: number; done: boolean }> }>;
-}
+/**
+ * The parts of a `GET /projects/:key/issues/board` row the signature reads. An itsaplan from
+ * before 2026-11-30 (fa5af0f8) lists no checklists on the board: read as none, so its checklist
+ * changes alone go unseen until the issue is otherwise read, but the sync still works.
+ */
+const BoardIssue = z.object({
+  id: z.int(),
+  links: z.array(z.object({ id: z.int(), relation: z.string(), issueId: z.int() })).default([]),
+  checklists: z
+    .array(
+      z.object({
+        id: z.int(),
+        items: z.array(z.object({ id: z.int(), done: z.boolean() })).default([]),
+      }),
+    )
+    .default([]),
+});
+type BoardIssue = z.infer<typeof BoardIssue>;
+const BoardBody = z.object({ issues: z.array(BoardIssue) });
 
 /**
  * Whether the issue is the link's stored source, the end whose marker a link change moved: itsaplan

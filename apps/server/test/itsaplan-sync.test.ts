@@ -62,6 +62,8 @@ class FakeItsaplan {
   issues: ItsaplanIssue[] = [];
   /** Deleted issues the board still lists: a deletion it doesn't show yet (CDEN-160). */
   boardGhosts: ItsaplanIssue[] = [];
+  /** An itsaplan from before 2026-11-30: its board rows carry no links or checklists. */
+  oldBoard = false;
   project: ItsaplanProject = structuredClone(projectRaw);
   comments = new Map<number, Comment[]>();
   readonly calls: Array<{ path: string; query?: Query }> = [];
@@ -99,6 +101,7 @@ class FakeItsaplan {
     }
     if (path === "/projects/CDEN/issues/board") {
       const board = [...this.issues.filter((i) => !i.archivedAt), ...this.boardGhosts];
+      if (this.oldBoard) return { issues: board.map(({ links: _, checklists: __, ...i }) => i) };
       return {
         issues: board.map((i) => ({
           ...i,
@@ -585,6 +588,26 @@ describe("ItsaplanSync: a tick's cost doesn't grow with the backlog (CDEN-160)",
     expect(ticked.issues.map((i) => [i.key, i.checklist])).toEqual([
       ["CDEN-9", { done: 1, total: 1 }],
     ]);
+  });
+
+  it("still syncs against an itsaplan whose board rows have no links or checklists", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.oldBoard = true;
+    fake.issue(7, { updatedAt: T2, title: "Edited" });
+    fake.rev = "2";
+    const result = await sync.sync(project, cursor);
+    expect(result.issues.map((i) => [i.key, i.title])).toEqual([["CDEN-7", "Edited"]]);
+    expect(revCalls(fake)).toHaveLength(1);
+  });
+
+  it("fails the sync with a 502 when the board answer can't be read", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.issue(7, { updatedAt: T2, id: "7" as never });
+    fake.rev = "2";
+    await expect(sync.sync(project, cursor)).rejects.toMatchObject({
+      status: 502,
+      message: "itsaplan's board answer was not understood",
+    });
   });
 
   it("loads a cursor written with issue markers: compared once, no re-emit, then the board", async () => {
