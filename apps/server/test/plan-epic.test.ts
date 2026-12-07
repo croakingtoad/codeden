@@ -208,6 +208,11 @@ describe("plan_epic (FR-L7)", () => {
           applyProjection(tx, EventEnvelope.parse(raw));
         }
       });
+      // The two plan_epic calls above must survive the rebuild: an empty
+      // rebuild would otherwise match an empty live list.
+      expect(breakdownRevisions(rebuilt.db, project.id, key).map((r) => r.revision)).toEqual([
+        1, 2,
+      ]);
       expect(breakdownRevisions(rebuilt.db, project.id, key)).toEqual(
         breakdownRevisions(services.db, project.id, key),
       );
