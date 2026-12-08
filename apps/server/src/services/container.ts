@@ -369,6 +369,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     git: gitBroker,
     trackers: opts.trackers,
     itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
+    // Built below; only read when the cycles are listed (CDEN-309).
+    itsaplanTimeZone: () => usage.timezone(),
     // Built below (it needs the itsaplan connection); only called per request.
     trackerAvailability: (project) => projectTrackers.availability(project),
     // Built below (it needs the trackers); only called once PR events flow.

@@ -90,6 +90,8 @@ export interface ItsaplanSyncDeps {
   openIssues?: (projectId: string) => TrackerIssue[];
   /** The clock (ms), for the deleted-issue check's interval. */
   now?: () => number;
+  /** The zone cycle dates start in (`UsageService.timezone`, CDEN-309); the system zone otherwise. */
+  timeZone?: () => string;
 }
 
 export class ItsaplanSync {
@@ -146,7 +148,7 @@ export class ItsaplanSync {
     const key = projectKeyOf(project);
     let cycles = this.cycles.get(key);
     if (!cycles) {
-      cycles = new ItsaplanCycles(this.deps.client, key);
+      cycles = new ItsaplanCycles(this.deps.client, key, this.deps.timeZone);
       this.cycles.set(key, cycles);
     }
     return cycles;
