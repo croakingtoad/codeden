@@ -23,7 +23,7 @@ import type {
 import type { RestIssue } from "./diff";
 import * as issues from "./issues";
 import * as people from "./people";
-import { issueOf, listBaseline, listSince, maxUpdated } from "./sync";
+import { issueOf, listBaseline, listOpen, listSince, maxUpdated, RECONCILE_EVERY } from "./sync";
 
 export interface GithubIssuesTrackerDeps extends issues.IssueDeps {
   now?: () => number;
@@ -68,6 +68,8 @@ export class GithubIssuesTracker implements IssueTracker {
 
   /** PRs in each project's last issues listing, until `GithubSync` takes them. */
   private readonly listedPulls = new Map<string, RestIssue[]>();
+  /** Incremental polls per project, for the open-issue reconcile. */
+  private readonly polls = new Map<string, number>();
 
   constructor(private readonly deps: GithubIssuesTrackerDeps) {}
 
@@ -100,12 +102,35 @@ export class GithubIssuesTracker implements IssueTracker {
       prev.since,
       prev.etag ?? undefined,
     );
-    if (pages === 0) return { issues: [], cursor, changed: false };
+    const missed = await this.reconcile(project.id, repo, listed);
+    if (pages === 0) {
+      return { issues: issuesOf(project.id, missed), cursor, changed: missed.length > 0 };
+    }
     this.keepPulls(project.id, listed);
     const since = maxUpdated(listed, prev.since);
     // Only the current cursor's single-page ETag is useful; a moved cursor starts fresh.
     const next = githubCursor(since, since === prev.since && pages === 1 ? etag : null);
-    return { issues: issuesOf(project.id, listed), cursor: next, changed: true };
+    return { issues: issuesOf(project.id, [...listed, ...missed]), cursor: next, changed: true };
+  }
+
+  /**
+   * Every `RECONCILE_EVERY` polls, the open issues the projection lacks and the `since` listing
+   * did not return (CDEN-102): GitHub can index one after the cursor has moved past it. They
+   * leave the cursor alone and are diffed as newly seen issues.
+   */
+  private async reconcile(
+    projectId: string,
+    repo: GitHubRepo,
+    listed: RestIssue[],
+  ): Promise<RestIssue[]> {
+    const polls = (this.polls.get(projectId) ?? 0) + 1;
+    this.polls.set(projectId, polls);
+    if (polls % RECONCILE_EVERY !== 0) return [];
+    const seen = new Set(listed.map((i) => i.number));
+    const open = await listOpen(this.deps.client, repo);
+    return open.filter(
+      (i) => !i.pull_request && !seen.has(i.number) && !this.deps.store.issue(projectId, i.number),
+    );
   }
 
   private keepPulls(projectId: string, listed: RestIssue[]): void {

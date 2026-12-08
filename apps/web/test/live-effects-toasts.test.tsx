@@ -119,8 +119,25 @@ async function toastCount(): Promise<number> {
   return document.querySelectorAll("[data-sonner-toast]").length;
 }
 
-afterEach(() => {
+/** Waits `ms` inside act, so the React updates that land meanwhile render when it ends. */
+async function settle(ms: number): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+/**
+ * Sonner closes toasts on timers it never clears on unmount: the toaster answers
+ * `toast.dismiss()` on a `requestAnimationFrame`, each toast then leaves on a 200 ms
+ * `setTimeout`, and one that leaves without that dismiss dismisses itself again on one more
+ * frame. Left running, they update React after jsdom tears down and throw "window is not
+ * defined" (CDEN-153), so let each step fire and render while the toaster is still mounted.
+ */
+afterEach(async () => {
   act(() => toast.dismiss());
+  await settle(50); // the frame marks every toast deleted; each starts its 200 ms timer
+  await settle(300); // those timers unmount the toasts
+  await settle(50); // the last frame from a toast that dismissed itself
   navigate.mockReset();
   live.platform = null;
 });

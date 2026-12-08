@@ -10,7 +10,7 @@ import type {
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
-import { diffIssue, lifecycleChanges } from "./github/diff";
+import { diffIssue } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
 import { blockedFirst } from "./lifecycle-projection";
 import type { TrackerRegistry } from "./registry";
@@ -140,17 +140,21 @@ export class TrackerSync {
       const refreshed: GithubIssue[] = [];
       for (const next of result.issues) {
         const prev = this.deps.store.issue(project.id, next.number);
-        // A listing that overlaps the cursor returns issues already seen at this version. A link
-        // or checklist change leaves `updatedAt` alone, so those are diffed whatever it says.
-        if (prev?.updatedAt === next.updatedAt && lifecycleChanges(prev, next).length === 0) {
-          // A row stored before its stateType was (CDEN-241) is brought up to date silently: the
-          // stored row with the stateType alone changed (`silentRefresh` checks it again).
-          if ((prev.stateType ?? null) !== (next.stateType ?? null)) {
-            refreshed.push({ ...prev, stateType: next.stateType ?? null });
-          }
-          continue;
+        // The listing overlaps the cursor, so issues already seen come back: diffing them
+        // reports nothing when unchanged. Their content decides, not `updatedAt`, which GitHub
+        // gives in whole seconds (a close in the same second as the stored row keeps its time)
+        // and which a link or checklist change leaves alone.
+        const changed = diffIssue(prev, next, { importedBefore: state.baselineAt });
+        // A row stored before its stateType was (CDEN-241) is brought up to date silently: the
+        // stored row with the stateType alone changed (`silentRefresh` checks it again).
+        if (
+          changed.length === 0 &&
+          prev?.updatedAt === next.updatedAt &&
+          (prev.stateType ?? null) !== (next.stateType ?? null)
+        ) {
+          refreshed.push({ ...prev, stateType: next.stateType ?? null });
         }
-        events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
+        events.push(...changed);
       }
       if (refreshed.length > 0) {
         events.unshift({
