@@ -171,6 +171,7 @@ describe("time in step (§10.1)", () => {
     env = createFactoryEnv();
     const store = env.factory.data;
     const created = store.createItem({
+      trust: "trusted",
       projectId: env.project.id,
       workKey: "issue:7",
       title: "Add a counter",
@@ -271,6 +272,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     const daysAgo = (d: number) => new Date(clock - d * 24 * 60 * 60 * 1000).toISOString();
     tick();
     const escalated = store.createItem({
+      trust: "trusted",
       ...base,
       workKey: "issue:1",
       title: "Touches payments",
@@ -279,6 +281,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     });
     tick();
     const failed = store.createItem({
+      trust: "trusted",
       ...base,
       workKey: "issue:2",
       title: "Checks failed twice",
@@ -290,6 +293,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     tick();
     // A rebuild that failed before it opened a PR: no PR of its own, the original still open.
     const rebuild = store.createItem({
+      trust: "trusted",
       ...base,
       workKey: "issue:3",
       title: "Kept conflicting",
@@ -302,6 +306,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     for (let n = 0; n < 501; n++) {
       tick();
       store.createItem({
+        trust: "trusted",
         ...base,
         workKey: `issue:${1000 + n}`,
         title: `Shipped ${n}`,
@@ -311,6 +316,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     }
     tick();
     const today = store.createItem({
+      trust: "trusted",
       ...base,
       workKey: "issue:4",
       title: "Shipped today",
@@ -349,6 +355,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     const base = { projectId: env.project.id, summary: "", source: "issue" as const };
     tick();
     const rebuild = store.createItem({
+      trust: "trusted",
       ...base,
       workKey: "issue:3",
       title: "Kept conflicting",
@@ -360,6 +367,7 @@ describe("finished work the Factory view keeps (§10.1)", () => {
     for (let n = 0; n < 31; n++) {
       tick();
       store.createItem({
+        trust: "trusted",
         ...base,
         workKey: `issue:${100 + n}`,
         title: `No ${n}`,

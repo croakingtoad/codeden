@@ -24,10 +24,13 @@ import { ItemReads } from "./item-reads";
 import { localDay } from "./policy";
 import { keepScoutReports } from "./scout-merge";
 
-/** A new item: the identifying fields, plus anything else to set. */
+/**
+ * A new item: the identifying fields, plus anything else to set. `trust` is required: a new
+ * item never takes it from the defaults for items saved before 0.6 (CDEN-284).
+ */
 export type NewFactoryItem = Pick<
   FactoryItem,
-  "projectId" | "workKey" | "title" | "summary" | "source" | "stage"
+  "projectId" | "workKey" | "title" | "summary" | "source" | "stage" | "trust"
 > &
   Partial<Omit<FactoryItem, "id" | "createdAt" | "updatedAt">>;
 
@@ -360,6 +363,8 @@ export class FactoryStore {
       mergedAt: null,
       finishedAt: null,
       ...draft,
+      // Only from the caller, never `ITEM_DEFAULTS`: a missing trust must not read as trusted.
+      trust: requiredTrust(draft.trust),
       id: randomUUID(),
       stepSince: now,
       createdAt: now,
@@ -480,6 +485,14 @@ const ITEM_DEFAULTS = {
   lessonsNote: null,
   stop: null,
 } satisfies Partial<FactoryItem>;
+
+/** A new item's trust as its caller chose it; anything else is a bug, not a trusted item. */
+function requiredTrust(trust: FactoryItem["trust"] | undefined): FactoryItem["trust"] {
+  if (trust == null) {
+    throw new Error(`createItem: a new item must set trust (got ${String(trust)})`);
+  }
+  return trust;
+}
 
 /** An item as read from the projection, with the fields newer versions added. */
 export function withItemDefaults(item: FactoryItem): FactoryItem {

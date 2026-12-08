@@ -308,6 +308,7 @@ export async function intakeFailedChecks(
     title,
     summary: `Checks failing on ${head.sha}: ${failing}.`,
     source: "failed_check",
+    trust: "trusted",
     area: "bugs",
     acceptanceCriteria: criteria,
     stage: "backlog",

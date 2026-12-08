@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   FactoryItem,
   IssueRef,
@@ -41,6 +42,13 @@ export interface StatusMovesDeps {
  */
 export type MoveOutcome = "moved" | "unchanged" | "checklist_open" | "no_columns";
 
+/** `TrackerStatusMoves.serialize`: runs `fn` in the issue's status-move chain. */
+export type IssueSerializer = <T>(
+  projectId: string,
+  number: number,
+  fn: () => Promise<T>,
+) => Promise<T>;
+
 /** Where a start moves an issue from: a finished or canceled one is never reopened. */
 const NOT_STARTED: readonly TrackerStateType[] = ["backlog", "unstarted"];
 
@@ -53,8 +61,10 @@ const WORKING: ReadonlySet<FactoryItem["stage"]> = new Set(["building", "verifyi
  * adapter's `setStatus`) and is idempotent: a repeat moves nothing and comments nothing. A move to
  * completed that the tracker refuses for an open checklist is never forced.
  *
- * Triage and the merged-PR follow-up call `move` directly; session and factory starts, give-ups
- * and drops come in as events (`onEvents`).
+ * Triage and the merged-PR follow-up call `move` (or `serialize`) directly; session and factory
+ * starts, give-ups and drops come in as events (`onEvents`). Every move of one issue runs in that
+ * issue's chain, whichever way it came (NFR-5, CDEN-154): a give-up that read "started" can never
+ * write "unstarted" over a merge's "completed".
  */
 export class TrackerStatusMoves {
   /** The last factory stage acted on per item, so repeated item updates cost no tracker call. */
@@ -62,6 +72,9 @@ export class TrackerStatusMoves {
 
   /** Per issue with moves pending, the last of them; dropped once it settles with none after. */
   private readonly queues = new Map<string, Promise<unknown>>();
+
+  /** The issues whose chain the current step runs in: a move it makes runs at once. */
+  private readonly held = new AsyncLocalStorage<ReadonlySet<string>>();
 
   private unsubscribe: (() => void) | null = null;
 
@@ -85,13 +98,44 @@ export class TrackerStatusMoves {
 
   /**
    * Move the issue, and post `comment` only when it really moved. `reason` opens the comment and
-   * inbox item for a refused completion ("Resolved by #12").
+   * inbox item for a refused completion ("Resolved by #12"). Runs in the issue's chain.
    */
-  async move(
+  move(
     project: Project,
     ref: TrackerRef,
     status: TrackerStatus,
     opts: SetStatusOptions & { comment?: string; reason?: string } = {},
+  ): Promise<MoveOutcome> {
+    return this.serialize(project.id, ref.number, () => this.moveNow(project, ref, status, opts));
+  }
+
+  /**
+   * Run `fn` in the issue's chain: after every move already queued for it, before any queued
+   * after. Called from inside a step of that chain, it runs at once instead of waiting on itself.
+   */
+  serialize<T>(projectId: string, number: number, fn: () => Promise<T>): Promise<T> {
+    return this.chain(queueKey(projectId, { number }), fn, Promise.resolve());
+  }
+
+  private chain<T>(key: string, fn: () => Promise<T>, idle: Promise<unknown>): Promise<T> {
+    const held = this.held.getStore();
+    if (held?.has(key)) return fn();
+    const step = () => this.held.run(new Set(held).add(key), fn);
+    // Run whether the move before settled or threw.
+    const tail = (this.queues.get(key) ?? idle).then(step, step);
+    this.queues.set(key, tail);
+    const drop = () => {
+      if (this.queues.get(key) === tail) this.queues.delete(key);
+    };
+    void tail.then(drop, drop);
+    return tail;
+  }
+
+  private async moveNow(
+    project: Project,
+    ref: TrackerRef,
+    status: TrackerStatus,
+    opts: SetStatusOptions & { comment?: string; reason?: string },
   ): Promise<MoveOutcome> {
     const tracker = this.columnsTracker(project);
     if (!tracker) return "no_columns";
@@ -114,25 +158,22 @@ export class TrackerStatusMoves {
    * before the start it follows was written). Moves for different issues run independently.
    */
   onEvents(events: RawEventEnvelope[]): void {
-    for (const e of events) {
-      const work = this.eventWork(e);
-      if (!work) continue;
-      const run = () =>
-        work
-          .run()
-          .catch((error: unknown) =>
-            this.deps.log?.(`tracker status move (${e.type}): ${errorMessage(error)}`),
-          );
-      // The first move of an idle issue waits for the next turn, so it runs after the commit.
-      const prev = this.queues.get(work.issueKey) ?? new Promise((r) => setImmediate(r));
-      // Run whether the move before settled or threw (a throwing `log` included).
-      const tail = prev.then(run, run);
-      this.queues.set(work.issueKey, tail);
-      const drop = () => {
-        if (this.queues.get(work.issueKey) === tail) this.queues.delete(work.issueKey);
-      };
-      void tail.then(drop, drop);
-    }
+    // Events committed by a step still queue behind it, never jump in as its own moves do.
+    this.held.exit(() => {
+      for (const e of events) {
+        const work = this.eventWork(e);
+        if (!work) continue;
+        const run = () =>
+          work
+            .run()
+            .catch((error: unknown) =>
+              this.deps.log?.(`tracker status move (${e.type}): ${errorMessage(error)}`),
+            );
+        // The first move of an idle issue waits for the next turn, so it runs after the commit.
+        // Nothing awaits it; a throwing `log` is swallowed and the next move still runs.
+        void this.chain(work.issueKey, run, new Promise((r) => setImmediate(r))).catch(() => {});
+      }
+    });
   }
 
   private eventWork(e: RawEventEnvelope): EventWork | null {
