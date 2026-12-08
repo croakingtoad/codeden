@@ -101,6 +101,32 @@ describe("github sync", () => {
     expect(env.events.at(-1)?.sessionId).toBe(session.id);
   });
 
+  it("does not emit issue.opened for an issue first seen closed (CDEN-103)", async () => {
+    env.gh.addIssue({ title: "Known" });
+    await env.service.syncNow(P);
+    const closed = env.gh.addIssue({ title: "Already done", state: "closed" });
+    closed.closedAt = closed.updatedAt;
+    closed.stateReason = "completed";
+    const open = env.gh.addIssue({ title: "Fresh" });
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+
+    const issueEvents = env.events.slice(mark).filter((e) => e.type.startsWith("issue."));
+    const about = (n: number) =>
+      issueEvents.filter((e) => (e.payload as { issue: { number: number } }).issue.number === n);
+    expect(about(open.number).map((e) => e.type)).toEqual(["issue.opened"]);
+    expect(about(closed.number)).toHaveLength(1);
+    expect(about(closed.number)[0]).toMatchObject({
+      type: "issue.updated",
+      payload: { changes: ["imported"] },
+    });
+    // Still stored, closed.
+    const stored = (await env.service.listIssues(P, { state: "all" })).find(
+      (i) => i.number === closed.number,
+    );
+    expect(stored).toMatchObject({ state: "closed", stateReason: "completed" });
+  });
+
   it("emits review.submitted and pr.checks_failed", async () => {
     env.gh.addPr("feature/x");
     await env.service.syncNow(P);
