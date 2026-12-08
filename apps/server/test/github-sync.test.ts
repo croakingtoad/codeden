@@ -242,6 +242,19 @@ describe("github sync", () => {
     expect(types(mark).filter((t) => t === "issue.updated")).toHaveLength(2);
   });
 
+  it("reports a close that keeps the stored row's updated_at (GitHub's whole seconds) (CDEN-311)", async () => {
+    env.gh.addIssue({ title: "A" });
+    await env.service.syncNow(P);
+    // Closed in the same second as the row CodeDen stored: GitHub's updated_at doesn't move.
+    const issue = env.gh.issues.get(1);
+    if (!issue) throw new Error("no issue 1");
+    issue.state = "closed";
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+    const updated = env.events.slice(mark).find((e) => e.type === "issue.updated");
+    expect((updated?.payload as { changes?: string[] } | undefined)?.changes).toContain("state");
+  });
+
   it("opens an issue listed too late for the overlap at the next reconcile, once (CDEN-102)", async () => {
     env.gh.addIssue({ title: "A" });
     await env.service.syncNow(P);
