@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GithubClient } from "../src/services/github/client";
+import { listPullsBaseline } from "../src/services/github/pulls-listing";
 import type { RestIssue } from "../src/services/trackers/github/diff";
 import { listOpen, listSince } from "../src/services/trackers/github/sync";
 
@@ -106,5 +107,39 @@ describe("listOpen paging (CDEN-78)", () => {
     const listed = await listOpen(client, REPO);
     expect(numbers(listed).filter((n) => n !== 250)).toEqual(range(1, 249));
     expect(new Set(listed.map((i) => i.number)).size).toBe(listed.length);
+  });
+});
+
+describe("listPullsBaseline paging (CDEN-317)", () => {
+  it("misses no open PR when one is closed between page requests", async () => {
+    const pulls = range(1, 250).map((n) => ({
+      number: n,
+      state: "open",
+      updated_at: iso(T + n * 1000),
+    }));
+    let requests = 0;
+    const client = {
+      run: async <R>(fn: (octokit: unknown) => Promise<R>) =>
+        fn({
+          rest: {
+            pulls: {
+              list: async (params: { state: string; per_page: number; page?: number }) => {
+                const sorted = pulls
+                  .filter((p) => p.state === params.state)
+                  .sort((a, b) => b.number - a.number);
+                const start = ((params.page ?? 1) - 1) * params.per_page;
+                const data = sorted.slice(start, start + params.per_page);
+                // PR 250 (page 1 of the open listing) closes after page 1 is served.
+                if (++requests === 1)
+                  pulls[249] = { number: 250, state: "closed", updated_at: iso(T + 250_000) };
+                return { data };
+              },
+            },
+          },
+        }),
+    } as unknown as GithubClient;
+    const listed = await listPullsBaseline(client, REPO, () => T);
+    const open = listed.map((p) => p.number).filter((n) => n !== 250);
+    expect(open.sort((a, b) => a - b)).toEqual(range(1, 249));
   });
 });
