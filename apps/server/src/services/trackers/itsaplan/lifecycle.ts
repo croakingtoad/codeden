@@ -156,13 +156,13 @@ export function childrenOf(raw: ItsaplanDetailFields): TrackerRef[] {
   return (raw.subtasks ?? []).map((s) => ({ number: s.sequenceNumber, key: s.identifier }));
 }
 
+const CYCLES_FORBIDDEN = "itsaplan_cycles_forbidden";
+
 /**
  * A project's cycles as phases. Read on the slower tick (`listPhases`) and again when an issue
  * names a cycle the list lacks. A project with cycles turned off has no phases; any other 403
  * (the token lacks `cycles:read`) is thrown, so the stored phases stay (CDEN-161).
  */
-const CYCLES_FORBIDDEN = "itsaplan_cycles_forbidden";
-
 export class ItsaplanCycles {
   private phases: Map<string, TrackerPhase> | null = null;
 
