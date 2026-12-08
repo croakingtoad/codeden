@@ -86,6 +86,8 @@ export interface ItsaplanTrackerDeps {
   storedIssueById?: (projectId: string, externalId: string) => TrackerIssue | undefined;
   /** The projection's open issues, checked for deletion with the watched ones (CDEN-280). */
   openIssues?: (projectId: string) => TrackerIssue[];
+  /** The zone cycle dates start in (`UsageService.timezone`, CDEN-309); the system zone otherwise. */
+  timeZone?: () => string;
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -325,6 +327,7 @@ export class ItsaplanTracker implements IssueTracker {
           storedIssue: this.deps.storedIssue,
           storedIssueById: this.deps.storedIssueById,
           openIssues: this.deps.openIssues,
+          timeZone: this.deps.timeZone,
         }),
       };
       this.clients.set(baseUrl, entry);

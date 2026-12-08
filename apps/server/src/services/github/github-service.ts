@@ -80,6 +80,8 @@ export interface GithubServiceDeps extends RunnerDeps {
   trackers?: TrackerRegistry;
   /** Settings → Integrations' itsaplan URL, the only one the itsaplan key goes to (none: no requests). */
   itsaplanBaseUrl?: () => string | null;
+  /** The zone itsaplan cycle dates start in (`UsageService.timezone`, CDEN-309). */
+  itsaplanTimeZone?: () => string;
   /**
    * Whether a project's tracker can be used now, as `GET /api/projects/:id/tracker` reports it
    * (`ProjectTrackerService.availability`). The issues response of a tracker that isn't on the
@@ -137,6 +139,7 @@ export class GithubService {
               .issues(projectId, "open", Number.MAX_SAFE_INTEGER)
               .find((issue) => issue.externalId === externalId),
           openIssues: (projectId) => this.data.issues(projectId, "open", Number.MAX_SAFE_INTEGER),
+          timeZone: deps.itsaplanTimeZone,
           log: deps.log,
         }),
       ]);

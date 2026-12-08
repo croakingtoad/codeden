@@ -8,7 +8,11 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 import { notFound } from "../src/services/errors";
 import type { NoticeDraft } from "../src/services/orchestration/notices";
-import { LifecycleScheduler } from "../src/services/trackers/lifecycle-scheduler";
+import { ItsaplanCycles } from "../src/services/trackers/itsaplan/lifecycle";
+import {
+  LifecycleScheduler,
+  type LifecycleSchedulerDeps,
+} from "../src/services/trackers/lifecycle-scheduler";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { schedule } from "../src/services/trackers/scheduler";
 import { TestTracker } from "../src/services/trackers/testing/test-tracker";
@@ -163,14 +167,19 @@ describe("lifecycle scheduler (CDEN-65)", () => {
     let notices: Array<{ draft: NoticeDraft; wake: boolean }>;
     let prs: GithubPr[];
     let current: TrackerIssue[];
+    let phases: Array<typeof C1>;
 
-    function service(p: Project, t: TestTracker = tracker) {
+    function service(
+      p: Project,
+      t: TestTracker = tracker,
+      extra: Partial<LifecycleSchedulerDeps> = {},
+    ) {
       return new LifecycleScheduler({
         trackers: new TrackerRegistry([t]),
         projects: { get: () => p },
         store: {
           issues: () => current,
-          phases: () => [C1, C2],
+          phases: () => phases,
           prs: () => prs,
         },
         inbox: {
@@ -183,6 +192,7 @@ describe("lifecycle scheduler (CDEN-65)", () => {
         notify: (draft, wake) => notices.push({ draft, wake }),
         spend: (_day, _project, sessions) => sessions.size * 0.5,
         now: () => NOW,
+        ...extra,
       });
     }
 
@@ -191,6 +201,7 @@ describe("lifecycle scheduler (CDEN-65)", () => {
       notices = [];
       prs = [];
       current = [];
+      phases = [C1, C2];
     });
 
     it("sends one phase summary when the cycle's leaves are all closed, and advances when asked", async () => {
@@ -243,6 +254,63 @@ describe("lifecycle scheduler (CDEN-65)", () => {
       svc.checkPhases(advancing.id);
       expect(notices[0]?.draft).toMatchObject({ data: { nextPhase: { id: "2" } } });
       expect(svc.eligibility(advancing)?.get(next.number)?.eligible).toBe(true);
+    });
+
+    it("counts the phase spend from the phase start's day in the usage zone (CDEN-243)", async () => {
+      // 03:30 UTC on 10 March is 23:30 on 9 March in New York: the spend starts on the 9th.
+      phases = [{ ...C1, startsAt: "2026-03-10T03:30:00.000Z" }, C2];
+      const a = await create("A", { phase: "1" });
+      await tracker.setStatus(project, a, "completed");
+      current = (await issues()).map((i) => (i.key === a.key ? { ...i, sessionIds: ["s1"] } : i));
+      const days: string[] = [];
+      const svc = service(project, tracker, {
+        timeZone: () => "America/New_York",
+        spend: (day) => {
+          days.push(day);
+          return 1.25;
+        },
+      });
+      svc.checkPhases(project.id);
+      expect(days).toEqual(["2026-03-09"]);
+      expect(notices[0]?.draft).toMatchObject({ data: { spendUsd: 1.25 } });
+    });
+
+    it("counts spend and follow-ups from an itsaplan cycle's local start day (CDEN-243, CDEN-309)", async () => {
+      // itsaplan lists the cycle with date-only dates; the phase starts at midnight in New York.
+      const zone = () => "America/New_York";
+      const client = {
+        get: async () => [
+          { id: 1, name: "Cycle 1", startDate: "2026-12-08", endDate: "2026-12-21" },
+        ],
+      } as unknown as ConstructorParameters<typeof ItsaplanCycles>[0];
+      const [cycle] = await new ItsaplanCycles(client, "TT", zone).list();
+      if (!cycle) throw new Error("no cycle");
+      phases = [cycle as typeof C1];
+      const a = await create("A", { phase: "1" });
+      const early = await create("Before the cycle");
+      const late = await create("In the cycle");
+      await tracker.setStatus(project, a, "completed");
+      const createdAt = new Map([
+        [early.key, "2026-12-08T04:30:00.000Z"], // 23:30 on 7 December in New York
+        [late.key, "2026-12-08T05:30:00.000Z"], // 00:30 on 8 December
+      ]);
+      current = (await issues()).map((i) => ({
+        ...i,
+        createdAt: createdAt.get(i.key ?? "") ?? i.createdAt,
+        sessionIds: i.key === a.key ? ["s1"] : i.sessionIds,
+      }));
+      const days: string[] = [];
+      const svc = service(project, tracker, {
+        timeZone: zone,
+        now: () => new Date("2026-12-22T12:00:00Z"),
+        spend: (day) => {
+          days.push(day);
+          return 1;
+        },
+      });
+      svc.checkPhases(project.id);
+      expect(days).toEqual(["2026-12-08"]);
+      expect(notices[0]?.draft).toMatchObject({ data: { followUps: [{ key: late.key }] } });
     });
 
     it("prompts the PM when a leaf is unblocked, waking it only when the leaf is eligible", async () => {

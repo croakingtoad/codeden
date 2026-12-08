@@ -169,6 +169,8 @@ export class ItsaplanCycles {
   constructor(
     private readonly client: Pick<ItsaplanClient, "get">,
     private readonly projectKey: string,
+    /** The zone a cycle's calendar dates start in (`UsageService.timezone`); the system zone otherwise. */
+    private readonly timeZone: () => string = systemZone,
   ) {}
 
   async list(): Promise<TrackerPhase[]> {
@@ -190,11 +192,12 @@ export class ItsaplanCycles {
       }
       cycles = [];
     }
+    const zone = this.timeZone();
     const phases = cycles.map((c) => ({
       id: String(c.id),
       name: c.name,
-      startsAt: dayStart(c.startDate),
-      endsAt: endOf(c),
+      startsAt: dayStart(c.startDate, zone),
+      endsAt: endOf(c, zone),
     }));
     this.phases = new Map(phases.map((p) => [p.id, p]));
     return phases;
@@ -219,15 +222,36 @@ export class ItsaplanCycles {
  * When a cycle ends: its end date, or when it was finished early if that came first (CDEN-301),
  * so a cycle itsaplan has closed is never the current one to file into.
  */
-function endOf(cycle: ItsaplanCycle): string | null {
-  const planned = dayStart(cycle.endDate);
-  const completed = cycle.completedAt ? dayStart(cycle.completedAt) : null;
+function endOf(cycle: ItsaplanCycle, zone: string): string | null {
+  const planned = dayStart(cycle.endDate, zone);
+  const completed = cycle.completedAt ? dayStart(cycle.completedAt, zone) : null;
   if (completed === null) return planned;
   return planned === null || completed < planned ? completed : planned;
 }
 
-/** A cycle's `YYYY-MM-DD` date as a timestamp (midnight UTC); full timestamps pass through. */
-function dayStart(date: string): string | null {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return `${date}T00:00:00.000Z`;
+/**
+ * A cycle's `YYYY-MM-DD` date as the instant that day starts in `zone` (CDEN-309), so a phase opens
+ * on the user's calendar day, not at UTC midnight; full timestamps pass through.
+ */
+function dayStart(date: string, zone: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const utc = Date.parse(`${date}T00:00:00.000Z`);
+    // The zone's offset at that midnight, taken twice so a DST change the day before is respected.
+    const at = utc - offsetOf(utc - offsetOf(utc, zone), zone);
+    return new Date(at).toISOString();
+  }
   return Number.isNaN(Date.parse(date)) ? null : new Date(date).toISOString();
+}
+
+/** How far `zone`'s wall clock is ahead of UTC at instant `t` (ms), from its `GMT±hh:mm` name. */
+function offsetOf(t: number, zone: string): number {
+  const name = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" })
+    .formatToParts(t)
+    .find((part) => part.type === "timeZoneName")?.value;
+  const m = /([+-])(\d{2}):(\d{2})/.exec(name ?? "");
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60_000 : 0;
+}
+
+function systemZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }

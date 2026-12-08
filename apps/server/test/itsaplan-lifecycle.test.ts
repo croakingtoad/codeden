@@ -27,10 +27,16 @@ import { removeTree } from "./support/remove-tree";
  * the partners' `blockedBy`, the parents' child counts and `tracker_phases`.
  */
 
-function adapter(fake: FakeItsaplan): ItsaplanTracker {
+/** Cycle dates start in `timeZone`: UTC unless a test names one, so no expectation depends on the host. */
+function adapter(fake: FakeItsaplan, timeZone = "UTC"): ItsaplanTracker {
   const secrets = new MemorySecretStore();
   void secrets.set("itsaplan.token", fake.key);
-  return new ItsaplanTracker({ secrets, savedBaseUrl: () => FAKE_ITSAPLAN_URL, fetch: fake.fetch });
+  return new ItsaplanTracker({
+    secrets,
+    savedBaseUrl: () => FAKE_ITSAPLAN_URL,
+    fetch: fake.fetch,
+    timeZone: () => timeZone,
+  });
 }
 
 const byKey = (issues: TrackerIssue[], key: string) => {
@@ -180,6 +186,31 @@ describe("itsaplan lifecycle sync (CDEN-39)", () => {
     expect(endsAt(open)).toBe("2026-12-28T00:00:00.000Z");
     // Finished after its end date: the planned end still comes first.
     expect(endsAt(late)).toBe("2026-11-14T00:00:00.000Z");
+  });
+
+  it("starts a cycle's date at midnight in the usage time zone (CDEN-309)", async () => {
+    const startsAt = async (timeZone: string, startDate: string) => {
+      const fake = new FakeItsaplan();
+      const id = fake.addCycle("Cycle", startDate, "2026-12-21");
+      const phases = await adapter(fake, timeZone).listPhases(itsaplanProject(fake));
+      return phases.find((p) => p.id === String(id))?.startsAt;
+    };
+    expect(await startsAt("America/New_York", "2026-12-08")).toBe("2026-12-08T05:00:00.000Z");
+    expect(await startsAt("Asia/Tokyo", "2026-12-08")).toBe("2026-12-07T15:00:00.000Z");
+    expect(await startsAt("UTC", "2026-12-08")).toBe("2026-12-08T00:00:00.000Z");
+    // DST: New York is UTC-4 in summer, so the offset is the date's own, not a fixed one.
+    expect(await startsAt("America/New_York", "2026-07-08")).toBe("2026-07-08T04:00:00.000Z");
+    // A full timestamp passes through unchanged.
+    expect(await startsAt("America/New_York", "2026-12-08T10:30:00.000Z")).toBe(
+      "2026-12-08T10:30:00.000Z",
+    );
+  });
+
+  it("ends a cycle at the start of its end date in the same zone (CDEN-309)", async () => {
+    const fake = new FakeItsaplan();
+    const id = fake.addCycle("Cycle", "2026-12-08", "2026-12-21");
+    const phases = await adapter(fake, "America/New_York").listPhases(itsaplanProject(fake));
+    expect(phases.find((p) => p.id === String(id))?.endsAt).toBe("2026-12-21T05:00:00.000Z");
   });
 
   it("turns the lifecycle capabilities on for itsaplan and leaves GitHub's off", () => {
