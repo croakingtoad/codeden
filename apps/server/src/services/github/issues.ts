@@ -52,7 +52,10 @@ export function unapplied(store: Pick<GithubStore, "issue">, events: NewEvent[])
     const issue = (e.payload as { issue?: GithubIssue }).issue;
     if (!e.type.startsWith("issue.") || !issue) return true;
     const stored = store.issue(issue.projectId, issue.number);
-    return !stored || stored.updatedAt < issue.updatedAt;
+    if (!stored || stored.updatedAt < issue.updatedAt) return true;
+    // GitHub's `updated_at` is in whole seconds: a change in the same second as the stored row
+    // keeps its time, so an equal time with different content is still new.
+    return stored.updatedAt === issue.updatedAt && diffIssue(stored, issue).length > 0;
   });
 }
 

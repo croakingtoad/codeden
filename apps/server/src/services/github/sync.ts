@@ -283,8 +283,9 @@ export class GithubSync {
           continue;
         }
         const prev = this.deps.store.issue(projectId, raw.number);
-        // The listing overlaps the cursor: an issue already seen at this version is skipped.
-        if (prev?.updatedAt === raw.updated_at) continue;
+        // The listing overlaps the cursor, so issues already seen come back: diffing them
+        // reports nothing when unchanged. Their content decides, not `updated_at`, which GitHub
+        // gives in whole seconds: a close in the same second as the stored row keeps its time.
         const next = this.issueOf(projectId, raw);
         events.push(...diffIssue(prev, next, { importedBefore: state.baselineAt }));
       }
