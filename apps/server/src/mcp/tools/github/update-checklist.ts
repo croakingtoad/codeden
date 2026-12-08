@@ -41,7 +41,7 @@ function checklistTracker(services: AppServices, project: Project): IssueTracker
 export const updateChecklistTool = defineTool({
   name: "update_checklist",
   description:
-    "Read or tick the checklist items (acceptance criteria) of an issue in your project's tracker. Without `items` it lists them with their ids. With `items` it sets each one done or not done, by id, and returns the updated checklist. Without `number` it acts on your session's issue. Tick only the items your work satisfies, before you finish: the tracker won't complete an issue whose checklist still has open items.",
+    "Read or tick the checklist items (acceptance criteria) of an issue in your project's tracker. Without `items` it lists them with their ids. With `items` it sets each one done or not done, by id, and returns the updated checklist. Without `number` it acts on your session's issue; an agent may act only on its own issue, and only the PM may pass `number` for another issue in the project. Tick only the items your work satisfies, before you finish: the tracker won't complete an issue whose checklist still has open items.",
   roles: ["agent", "pm"],
   scope: "project",
   isAvailable: inChecklistProject,
@@ -51,7 +51,7 @@ export const updateChecklistTool = defineTool({
       .positive()
       .optional()
       .describe(
-        "Issue number in the tracker (the 12 of CDEN-12); defaults to your session's issue",
+        "Issue number in the tracker (the 12 of CDEN-12); defaults to your session's issue. PM only: an agent may give only its own issue's number",
       ),
     items: z
       .array(
@@ -64,14 +64,18 @@ export const updateChecklistTool = defineTool({
       .optional()
       .describe("Items to set; omit to only list the checklist"),
   }),
-  handler: async (input, { services, projectId, sessionId }) => {
+  handler: async (input, { services, projectId, sessionId, role }) => {
     const project = projectFor(services, projectId);
     const tracker = checklistTracker(services, project);
     if (!tracker?.setChecklistItem) {
       throw new ToolError(`${project.name}'s issue tracker has no checklists`);
     }
     const session = sessionId ? services.sessionRepo.find(sessionId)?.session : undefined;
-    const asked = targetRef(services, project, session, input.number);
+    // Only the PM names any issue; everyone else is held to its own (FR-L9, CDEN-169).
+    const asked =
+      role === "pm"
+        ? targetRef(services, project, session, input.number)
+        : ownIssueRef(services, project, session, input.number);
     // The tracker's own key: the projection may not have the issue yet (its ref reads `#N`).
     const issue = await tracker.getIssue(project, asked);
     const ref: TrackerRef = { number: asked.number, key: issue.key };
@@ -105,6 +109,39 @@ function targetRef(
   if (number !== undefined) return issueRef(services.github.data, project.id, number);
   const issue = session?.issue;
   if (!issue) throw new ToolError("Your session has no issue: pass the issue number");
+  return sessionIssueRef(services, project, issue);
+}
+
+/**
+ * The issue an agent acts on: its session's own, and only that one. Any other `number` is refused
+ * before the tracker is asked, so one leaf's agent can't satisfy another's completion gate (FR-W2).
+ */
+function ownIssueRef(
+  services: AppServices,
+  project: Project,
+  session: Session | undefined,
+  number: number | undefined,
+): TrackerRef {
+  const issue = session?.issue;
+  if (!issue) {
+    throw new ToolError(
+      "Your session has no issue: an agent may read or tick only its own issue's checklist",
+    );
+  }
+  const own = sessionIssueRef(services, project, issue);
+  if (number !== undefined && number !== issue.number) {
+    throw new ToolError(
+      `You may read or tick only your session's issue, ${own.key}: omit number to act on it`,
+    );
+  }
+  return own;
+}
+
+function sessionIssueRef(
+  services: AppServices,
+  project: Project,
+  issue: NonNullable<Session["issue"]>,
+): TrackerRef {
   return issue.key
     ? { number: issue.number, key: issue.key }
     : issueRef(services.github.data, project.id, issue.number);

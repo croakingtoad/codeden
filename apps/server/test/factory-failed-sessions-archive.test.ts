@@ -128,6 +128,7 @@ function factorySession(id: string, patch: Partial<Session>): string {
 /** An item as an earlier version left it. */
 function oldItem(patch: Partial<FactoryItem>): FactoryItem {
   const created = env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: `issue:${patch.issue?.number ?? 1}`,
     title: patch.title ?? "Old work",

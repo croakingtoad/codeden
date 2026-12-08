@@ -1,6 +1,7 @@
 import type { Project } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GithubRateLimitError } from "../src/services/github/client";
+import { RECONCILE_EVERY } from "../src/services/trackers/github/sync";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
 let env: GithubEnv;
@@ -265,6 +266,71 @@ describe("github sync", () => {
       .filter((e) => (e.payload as { issue?: { number: number } }).issue?.number === 1);
     expect(forA.map((e) => e.type)).toEqual(["issue.labeled"]);
     expect(types(mark).filter((t) => t === "issue.updated")).toHaveLength(2);
+  });
+
+  it("reports a close that keeps the stored row's updated_at (GitHub's whole seconds) (CDEN-311)", async () => {
+    env.gh.addIssue({ title: "A" });
+    await env.service.syncNow(P);
+    // Closed in the same second as the row CodeDen stored: GitHub's updated_at doesn't move.
+    const issue = env.gh.issues.get(1);
+    if (!issue) throw new Error("no issue 1");
+    issue.state = "closed";
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+    const updated = env.events.slice(mark).find((e) => e.type === "issue.updated");
+    expect((updated?.payload as { changes?: string[] } | undefined)?.changes).toContain("state");
+  });
+
+  it("opens an issue listed too late for the overlap at the next reconcile, once (CDEN-102)", async () => {
+    env.gh.addIssue({ title: "A" });
+    await env.service.syncNow(P);
+    // B is created, but GitHub's `since` listing indexes it only after A, changed 3 minutes
+    // later, has moved the cursor past B by more than the overlap.
+    const b = env.gh.addIssue({ title: "Late" });
+    env.gh.unlisted.add(b.number);
+    for (let s = 0; s < 180; s++) env.gh.tick();
+    env.gh.touch(1, (i) => {
+      i.title = "A2";
+    });
+    const mark = env.events.length;
+    await env.service.syncNow(P); // incremental poll 1
+    env.gh.unlisted.delete(b.number);
+    const forB = () =>
+      env.events
+        .slice(mark)
+        .filter((e) => (e.payload as { issue?: { number: number } }).issue?.number === b.number)
+        .map((e) => e.type);
+    for (let n = 2; n < RECONCILE_EVERY; n++) await env.service.syncNow(P);
+    expect(forB()).toEqual([]); // the `since` listing alone never returns it again
+
+    await env.service.syncNow(P); // poll RECONCILE_EVERY: the reconcile
+    expect(forB()).toEqual(["issue.opened"]);
+    for (let n = 0; n < RECONCILE_EVERY; n++) await env.service.syncNow(P);
+    expect(forB()).toEqual(["issue.opened"]);
+  });
+
+  it("re-emits no projected issue and leaves closed issues to the listing (CDEN-102)", async () => {
+    // Open and projected, but older than the cursor minus the overlap: only the reconcile lists it.
+    env.gh.addIssue({ title: "Projected" });
+    const moving = env.gh.addIssue({ title: "Moves the cursor" });
+    const closed = env.gh.addIssue({ title: "Closed late" });
+    env.gh.unlisted.add(closed.number);
+    await env.service.syncNow(P);
+    env.gh.touch(closed.number, (i) => {
+      i.state = "closed";
+    });
+    for (let s = 0; s < 180; s++) env.gh.tick();
+    env.gh.touch(moving.number, (i) => i.labels.push("ready"));
+    const mark = env.events.length;
+    await env.service.syncNow(P);
+    env.gh.unlisted.delete(closed.number);
+    const from = env.gh.requests.length;
+    for (let n = 1; n < RECONCILE_EVERY; n++) await env.service.syncNow(P);
+    const reconciles = env.gh.requests
+      .slice(from)
+      .filter((r) => r.path.endsWith("/issues") && r.query.get("state") === "open");
+    expect(reconciles).toHaveLength(1);
+    expect(types(mark)).toEqual(["issue.labeled"]);
   });
 
   it("reports a person's comment that lands around CodeDen's own write (CDEN-70)", async () => {
