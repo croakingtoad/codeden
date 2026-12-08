@@ -28,9 +28,12 @@ export interface IssueAuthor {
 /** Who wrote a comment or a review on an issue or pull request, fresh from the tracker. */
 export type Commenter = IssueAuthor;
 
-/** What a tracker supports (contracts, so the web reads the same flags). */
-/** The kind of status column an issue sits in, whatever the tracker names the column. */
-export type { TrackerCapabilities, TrackerStateType };
+export type {
+  /** What a tracker supports (contracts, so the web reads the same flags). */
+  TrackerCapabilities,
+  /** The kind of status column an issue sits in, whatever the tracker names the column. */
+  TrackerStateType,
+};
 
 /** How `setStatus` moves an issue. */
 export interface SetStatusOptions {
