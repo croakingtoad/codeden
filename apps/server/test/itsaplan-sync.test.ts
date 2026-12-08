@@ -71,6 +71,8 @@ class FakeItsaplan {
   readonly limited: string[] = [];
   /** An error the single-issue read (`/issues/:id`) answers instead, by id. */
   readonly readErrors = new Map<number, Error>();
+  /** Ids the listing leaves out (an index lagging), though their own read still finds them. */
+  readonly unlisted = new Set<number>();
 
   issue(id: number, patch: Partial<ItsaplanIssue> = {}): void {
     this.issues = this.issues.filter((i) => i.id !== id);
@@ -104,6 +106,7 @@ class FakeItsaplan {
       const from = query.updatedFrom as string | undefined;
       return this.issues
         .filter((i) => query.includeArchived === true || !i.archivedAt)
+        .filter((i) => !this.unlisted.has(i.id))
         .filter((i) => !from || i.updatedAt >= from)
         .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id - b.id)
         .slice(0, Number(query.limit ?? 50));
@@ -610,6 +613,8 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
           projectId === project.id
             ? [...stored.values()].find((i) => i.externalId === externalId)
             : undefined,
+        openIssues: (projectId) =>
+          projectId === project.id ? [...stored.values()].filter((i) => i.state === "open") : [],
         now: () => clock.now,
       });
     let sync = fresh();
@@ -626,7 +631,18 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
       cursor = JSON.stringify(older);
       sync = fresh();
     };
-    return { fake, clock, stored, run, restart };
+    /** The cursor stops watching the issue (deleted before CDEN-105 dropped it unreported). */
+    const unwatch = (id: number) => {
+      const next = JSON.parse(cursor ?? "");
+      delete next.issueRevs[id];
+      delete next.numbers[id];
+      cursor = JSON.stringify(next);
+    };
+    /** No usable cursor: the next sync lists the project again (the CDEN-241 one-time re-list). */
+    const relist = () => {
+      cursor = null;
+    };
+    return { fake, clock, stored, run, restart, unwatch, relist };
   }
 
   it("reports a deleted issue closed at the next sync when its marker moved", async () => {
@@ -741,6 +757,78 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
     fake.readErrors.delete(1);
     const gone = await run();
     expect(gone.issues.map((i) => [i.key, i.state])).toEqual([["CDEN-1", "closed"]]);
+  });
+
+  it("closes a deleted open issue the cursor no longer watches (CDEN-280)", async () => {
+    const { fake, clock, stored, run, unwatch } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    unwatch(2);
+
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.rev = "2";
+    clock.now += RECONCILE_INTERVAL_MS;
+    fake.calls.length = 0;
+    const gone = await run();
+    expect(gone.issues).toMatchObject([
+      { key: "CDEN-2", state: "closed", stateReason: "not_planned" },
+    ]);
+    expect(fake.calls.filter((c) => c.path === "/issues/2")).toHaveLength(1);
+    expect(stored.get(1)?.state).toBe("open");
+    expect(JSON.parse(gone.cursor ?? "").issueRevs).toEqual({ "1": "0" });
+
+    // Reported once.
+    fake.rev = "3";
+    clock.now += RECONCILE_INTERVAL_MS;
+    expect((await run()).issues).toEqual([]);
+  });
+
+  it("closes a deleted open issue when the project is listed again (CDEN-280)", async () => {
+    const { fake, clock, stored, run, relist } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    relist();
+
+    fake.issues = fake.issues.filter((i) => i.id !== 2);
+    fake.rev = "2";
+    clock.now += 60_000;
+    const listed = await run();
+    expect(listed.issues.map((i) => [i.key, i.state])).toEqual([
+      ["CDEN-1", "open"],
+      ["CDEN-2", "closed"],
+    ]);
+    expect(stored.get(2)).toMatchObject({ state: "closed", stateReason: "not_planned" });
+
+    // Reported once: the next due check finds nothing.
+    fake.rev = "3";
+    clock.now += RECONCILE_INTERVAL_MS;
+    expect((await run()).issues).toEqual([]);
+  });
+
+  it("keeps an unwatched open issue that still exists or whose read fails (CDEN-280)", async () => {
+    const { fake, clock, stored, run, unwatch } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    unwatch(2);
+    const before = stored.get(2);
+
+    // Left out of the listing, but its own read still finds it.
+    fake.unlisted.add(2);
+    fake.rev = "2";
+    clock.now += RECONCILE_INTERVAL_MS;
+    expect((await run()).issues).toEqual([]);
+    expect(stored.get(2)).toEqual(before);
+
+    // A transient error is no 404: the sync fails and nothing is closed.
+    const error = new ServiceError(502, "itsaplan_error", "itsaplan answered 502");
+    fake.readErrors.set(2, error);
+    fake.rev = "3";
+    clock.now += RECONCILE_INTERVAL_MS;
+    await expect(run()).rejects.toBe(error);
+    expect(stored.get(2)).toEqual(before);
   });
 
   it("keeps the CDEN-99 behaviour for an issue archived and then deleted", async () => {

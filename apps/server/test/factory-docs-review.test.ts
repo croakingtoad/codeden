@@ -21,6 +21,7 @@ const { item, tick, enable, review } = factorySteps(() => env);
 /** A docs item, waiting for an agent (the docs pipeline has no analyze step). */
 function docsItem() {
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:5",
     title: "Document the setup",

@@ -136,6 +136,7 @@ export class GithubService {
             this.data
               .issues(projectId, "open", Number.MAX_SAFE_INTEGER)
               .find((issue) => issue.externalId === externalId),
+          openIssues: (projectId) => this.data.issues(projectId, "open", Number.MAX_SAFE_INTEGER),
           log: deps.log,
         }),
       ]);
