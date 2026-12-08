@@ -86,6 +86,8 @@ export interface ItsaplanSyncDeps {
   storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
   /** The same by itsaplan id (`externalId`), for a deleted issue whose number is unknown (CDEN-279). */
   storedIssueById?: (projectId: string, externalId: string) => TrackerIssue | undefined;
+  /** The projection's open issues, checked for deletion with the watched ones (CDEN-280). */
+  openIssues?: (projectId: string) => TrackerIssue[];
   /** The clock (ms), for the deleted-issue check's interval. */
   now?: () => number;
 }
@@ -210,13 +212,18 @@ export class ItsaplanSync {
     // A moved open issue whose read answered 404 was deleted (CDEN-105).
     const gone = moved.filter((id) => !listed.some((raw) => raw.id === id));
     const now = this.deps.now?.() ?? Date.now();
-    const reconcile = prev !== null && reconcileDue(prev.reconciledAt, now);
+    // A full listing (no cursor) is itself the check; otherwise one is listed when due. The
+    // projection's open rows are checked too: one the cursor doesn't watch (deleted before
+    // CDEN-105, or while the project was listed again) is never reported otherwise (CDEN-280).
+    const reconcile = prev === null || reconcileDue(prev.reconciledAt, now);
     if (reconcile) {
-      const all = await this.listSince(key, positionOf(null));
-      const watched = Object.keys(revs)
-        .map(Number)
-        .filter((id) => !seen.has(id));
-      gone.push(...(await unlisted(watched, all.listed, gone, (id) => this.reads.detail(id))));
+      const all = prev ? await this.listSince(key, positionOf(null)) : since;
+      const stored = (this.deps.openIssues?.(project.id) ?? []).map((i) => Number(i.externalId));
+      const watched = [...new Set([...Object.keys(revs).map(Number), ...stored])].filter(
+        (id) => id > 0 && !seen.has(id),
+      );
+      const read = (id: number) => this.reads.detail(id, relist);
+      gone.push(...(await unlisted(watched, all.listed, gone, read)));
     }
     const numbers: Record<string, number> = {};
     for (const raw of listed) if (isOpen(map, raw)) numbers[raw.id] = raw.sequenceNumber;
@@ -239,7 +246,7 @@ export class ItsaplanSync {
       issueRevs: revs,
       issueRevsFrom: "board",
       numbers,
-      reconciledAt: reconcile || !prev ? at : prev.reconciledAt,
+      reconciledAt: reconcile ? at : prev?.reconciledAt,
       stateTypes: true,
     };
     if (relist) this.relists.delete(key);

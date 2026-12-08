@@ -5,7 +5,8 @@ import type { TrackerIssue } from "@codeden/contracts";
  * every listing and its single read answers 404. The sync notices one two ways: an open issue
  * whose `issue:<id>` marker moved and whose read answers 404, and, at most every
  * `RECONCILE_INTERVAL_MS` (only when the board marker moved), the ids of a full listing
- * compared with the open issues the cursor watches. Either way an issue counts as deleted only
+ * compared with the open issues the cursor watches and those the projection stores (CDEN-280; a
+ * full listing of the project is checked the same way). Either way an issue counts as deleted only
  * after its own read answered 404: a 5xx, a timeout or a 429 fails the sync and removes nothing.
  */
 

@@ -83,7 +83,11 @@ const feature = (n: number) => ({
 
 /** An item whose builder the factory has started. */
 async function building(n = 91): Promise<{ id: string; builderId: string }> {
-  const created = env.factory.data.createItem({ ...feature(n), stage: "backlog" });
+  const created = env.factory.data.createItem({
+    trust: "trusted",
+    ...feature(n),
+    stage: "backlog",
+  });
   await tick();
   expect(item(created.id).stage).toBe("building");
   return { id: created.id, builderId: item(created.id).builderSessionId as string };
@@ -106,6 +110,7 @@ async function failedBeforeTheFix(
     env.repo.update(builderId, (s) => ({ ...s, status: "stopped", archivedAt: at }));
   }
   const created = env.factory.data.createItem({
+    trust: "trusted",
     ...feature(n),
     stage: "failed",
     builderSessionId: builderId,
