@@ -321,6 +321,7 @@ export async function fileIssue(
     title: req.title,
     summary: req.summary,
     source: "discovery",
+    trust: "trusted",
     area: areas[0] ?? null,
     acceptanceCriteria: req.acceptanceCriteria,
     stage: "backlog",

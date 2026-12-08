@@ -97,7 +97,7 @@ describe("ItsaplanTracker drops what it keeps for a project key no longer used",
     const tracker0 = project.tracker as NonNullable<Project["tracker"]> & { kind: "itsaplan" };
     const switched = { ...project, tracker: { ...tracker0, projectKey: "OTHER" } } as Project;
     use([switched]);
-    await tracker.sync(switched, null).catch(() => undefined);
+    await expect(tracker.sync(switched, null)).rejects.toThrow("Project not found");
     use([project]);
     const before = reads();
     await tracker.sync(project, first.cursor);
@@ -110,5 +110,14 @@ describe("ItsaplanTracker drops what it keeps for a project key no longer used",
     const before = reads();
     await tracker.sync(project, first.cursor);
     expect(reads()).toBe(before + 1);
+  });
+
+  it("keeps it while another live project on the same URL uses the key (CDEN-273)", async () => {
+    const { tracker, project, first, reads, use } = await setup();
+    const archived = { ...project, id: "other", archivedAt: "2026-12-04T00:00:00.000Z" } as Project;
+    use([archived, project]);
+    const before = reads();
+    await tracker.sync(project, first.cursor);
+    expect(reads()).toBe(before);
   });
 });
