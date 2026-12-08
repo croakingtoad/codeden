@@ -63,6 +63,7 @@ let issueNumber = 10;
 function backlogItem(title: string): FactoryItem {
   const number = issueNumber++;
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: `issue:${number}`,
     title,
