@@ -20,22 +20,32 @@ const SINCE_OVERLAP_MS = 2 * 60_000;
  */
 export const RECONCILE_EVERY = 15;
 
-/** Open issues and PRs, up to `BASELINE_OPEN_PAGES` pages. */
+/**
+ * Open issues and PRs, up to `BASELINE_OPEN_PAGES` pages. An issue closed while the pages are read
+ * shifts the later ones a place left, past a page boundary (CDEN-78): when there was more than one
+ * page, a second pass picks up what the first one skipped.
+ */
 export function listOpen(client: GithubClient, repo: GitHubRepo): Promise<RestIssue[]> {
   return client.run(async (octokit) => {
-    const listed: RestIssue[] = [];
-    for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
-      const res = await octokit.rest.issues.listForRepo({
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "open",
-        per_page: 100,
-        page,
-      });
-      listed.push(...(res.data as RestIssue[]));
-      if (res.data.length < 100) break;
+    const listed = new Map<number, RestIssue>();
+    for (let pass = 1; pass <= 2; pass++) {
+      let page = 1;
+      for (; page <= BASELINE_OPEN_PAGES; page++) {
+        const res = await octokit.rest.issues.listForRepo({
+          owner: repo.owner,
+          repo: repo.repo,
+          state: "open",
+          per_page: PAGE_SIZE,
+          page,
+        });
+        for (const issue of res.data as RestIssue[]) {
+          if (!listed.has(issue.number)) listed.set(issue.number, issue);
+        }
+        if (res.data.length < PAGE_SIZE) break;
+      }
+      if (page === 1) break;
     }
-    return listed;
+    return [...listed.values()];
   });
 }
 
@@ -71,7 +81,11 @@ export interface SinceListing {
 
 /**
  * Everything updated since the cursor (minus the overlap), with `If-None-Match` on the first
- * page so an unchanged repository costs nothing.
+ * page so an unchanged repository costs nothing. Pages by `updated_at`, not page number
+ * (CDEN-78): each next page starts at the last listed `updated_at` (`since` is inclusive), so an
+ * issue updated mid-listing moves to the end without shifting one past a page boundary. The
+ * issues listed twice keep their latest copy. A full page that all shares one `updated_at` cannot
+ * advance `since`, so for that timestamp it pages by number until the timestamp changes.
  */
 export async function listSince(
   client: GithubClient,
@@ -79,9 +93,11 @@ export async function listSince(
   since: string | null,
   ifNoneMatch: string | undefined,
 ): Promise<SinceListing> {
-  const listed: RestIssue[] = [];
+  const listed = new Map<number, RestIssue>();
   let etag: string | null = null;
   let pages = 0;
+  let from = since ? overlap(since) : null;
+  let page = 1;
   for (;;) {
     const res = await client.conditionalGet<RestIssue[]>(
       "GET /repos/{owner}/{repo}/issues",
@@ -92,20 +108,22 @@ export async function listSince(
         sort: "updated",
         direction: "asc",
         per_page: PAGE_SIZE,
-        ...(since ? { since: overlap(since) } : {}),
-        ...(pages > 0 ? { page: pages + 1 } : {}),
+        ...(from ? { since: from } : {}),
+        ...(page > 1 ? { page } : {}),
       },
       pages === 0 ? ifNoneMatch : undefined,
     );
     if (res.status === 304) break;
     pages++;
-    listed.push(...res.data);
+    for (const issue of res.data) listed.set(issue.number, issue);
     if (pages === 1) etag = res.etag;
     // A full page still inside the overlap window: page on until past the cursor, so it moves.
     const last = res.data.at(-1);
     if (res.data.length < PAGE_SIZE || !since || !last || last.updated_at > since) break;
+    if (last.updated_at === from) page++;
+    else [from, page] = [last.updated_at, 1];
   }
-  return { listed, pages, etag };
+  return { listed: [...listed.values()], pages, etag };
 }
 
 /** A listed (non-PR) issue as the projection stores it, its body cut to `BODY_LIMIT`. */
