@@ -125,6 +125,7 @@ function mergedItem(number: number, followUp: string, heldAt?: string): FactoryI
   const issue = services.github.data.issue(project.id, number);
   if (!issue) throw new Error(`#${number} was not synced`);
   return services.factory.data.createItem({
+    trust: "trusted",
     projectId: project.id,
     workKey: `issue:${issue.key}`,
     title: issue.title,
@@ -322,6 +323,7 @@ describe("factory follow-ups filed under the epic (CDEN-55)", () => {
     const create = vi.spyOn(tracker, "createIssue");
     const issue = services.github.data.issue(project.id, gh.number);
     const item = services.factory.data.createItem({
+      trust: "trusted",
       projectId: project.id,
       workKey: `issue:${gh.number}`,
       title: "CSV export",

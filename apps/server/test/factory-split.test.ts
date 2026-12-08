@@ -295,6 +295,7 @@ describe("splitting an oversized leaf (CDEN-51)", () => {
     await setup("software_factory", "github");
     // An issue taken in from GitHub Issues: on the code host, no children possible.
     services.factory.data.createItem({
+      trust: "trusted",
       projectId: project.id,
       workKey: "issue:7",
       title: "Scaffold the app",

@@ -60,6 +60,7 @@ function setup(tracker: "itsaplan" | "github") {
     }) as FactoryContext["issues"];
   }
   const created = env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:3",
     title: "Add a counter",
