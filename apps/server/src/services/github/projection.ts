@@ -18,6 +18,7 @@ import {
 import type { Tx } from "../../events/projection-db";
 import { sameGithubRepo } from "../projects/reconcile";
 import { projectIssueLifecycle } from "../trackers/lifecycle-projection";
+import { countReset } from "../trackers/source";
 import { issueToRow, prToRow } from "./rows";
 
 /** A persisted GitHub domain event. */
@@ -88,6 +89,7 @@ export function githubRepoChanged(
  * `githubRepoChanged`, so a replay of the log does the same.
  */
 export function resetGithubProjection(tx: Tx, projectId: string): void {
+  countReset(projectId);
   tx.delete(trackerIssues).where(eq(trackerIssues.projectId, projectId)).run();
   tx.delete(githubPrs).where(eq(githubPrs.projectId, projectId)).run();
   tx.delete(githubSyncState).where(eq(githubSyncState.projectId, projectId)).run();
