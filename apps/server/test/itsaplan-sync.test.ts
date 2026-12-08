@@ -60,6 +60,10 @@ class FakeItsaplan {
   /** `issue:<id>` markers; "0" (never changed) when absent. */
   readonly issueRevs = new Map<number, string>();
   issues: ItsaplanIssue[] = [];
+  /** Deleted issues the board still lists: a deletion it doesn't show yet (CDEN-160). */
+  boardGhosts: ItsaplanIssue[] = [];
+  /** An itsaplan from before 2026-11-30: its board rows carry no links or checklists. */
+  oldBoard = false;
   project: ItsaplanProject = structuredClone(projectRaw);
   comments = new Map<number, Comment[]>();
   readonly calls: Array<{ path: string; query?: Query }> = [];
@@ -96,6 +100,21 @@ class FakeItsaplan {
       const rev = (scope: string) =>
         scope.startsWith("issue:") ? (this.issueRevs.get(Number(scope.slice(6))) ?? "0") : this.rev;
       return { revs: Object.fromEntries(scopes.map((scope) => [scope, rev(scope)])) };
+    }
+    if (path === "/projects/CDEN/issues/board") {
+      const board = [...this.issues.filter((i) => !i.archivedAt), ...this.boardGhosts];
+      if (this.oldBoard) return { issues: board.map(({ links: _, checklists: __, ...i }) => i) };
+      return {
+        issues: board.map((i) => ({
+          ...i,
+          links: (i.links ?? []).map((l, n) => ({
+            id: n + 1,
+            relation: l.kind,
+            issueId: l.issue.id,
+          })),
+          checklists: i.checklists ?? [],
+        })),
+      };
     }
     if (path === "/projects/CDEN/issues/archived") {
       this.beforeArchivedRead?.();
@@ -186,6 +205,7 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      issueRevsFrom: "board",
       numbers: { "1": 1 },
       reconciledAt: expect.any(String),
       stateTypes: true,
@@ -394,8 +414,9 @@ describe("ItsaplanSync.sync", () => {
     const total = PAGE_SIZE + 2;
     for (let i = 1; i <= total; i++) fake.issue(i, { updatedAt: at(i) });
 
-    // The project, the board marker and the first page, then the limit: the second page is refused.
-    fake.quota = 3;
+    // The project, the board marker, the board and the first page, then the limit: the second
+    // page is refused.
+    fake.quota = 4;
     await expect(sync.sync(project, null)).rejects.toBeInstanceOf(ItsaplanRateLimitError);
     expect(fake.listCalls().map((q) => q?.updatedFrom)).toEqual([undefined]);
 
@@ -503,12 +524,118 @@ describe("ItsaplanSync.sync", () => {
       ids: [1],
       archived: [],
       issueRevs: { "1": "0" },
+      issueRevsFrom: "board",
       numbers: { "1": 1 },
       reconciledAt: expect.any(String),
       stateTypes: true,
     });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/CDEN sync cursor is unreadable/);
+  });
+});
+
+describe("ItsaplanSync: a tick's cost doesn't grow with the backlog (CDEN-160)", () => {
+  const OPEN = 120;
+  const linkTo = (id: number) => ({
+    kind: "blocks",
+    direction: "outward" as const,
+    issue: { id, sequenceNumber: id, identifier: `CDEN-${id}` },
+  });
+
+  async function backlog() {
+    const { fake, sync } = setup();
+    for (let id = 1; id <= OPEN; id++) fake.issue(id, { updatedAt: T1 });
+    const first = await sync.sync(project, null);
+    fake.calls.length = 0;
+    return { fake, sync, cursor: first.cursor };
+  }
+
+  /** What the single read adds to a list row (an issue read whole). */
+  const detail = { updatedAt: T1, links: [], subtasks: [] };
+  const revCalls = (fake: FakeItsaplan) => fake.calls.filter((c) => c.path === "/sync/rev");
+
+  it("reads a fixed number of times for one edited issue among many open ones", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.issue(7, { updatedAt: T2, title: "Edited" });
+    fake.rev = "2";
+    const result = await sync.sync(project, cursor);
+    expect(result.issues.map((i) => [i.key, i.title])).toEqual([["CDEN-7", "Edited"]]);
+    // The board marker, the board, the listing, the archive, the issue and its comment count.
+    expect(revCalls(fake)).toHaveLength(1);
+    expect(fake.calls).toHaveLength(6);
+  });
+
+  it("finds a link or checklist change on one of many open issues in one board read", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.issue(7, { updatedAt: T1, links: [linkTo(8)] });
+    fake.issue(9, {
+      ...detail,
+      checklists: [{ id: 1, items: [{ id: 1, content: "a", done: false }] }],
+    });
+    fake.rev = "2";
+    const result = await sync.sync(project, cursor);
+    expect(result.issues.map((i) => i.key).sort()).toEqual(["CDEN-7", "CDEN-9"]);
+    expect(result.issues.find((i) => i.key === "CDEN-9")?.checklist).toEqual({ done: 0, total: 1 });
+    expect(revCalls(fake)).toHaveLength(1);
+    expect(fake.calls.filter((c) => c.path === "/projects/CDEN/issues/board")).toHaveLength(1);
+    expect(fake.calls.length).toBeLessThanOrEqual(4 + 2 * 2);
+
+    // Ticked: the item moves, nothing else does.
+    fake.issue(9, {
+      ...detail,
+      checklists: [{ id: 1, items: [{ id: 1, content: "a", done: true }] }],
+    });
+    fake.rev = "3";
+    fake.calls.length = 0;
+    const ticked = await sync.sync(project, result.cursor);
+    expect(ticked.issues.map((i) => [i.key, i.checklist])).toEqual([
+      ["CDEN-9", { done: 1, total: 1 }],
+    ]);
+  });
+
+  it("still syncs against an itsaplan whose board rows have no links or checklists", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.oldBoard = true;
+    fake.issue(7, { updatedAt: T2, title: "Edited" });
+    fake.rev = "2";
+    const result = await sync.sync(project, cursor);
+    expect(result.issues.map((i) => [i.key, i.title])).toEqual([["CDEN-7", "Edited"]]);
+    expect(revCalls(fake)).toHaveLength(1);
+  });
+
+  it("fails the sync with a 502 when the board answer can't be read", async () => {
+    const { fake, sync, cursor } = await backlog();
+    fake.issue(7, { updatedAt: T2, id: "7" as never });
+    fake.rev = "2";
+    await expect(sync.sync(project, cursor)).rejects.toMatchObject({
+      status: 502,
+      message: "itsaplan's board answer was not understood",
+    });
+  });
+
+  it("loads a cursor written with issue markers: compared once, no re-emit, then the board", async () => {
+    const { fake, sync, cursor } = await backlog();
+    // As the code before CDEN-160 wrote it: `issueRevs` holds each open issue's marker.
+    const { issueRevsFrom: _, ...older } = JSON.parse(cursor ?? "");
+    older.issueRevs = Object.fromEntries(Object.keys(older.issueRevs).map((id) => [id, "4"]));
+    for (let id = 1; id <= OPEN; id++) fake.issueRevs.set(id, "4");
+    // Issue 7 got a link since: its marker moved, its `updatedAt` didn't.
+    fake.issue(7, { updatedAt: T1, links: [linkTo(8)] });
+    fake.issueRevs.set(7, "5");
+    fake.rev = "2";
+    const upgraded = await sync.sync(project, JSON.stringify(older));
+    expect(upgraded.issues.map((i) => i.key)).toEqual(["CDEN-7"]);
+    expect(revCalls(fake)).toHaveLength(1 + Math.ceil(OPEN / 20));
+    const next = JSON.parse(upgraded.cursor ?? "");
+    expect(next.issueRevsFrom).toBe("board");
+    expect(Object.keys(next.issueRevs)).toHaveLength(OPEN);
+
+    // From then on the board alone: nothing changed, nothing re-emitted, one marker read.
+    fake.rev = "3";
+    fake.calls.length = 0;
+    const after = await sync.sync(project, upgraded.cursor);
+    expect(after.issues).toEqual([]);
+    expect(revCalls(fake)).toHaveLength(1);
   });
 });
 
@@ -698,6 +825,7 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
     await run();
 
     // Within the interval a board change costs no full listing, so the deletion waits.
+    fake.boardGhosts = fake.issues.filter((i) => i.id === 2);
     fake.issues = fake.issues.filter((i) => i.id !== 2);
     fake.rev = "2";
     clock.now += RECONCILE_INTERVAL_MS - 1;
