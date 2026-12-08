@@ -238,7 +238,9 @@ function dayStart(date: string, zone: string): string | null {
     const utc = Date.parse(`${date}T00:00:00.000Z`);
     // The zone's offset at that midnight, taken twice so a DST change the day before is respected.
     const at = utc - offsetOf(utc - offsetOf(utc, zone), zone);
-    return new Date(at).toISOString();
+    // Midnight skipped (clock jumps 00:00 -> 01:00): `at` is 23:00 the day before, so the day
+    // starts where that old offset ends (CDEN-316).
+    return new Date(at + offsetOf(at, zone) < utc ? utc - offsetOf(at, zone) : at).toISOString();
   }
   return Number.isNaN(Date.parse(date)) ? null : new Date(date).toISOString();
 }

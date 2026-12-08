@@ -13,6 +13,7 @@ import { GITHUB_CAPABILITIES } from "../src/services/trackers/github/tracker";
 import { ITSAPLAN_CAPABILITIES, ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { TrackerSync } from "../src/services/trackers/sync";
+import { dayKey } from "../src/services/usage/aggregate";
 import {
   FAKE_ITSAPLAN_URL,
   FakeItsaplan,
@@ -204,6 +205,30 @@ describe("itsaplan lifecycle sync (CDEN-39)", () => {
     expect(await startsAt("America/New_York", "2026-12-08T10:30:00.000Z")).toBe(
       "2026-12-08T10:30:00.000Z",
     );
+  });
+
+  it("starts a cycle's date at its first minute on DST-change days (CDEN-316)", async () => {
+    const startsAt = async (timeZone: string, startDate: string) => {
+      const fake = new FakeItsaplan();
+      const id = fake.addCycle("Cycle", startDate, "2027-12-31");
+      const phases = await adapter(fake, timeZone).listPhases(itsaplanProject(fake));
+      return phases.find((p) => p.id === String(id))?.startsAt;
+    };
+    for (const [zone, date, expected] of [
+      // Midnight is skipped (00:00 -> 01:00): the day starts at 01:00 local.
+      ["America/Santiago", "2026-09-06", "2026-09-06T04:00:00.000Z"],
+      ["America/Santiago", "2027-09-05", "2027-09-05T04:00:00.000Z"],
+      ["America/Havana", "2026-03-08", "2026-03-08T05:00:00.000Z"],
+      ["America/Havana", "2027-03-14", "2027-03-14T05:00:00.000Z"],
+      // The offset changes during the day: a single offset pass is an hour off.
+      ["Pacific/Auckland", "2026-04-05", "2026-04-04T11:00:00.000Z"],
+      ["Pacific/Auckland", "2026-09-27", "2026-09-26T12:00:00.000Z"],
+      ["Asia/Beirut", "2026-03-29", "2026-03-28T22:00:00.000Z"],
+    ] as const) {
+      const at = await startsAt(zone, date);
+      expect(at, `${zone} ${date}`).toBe(expected);
+      expect(dayKey(at ?? "", zone), `${zone} ${date}`).toBe(date);
+    }
   });
 
   it("ends a cycle at the start of its end date in the same zone (CDEN-309)", async () => {
