@@ -19,6 +19,7 @@ import {
   type KillSwitchRequestInit,
   KillSwitchResponse,
   type ScorecardDays,
+  type ScorecardGroupBy,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
   VisionResponse,
@@ -36,9 +37,14 @@ export interface FactoryApi {
   item(projectId: string, itemId: string): Promise<FactoryItemResponse>;
   /**
    * The scorecard: first-pass merges, revise rounds, reverts, cost and time to merge by builder
-   * and reviewer (provider and model) over the work that finished in the last `days`.
+   * and reviewer (provider and model) over the work that finished in the last `days`. With
+   * `groupBy`, also the factory's work per epic or per cycle (`groups`, FR-F8).
    */
-  scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard>;
+  scorecard(
+    projectId: string,
+    days: ScorecardDays,
+    groupBy?: ScorecardGroupBy,
+  ): Promise<FactoryScorecard>;
   /**
    * Switch mode (and save limits). Factory modes need a GitHub code host (409
    * `code_host_required`), an issue tracker of any kind (409 `tracker_required`), a vision file
@@ -138,8 +144,10 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
     status: (id) => get(`${p(id)}/factory`, (v) => FactoryStatus.parse(v)),
     item: (id, itemId) =>
       get(`${p(id)}/factory/items/${enc(itemId)}`, (v) => FactoryItemResponse.parse(v)),
-    scorecard: (id, days) =>
-      get(`${p(id)}/factory/scorecard?days=${days}`, (v) => FactoryScorecard.parse(v)),
+    scorecard: (id, days, groupBy) =>
+      get(`${p(id)}/factory/scorecard?days=${days}${groupBy ? `&groupBy=${groupBy}` : ""}`, (v) =>
+        FactoryScorecard.parse(v),
+      ),
     setMode: (id, req) =>
       call("PUT", `${p(id)}/autonomy`, req, (v) => SetAutonomyModeResponse.parse(v)),
     vision: (id) => get(`${p(id)}/vision`, (v) => VisionResponse.parse(v)),

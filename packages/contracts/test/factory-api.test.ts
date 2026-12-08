@@ -89,6 +89,7 @@ const item: FactoryItem = {
   stop: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   note: null,
   mergeSha: null,
   mergePath: null,
@@ -159,6 +160,15 @@ describe("factory API contracts (§10.1)", () => {
     };
     expect(FactoryItem.parse(JSON.parse(JSON.stringify(rebuilt)))).toEqual(rebuilt);
     expect(FactoryItem.safeParse({ ...item, failureKind: "flaky" }).success).toBe(false);
+    // A leaf split into children in the tracker (FR-F5); items stored before splits read none.
+    const split = {
+      ...item,
+      stage: "split" as const,
+      split: { requestedAt: ts, childKeys: ["CDEN-8", "CDEN-9"] },
+    };
+    expect(FactoryItem.parse(JSON.parse(JSON.stringify(split)))).toEqual(split);
+    const { split: _split, ...beforeSplits } = split;
+    expect(FactoryItem.parse(beforeSplits).split).toBeNull();
     const loop = FactoryLoop.parse({
       projectId: "p1",
       state: "building",
@@ -317,6 +327,18 @@ describe("factory API contracts (§10.1)", () => {
       payload: { item },
     });
     expect(event.type).toBe("factory.item.updated");
+  });
+
+  it("round-trips why the lifecycle scheduler holds a queued item back (CDEN-49)", () => {
+    const held: FactoryItem = {
+      ...item,
+      ineligible: [{ code: "blocked", text: "waiting on CDEN-7", keys: ["CDEN-7"] }],
+    };
+    expect(FactoryItem.parse(JSON.parse(JSON.stringify(held)))).toEqual(held);
+    expect(FactoryItem.parse(item).ineligible).toBeUndefined();
+    expect(
+      FactoryItem.safeParse({ ...item, ineligible: [{ code: "later", text: "x" }] }).success,
+    ).toBe(false);
   });
 
   it("round-trips how the merge queue merged an item and the fast-merge hold (#301)", () => {
@@ -749,6 +771,21 @@ describe("factory API contracts (§10.1)", () => {
     });
     expect(FactoryStatus.parse(JSON.parse(JSON.stringify(withChecks)))).toEqual(withChecks);
     expect(withChecks.viewRecent[0]?.checks).toEqual({ passed: 5, failed: 1, total: 8 });
+    // A queued leaf the lifecycle scheduler holds back carries why, for the board (CDEN-49).
+    const held = FactoryStatus.parse({
+      ...status,
+      backlog: [
+        {
+          ...work,
+          stage: "backlog",
+          step: "queued",
+          ineligible: [{ code: "blocked", text: "waiting on CDEN-7", keys: ["CDEN-7"] }],
+        },
+      ],
+    });
+    expect(FactoryStatus.parse(JSON.parse(JSON.stringify(held)))).toEqual(held);
+    expect(held.backlog[0]?.ineligible?.[0]?.text).toBe("waiting on CDEN-7");
+    expect(before.recent[0]?.ineligible).toBeUndefined();
     expect(
       FactoryStatus.safeParse({
         ...status,

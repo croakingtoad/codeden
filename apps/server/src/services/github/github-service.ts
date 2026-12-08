@@ -460,10 +460,15 @@ export class GithubService {
 
   // ------------------------------------------------------------ list responses for routes
 
+  /**
+   * The Issues tab's list; with `initiative`, only that initiative's issues (FR-L13). A tracker
+   * without initiatives (GitHub, NFR-3) has none, so no issue matches one.
+   */
   async issuesResponse(
     projectId: string,
     state: IssueStateFilter,
     limit: number,
+    initiative?: string,
   ): Promise<GithubIssuesResponse> {
     const project = this.deps.projects.get(projectId);
     if (!this.trackers.forProject(project)) {
@@ -479,7 +484,7 @@ export class GithubService {
       return {
         connection: await this.connection(),
         sync: this.sync.status(projectId),
-        issues: this.data.issues(projectId, state, limit),
+        issues: this.data.issues(projectId, state, limit, initiative),
         availability,
       };
     }
@@ -487,7 +492,7 @@ export class GithubService {
     return {
       connection: trackerConnection(availability),
       sync: this.trackerSync.status(projectId),
-      issues: this.data.issues(projectId, state, limit),
+      issues: this.data.issues(projectId, state, limit, initiative),
       availability,
     };
   }

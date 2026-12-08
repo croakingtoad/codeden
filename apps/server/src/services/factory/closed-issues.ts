@@ -5,9 +5,9 @@ import { rebuildOriginal } from "./rebuild";
 
 /**
  * Closed issues settle their failed items (§10.1, "Needs you"). An item that failed without a
- * pull request has nothing left for a person to decide once its issue is closed on GitHub (a
- * duplicate, resolved by another pull request, not planned): it finishes by itself, with the
- * reason recorded. When a merged pull request closed the issue, the work is done (`merged`,
+ * pull request has nothing left for a person to decide once its issue is closed, on GitHub or in
+ * the project's tracker (a duplicate, resolved by another pull request, not planned): it finishes
+ * by itself, with the reason recorded (`closedIssueReason`). When a merged pull request closed the issue, the work is done (`merged`,
  * naming that PR); otherwise it is `rejected`.
  *
  * An item with a pull request of its own, or a rebuild's original it still stands for, is left
@@ -25,7 +25,7 @@ const CLOSED_AS: Record<NonNullable<GithubIssue["stateReason"]>, string> = {
 };
 
 /**
- * The item's issue when it was closed on GitHub, which stops the item; null otherwise. Never for
+ * The item's issue when it was closed (wherever it lives), which stops the item; null otherwise. Never for
  * an automatic revert: it carries the reverted item's issue, which the very merge it undoes
  * usually closed ("Fixes #n"), and the default branch stays red until it lands (#509).
  */
@@ -37,6 +37,16 @@ export function closedIssueOf(
   if (!item.issue || item.source === "revert") return null;
   const issue = ctx.issues.issue(projectId, item.issue.number);
   return issue?.state === "closed" ? issue : null;
+}
+
+/**
+ * "The issue was closed" and where: "on GitHub" for issues on the code host, as before trackers
+ * (NFR-3), else "in the tracker". The rest of a settled item's reason follows it.
+ */
+export function closedIssueReason(ctx: FactoryContext, projectId: string): string {
+  return ctx.issues.issueOnCodeHost(projectId)
+    ? "The issue was closed on GitHub"
+    : "The issue was closed in the tracker";
 }
 
 /** Settle the project's failed items whose issue was closed; returns how many it settled. */
@@ -61,9 +71,10 @@ function settle(ctx: FactoryContext, project: Project, item: FactoryItem, issue:
       ? (ctx.codeHost.mergedPrs(project.id).find((pr) => ctx.issues.closes(project.id, issue, pr))
           ?.ref ?? null)
       : null;
+  const closed = closedIssueReason(ctx, project.id);
   const reason = resolvedBy
-    ? `The issue was closed on GitHub: resolved by #${resolvedBy.number}`
-    : `The issue was closed on GitHub${closedAs}`;
+    ? `${closed}: resolved by #${resolvedBy.number}`
+    : `${closed}${closedAs}`;
   // The resolving PR isn't the item's own (`pr` stays as it was): it is named in the reason.
   ctx.store.updateItem(item.id, (i) => ({
     ...i,

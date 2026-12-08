@@ -59,8 +59,8 @@ export async function revertBlocked(
       `CI on ${branch} failed after ${merged} merged, and the automatic revert${revert} can't merge: ${reason}. The factory loop stays paused: get ${branch} green (fix or merge the revert yourself, or revert ${merged} by hand), then resume the loop.`,
   });
   if (item.pr) {
-    await ctx.issues
-      .comment(
+    await ctx.codeHost
+      .commentOnPr(
         project.id,
         item.pr.number,
         `\`${branch}\` is red and the CodeDen factory can't merge this revert: ${reason}. Its loop stays paused until a person gets \`${branch}\` green and resumes it.`,

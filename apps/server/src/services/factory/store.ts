@@ -41,7 +41,13 @@ export const WAITING_STAGES: FactoryItemStage[] = ["candidate", "backlog"];
 /** Stages whose pull request the loop still owns outside verification (see `owned.ts`). */
 export const OWNED_STAGES: FactoryItemStage[] = ["failed", "escalated"];
 /** Stages after which an item's sessions have nothing left to do (see `cleanup.ts`). */
-export const FINISHED_STAGES: FactoryItemStage[] = ["merged", "reverted", "rejected", "failed"];
+export const FINISHED_STAGES: FactoryItemStage[] = [
+  "merged",
+  "reverted",
+  "rejected",
+  "failed",
+  "split",
+];
 /** Nudge a merge sets while the item's review follow-ups wait to be filed (`follow-ups.ts`). */
 export const FOLLOW_UPS_DUE = "follow_ups_due";
 /** Nudge an item carries while some of its follow-ups are held for the scout (`follow-ups-held.ts`). */
@@ -58,6 +64,7 @@ export const DONE_STAGES: FactoryItemStage[] = [
   "rejected",
   "failed",
   "escalated",
+  "split",
 ];
 
 /**
@@ -384,7 +391,10 @@ export class FactoryStore {
   ): FactoryItem {
     const current = this.item(id);
     if (!current) throw new Error(`No factory item ${id}`);
-    const proposed = change(current);
+    // Why the scheduler holds a queued item back means nothing once it leaves the queue (CDEN-286).
+    const result = change(current);
+    const { ineligible: _, ...leaving } = result;
+    const proposed = result.stage === "backlog" ? result : leaving;
     // A change that changes nothing writes nothing, not even the sessions it would track (an
     // item from before `sessionIds` gets them with its next real change).
     if (JSON.stringify(proposed) === JSON.stringify(current)) return current;
@@ -467,6 +477,7 @@ const ITEM_DEFAULTS = {
   itemBudgetSince: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   stepSince: null,
   mergePath: null,
   followUps: [],

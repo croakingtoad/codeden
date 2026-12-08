@@ -156,6 +156,8 @@ export interface FactoryCodeHost {
   updateBranch(projectId: string, number: number, expectedHeadSha: string): Promise<void>;
   /** Comment on a pull request, then close it (a rebuild replaced it). */
   closePr(projectId: string, number: number, comment: string): Promise<void>;
+  /** Comment on a pull request, on the code host: never on the tracker issue with its number. */
+  commentOnPr(projectId: string, number: number, body: string): Promise<void>;
   /**
    * Whether CI can run on the repository: Actions enabled with an active workflow. Null when
    * GitHub doesn't say.
@@ -370,6 +372,10 @@ export class GithubFactoryCodeHost implements FactoryCodeHost {
 
   closePr(projectId: string, number: number, comment: string): Promise<void> {
     return prOps.closePr(this.github, projectId, number, comment);
+  }
+
+  async commentOnPr(projectId: string, number: number, body: string): Promise<void> {
+    await this.github.commentOnIssue(projectId, number, body);
   }
 
   actionsAvailable(projectId: string): Promise<boolean | null> {

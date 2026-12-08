@@ -20,8 +20,8 @@ import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
 /**
  * Held work (§10.1): the `factory:hold` label (`FACTORY_HOLD_LABEL`) keeps an issue out of the
  * loop. Intake never takes a held issue in, an item of it still waiting in the queue is parked
- * (never classified or started), and work already under way carries on. Removing the label, on
- * GitHub or with `factory_release_issue`, releases it on the next tick. The label is the hold;
+ * (never classified or started), and work already under way carries on. Removing the label, in
+ * the tracker or with `factory_release_issue`, releases it on the next tick. The label is the hold;
  * the loop only keeps why (`FactoryLoop.holds`), for the factory view.
  */
 
@@ -198,8 +198,9 @@ function knownIssue(ctx: FactoryContext, projectId: string, number: number): Git
   assertFactoryProject(ctx, ctx.projects.get(projectId));
   const issue = ctx.issues.issue(projectId, number);
   if (!issue) {
+    const source = ctx.issues.issueOnCodeHost(projectId) ? "GitHub" : "the tracker";
     throw notFound(
-      `Issue #${number} isn't known: it hasn't been synced from GitHub`,
+      `Issue #${number} isn't known: it hasn't been synced from ${source}`,
       "issue_not_found",
     );
   }

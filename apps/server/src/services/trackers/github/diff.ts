@@ -63,7 +63,7 @@ const LIFECYCLE_CHANGES: Array<[string, (i: GithubIssue) => unknown]> = [
   ["blockedBy", (i) => i.blockedBy],
   ["links", (i) => i.issueLinks],
   ["checklist", (i) => i.checklist],
-  ["initiative", (i) => i.initiative],
+  ["initiative", (i) => [i.initiative, i.initiativeId]],
   ["priority", (i) => i.priority],
   ["assignee", (i) => i.assignee],
   ["delegate", (i) => i.delegate],

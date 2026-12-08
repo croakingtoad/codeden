@@ -9,13 +9,15 @@ import type {
 import { errorMessage } from "../errors";
 import { isEpic } from "../trackers/epics";
 import { classifyIssue, TYPE_LABEL } from "./classify";
+import { closedIssueReason } from "./closed-issues";
 import type { FactoryContext } from "./context";
+import { decomposeEpic, decomposeLetInEpic } from "./decompose";
 import { issueHeld, itemHeld } from "./hold";
 import { slugify } from "./policy";
 import { isTrustedAuthor, trustedLogins } from "./trust";
 
 /**
- * Intake and "Identify type" (§10.1): issues opened on GitHub become work items. Issues by
+ * Intake and "Identify type" (§10.1): issues opened in the tracker become work items. Issues by
  * trusted authors are classified as a bug, a feature or a docs change and queued for an agent;
  * issues by anyone else are listed as ignored and nothing runs on them (no model call either)
  * until a person lets them in. A failed check on the default branch becomes a bug by itself.
@@ -51,11 +53,25 @@ export function takenIn(loop: FactoryLoop, issue: GithubIssue): boolean {
 }
 
 /**
+ * Whether someone delegated the issue to the account CodeDen uses on the tracker (FR-F1). Only
+ * trackers with delegates set it; a GitHub issue never is.
+ */
+export function delegatedTo(
+  issue: Pick<GithubIssue, "delegate"> | null,
+  viewer: string | null,
+): boolean {
+  return !!issue?.delegate && !!viewer && issue.delegate.toLowerCase() === viewer.toLowerCase();
+}
+
+/**
  * New issues (opened after the factory was switched on, or labelled for it) become items:
- * trusted ones wait to be classified, untrusted ones are ignored. While the account CodeDen
- * uses on GitHub is unknown, issues by authors not listed by name wait for the next tick
- * rather than being ignored by mistake. A held issue (`hold.ts`) isn't taken in until released,
- * nor an epic (FR-L3: only leaves are built) until all its children are removed.
+ * trusted ones wait to be classified, untrusted ones are ignored. An issue delegated to CodeDen's
+ * account is taken in whenever it was opened; when its author isn't trusted it is `admitted`,
+ * so a person merges the result. While the account CodeDen uses on the tracker is unknown,
+ * issues by authors not listed by name wait for the next tick rather than being ignored by
+ * mistake. A held issue (`hold.ts`) isn't taken in until released. An epic isn't built (FR-L3:
+ * only leaves are) but goes to the Decompose step (`decompose.ts`, FR-F4) on the same terms; an
+ * untrusted one is listed as ignored like a leaf, and goes to Decompose once it is let in.
  */
 export async function intakeIssues(
   ctx: FactoryContext,
@@ -68,7 +84,7 @@ export async function intakeIssues(
   const open = new Set(openIssues.map((i) => i.number));
   const fresh = openIssues.filter(
     (issue) =>
-      !known.has(issue.number) && !issueHeld(issue) && !isEpic(issue) && takenIn(loop, issue),
+      !known.has(issue.number) && !issueHeld(issue) && (takenIn(loop, issue) || !!issue.delegate),
   );
   const ignored = items.filter((i) => i.stage === "ignored");
   if (fresh.length === 0 && ignored.length === 0) return loop;
@@ -76,8 +92,16 @@ export async function intakeIssues(
   const trusted = trustedLogins(project.factoryLimits, viewer, project.tracker?.kind ?? null);
 
   for (const issue of fresh.sort((a, b) => a.number - b.number)) {
+    const delegated = delegatedTo(issue, viewer);
+    if (!delegated && !takenIn(loop, issue)) continue;
     const ok = isTrustedAuthor(issue.author, trusted);
-    if (!ok && viewer === null) continue;
+    if (!ok && !delegated && viewer === null) continue;
+    // An epic let in goes to the Decompose step and has no item; an untrusted one is listed as
+    // ignored below, like a leaf, so a person sees why nothing happens (CDEN-291).
+    if (isEpic(issue) && (ok || delegated)) {
+      decomposeEpic(ctx, project, issue);
+      continue;
+    }
     const by = issue.author ? `@${issue.author}` : "an unknown author";
     ctx.store.createItem({
       projectId: project.id,
@@ -85,36 +109,52 @@ export async function intakeIssues(
       title: issue.title,
       summary: (issue.body ?? "").slice(0, 8_000),
       source: "issue",
-      stage: ok ? "candidate" : "ignored",
-      trust: ok ? "trusted" : "untrusted",
+      stage: ok || delegated ? "candidate" : "ignored",
+      trust: ok ? "trusted" : delegated ? "admitted" : "untrusted",
       author: issue.author,
-      issue: { number: issue.number, url: issue.url, title: issue.title },
+      issue: {
+        number: issue.number,
+        url: issue.url,
+        title: issue.title,
+        key: issue.key,
+        tracker: issue.tracker,
+      },
       reason: ok ? null : `Opened by ${by}, who is not a trusted author`,
     });
   }
 
-  // Someone added the author to the trusted list since, or the issue was closed meanwhile.
+  // Someone added the author to the trusted list or delegated the issue to CodeDen since, or the
+  // issue was closed meanwhile.
   for (const item of ignored) {
+    const current = item.issue ? ctx.issues.issue(project.id, item.issue.number) : null;
     const closed =
-      item.issue !== null &&
-      !open.has(item.issue.number) &&
-      ctx.issues.issue(project.id, item.issue.number)?.state === "closed";
+      item.issue !== null && !open.has(item.issue.number) && current?.state === "closed";
     if (closed) {
       ctx.store.updateItem(item.id, (i) => ({
         ...i,
         stage: "rejected",
-        reason: "The issue was closed on GitHub",
+        reason: closedIssueReason(ctx, project.id),
         finishedAt: ctx.now().toISOString(),
       }));
-    } else if (isTrustedAuthor(item.author, trusted)) {
-      ctx.store.updateItem(item.id, (i) => ({
-        ...i,
-        stage: "candidate",
-        trust: "trusted",
-        reason: null,
-        note: `@${i.author} is now a trusted author`,
-      }));
+      continue;
     }
+    const letIn = isTrustedAuthor(item.author, trusted)
+      ? { trust: "trusted" as const, note: `@${item.author} is now a trusted author` }
+      : delegatedTo(current, viewer)
+        ? { trust: "admitted" as const, note: "Delegated to CodeDen" }
+        : null;
+    if (!letIn) continue;
+    if (current && isEpic(current)) {
+      decomposeLetInEpic(ctx, project, item, current, letIn);
+      continue;
+    }
+    ctx.store.updateItem(item.id, (i) => ({
+      ...i,
+      stage: "candidate",
+      trust: letIn.trust,
+      reason: null,
+      note: letIn.note,
+    }));
   }
   return loop;
 }
@@ -143,9 +183,15 @@ export async function classifyPending(ctx: FactoryContext, project: Project): Pr
 }
 
 async function classifyOne(ctx: FactoryContext, project: Project, item: FactoryItem) {
-  const labels = item.issue ? (ctx.issues.issue(project.id, item.issue.number)?.labels ?? []) : [];
+  const tracked = item.issue ? ctx.issues.issue(project.id, item.issue.number) : null;
   const classification = await classifyIssue(
-    { title: item.title, body: item.summary, labels },
+    {
+      title: item.title,
+      body: item.summary,
+      labels: tracked?.labels ?? [],
+      type: tracked?.type,
+      typeName: tracked?.typeName,
+    },
     (system, prompt) => ctx.complete("factory classification", system, prompt),
     ctx.now(),
   );
@@ -177,6 +223,7 @@ export async function announceType(
     .labelIssue(projectId, item.issue.number, [FACTORY_LABEL, TYPE_LABEL[type]])
     .catch(() => undefined);
   const why: Record<Classification["by"], string> = {
+    type: "from its issue type",
     label: "from its label",
     model: `${classification.confidence} confidence`,
     heuristic: "from its wording",
@@ -198,7 +245,7 @@ export async function announceType(
     .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
 }
 
-/** Items without an issue (from before 0.6) get one, so all work is traceable on GitHub. */
+/** Items without an issue (from before 0.6) get one, so all work is traceable in the tracker. */
 async function createIssueFor(
   ctx: FactoryContext,
   project: Project,

@@ -17,6 +17,7 @@ import { badRequest, conflict } from "../errors";
 import { TYPE_LABEL } from "./classify";
 import type { FactoryContext } from "./context";
 import { heldFollowUps, linkHeldFollowUps } from "./follow-ups-held";
+import { itemPlaces } from "./groups";
 import { FACTORY_LABEL } from "./intake";
 import { slugify } from "./policy";
 import { DRAINING_TEXT, knownTitles } from "./scout";
@@ -298,6 +299,16 @@ export async function fileIssue(
     (h) => req.findingIds?.includes(h.id) || sameFollowUpTitle(h.title, req.title),
   );
   const prs = [...new Set(covered.flatMap((h) => (h.pr ? [`#${h.pr.number}`] : [])))];
+  // The scout's rounds cover the whole project; an issue covering review follow-ups goes under
+  // their work's epic when they share one (FR-F9).
+  const place = itemPlaces(ctx, projectId);
+  const epics = new Set(
+    covered.map((h) => {
+      const from = ctx.store.item(h.itemId);
+      return from ? place(from).parentKey : undefined;
+    }),
+  );
+  const [epic] = epics.size === 1 ? epics : [];
   const issue = await ctx.issues.createIssue(projectId, {
     title: req.title,
     body: [
@@ -312,6 +323,7 @@ export async function fileIssue(
       `_Filed by the CodeDen dark factory's scout (${req.type}, ${req.priority} priority)._`,
     ].join("\n"),
     labels: [FACTORY_LABEL, TYPE_LABEL[req.type], ...(covered.length > 0 ? [FOLLOW_UP_LABEL] : [])],
+    epic,
   });
   linkHeldFollowUps(ctx, covered, { ...issue, title: issue.title ?? req.title });
   const at = ctx.now().toISOString();

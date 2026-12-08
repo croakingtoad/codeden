@@ -11,7 +11,8 @@ export function isEpic(issue: Pick<TrackerIssue, "childCount"> | null | undefine
 
 /**
  * FR-L3: only leaves are built. The refusal for a start on an epic, worded for the PM to pass on
- * (Decompose comes later; until then the epic needs breaking down by hand), or null for a leaf.
+ * (the factory's Decompose step, factory/decompose.ts, hands such an epic to the PM's plan_epic),
+ * or null for a leaf.
  */
 export function epicRefusal(
   issue: Pick<TrackerIssue, "childCount" | "number" | "key">,

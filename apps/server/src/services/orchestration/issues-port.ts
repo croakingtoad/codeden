@@ -5,6 +5,7 @@ import {
   type TrackerIssueDetails,
   TriageIssueRequest,
   type TriageIssueResult,
+  trackerOptions,
 } from "@codeden/contracts";
 import { conflict } from "../errors";
 import type { GithubStore } from "../github/store";
@@ -59,11 +60,15 @@ export class TrackerIssuesPort implements IssuesPort {
     const tracker = this.tracker(project);
     const ref = this.ref(project, number);
     if (tracker.capabilities.labels && (req.labels.length > 0 || req.removeLabels.length > 0)) {
+      // A project set to skip missing labels (FR-F1) gets none created, as in the factory port.
+      const missing = tracker.capabilities.createLabels
+        ? trackerOptions(project.tracker).missingLabels
+        : "skip";
       await tracker.setLabels(
         project,
         ref,
         { add: req.labels, remove: req.removeLabels },
-        { missing: "create" },
+        { missing },
       );
     }
     const columns = this.moves?.columnsTracker(project) ?? null;

@@ -49,6 +49,7 @@ const NEW_COLUMNS = [
   "blocked_by",
   "phase",
   "initiative",
+  "initiative_id",
   "priority",
   "assignee",
   "delegate",

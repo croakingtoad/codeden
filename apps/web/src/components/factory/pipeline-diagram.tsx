@@ -9,7 +9,15 @@ import { statusTone, type Tone } from "@/lib/format";
 import { issueKey } from "@/lib/issue-key";
 import { useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { issueHelp, LANE_HELP, REVISE_HELP, stepHelp, stepLabel, TYPE_LABEL } from "./meta";
+import {
+  heldText,
+  issueHelp,
+  LANE_HELP,
+  REVISE_HELP,
+  stepHelp,
+  stepLabel,
+  TYPE_LABEL,
+} from "./meta";
 import { Badge, type Kind } from "./node-badge";
 import { ScoutNode } from "./scout-node";
 
@@ -54,9 +62,11 @@ function Chip({
           to: "/projects/$projectId/factory/$itemId",
           params: { projectId, itemId: w.id },
         });
+  // A held item waits on the scheduler, not on an agent: say why instead (FR-F2).
+  const held = queued ? heldText(w) : null;
   const hint = [
     w.title,
-    queued ? "Waiting for a free agent" : null,
+    held ? `Held back: ${held}` : queued ? "Waiting for a free agent" : null,
     w.trust === "admitted" ? "Let in by hand: a person merges it" : null,
     w.attempts > 0 ? `Revise round ${w.attempts}` : null,
     w.note,
