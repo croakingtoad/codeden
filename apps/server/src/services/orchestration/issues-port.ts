@@ -73,7 +73,9 @@ export class TrackerIssuesPort implements IssuesPort {
     if (columns && this.moves) {
       await this.triageMove(project, columns, ref, req);
     } else if (req.close) {
-      await tracker.setStatus(project, ref, req.decision === "ready" ? "completed" : "canceled");
+      const close = () =>
+        tracker.setStatus(project, ref, req.decision === "ready" ? "completed" : "canceled");
+      await (this.moves ? this.moves.serialize(project.id, ref.number, close) : close());
     }
     // Re-read so the result (and the projection) carry the comment and the new state.
     const issue = TrackerIssue.parse(await tracker.getIssue(project, ref));

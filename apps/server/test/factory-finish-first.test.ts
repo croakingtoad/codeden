@@ -203,6 +203,7 @@ describe("the work-in-progress limit (maxOpenPrs)", () => {
     // A queued issue waits; a repair of the default branch still starts (every PR waits on it).
     const queued = backlogItem("Add a clock", 5);
     const repair = env.factory.data.createItem({
+      trust: "trusted",
       projectId: env.project.id,
       workKey: "factory:fix-main-abc1234",
       title: "Fix failing checks on main",

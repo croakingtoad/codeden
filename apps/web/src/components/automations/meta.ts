@@ -9,7 +9,6 @@ import type {
 import { describeCron } from "@/lib/cron";
 import type { Tone } from "@/lib/format";
 
-/** Plain names of the events an automation can react to (§10), read after "When". */
 /** The filters an event trigger offers (labels for issues, branches for PRs, ...). */
 export function filtersFor(event: AutomationEventName): ("labels" | "branches" | "authors")[] {
   if (event.startsWith("issue.")) return ["labels", "authors"];
@@ -17,6 +16,7 @@ export function filtersFor(event: AutomationEventName): ("labels" | "branches" |
   return [];
 }
 
+/** Plain names of the events an automation can react to (§10), read after "When". */
 export const EVENT_LABEL: Record<AutomationEventName, string> = {
   "session.finished": "A session finishes its work",
   "session.failed": "A session fails",

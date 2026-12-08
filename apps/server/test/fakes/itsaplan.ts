@@ -342,6 +342,8 @@ export class FakeItsaplan {
             .sort((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""))
             .map((i) => this.detail(i)),
         };
+      case `GET /projects/${this.projectKey}/issues/board`:
+        return { body: { issues: this.board() } };
       case `GET /projects/${this.projectKey}/issues/:n`:
         return { body: this.detail(this.byNumber(n) ?? notFound("Issue")) };
       case `POST /projects/${this.projectKey}/issues`:
@@ -620,6 +622,28 @@ export class FakeItsaplan {
       parent: parent && { id: parent.id, identifier: this.identifier(parent), title: parent.title },
       position: issue.sequenceNumber * 1000,
     };
+  }
+
+  /** Every active issue with its links, both ends, and checklists, as itsaplan's board lists them. */
+  private board() {
+    const active = (id: number) => this.issues.get(id)?.archivedAt === null;
+    const inverse: Record<string, string> = {
+      blocks: "blocked_by",
+      relates: "relates",
+      duplicates: "duplicated_by",
+    };
+    return this.sorted((i) => i.archivedAt === null).map((issue) => ({
+      ...this.row(issue),
+      links: this.links
+        .filter((l) => (l.from === issue.id || l.to === issue.id) && active(l.from) && active(l.to))
+        .map((l) =>
+          l.from === issue.id
+            ? { id: l.id, relation: l.kind, issueId: l.to }
+            : { id: l.id, relation: inverse[l.kind] ?? l.kind, issueId: l.from },
+        ),
+      subtaskCount: [...this.issues.values()].filter((i) => i.parentId === issue.id).length,
+      checklists: this.checklists.filter((c) => c.issueId === issue.id),
+    }));
   }
 
   private detail(issue: FakeIssue) {
