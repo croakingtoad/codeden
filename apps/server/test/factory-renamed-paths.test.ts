@@ -211,6 +211,7 @@ async function buildDocs(files: string[], renamedFrom?: string[]) {
   env = createFactoryEnv();
   await enable("dark_factory");
   const created = env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:5",
     title: "Tidy the guides",

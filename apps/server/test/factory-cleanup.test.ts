@@ -43,6 +43,7 @@ const setPr = (number: number | undefined, state: "closed" | "merged") => {
 /** A classified feature, already analyzed, waiting for an agent. */
 function backlogItem(): FactoryItem {
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: "issue:3",
     title: "Add a counter",
@@ -333,6 +334,7 @@ describe("archiving finished factory work (§10.1)", () => {
       { ...meta, workspaceMode: "existing", queuedBehind: [] },
     );
     const oldItem = env.factory.data.createItem({
+      trust: "trusted",
       projectId: env.project.id,
       workKey: "issue:7",
       title: "An old item",
