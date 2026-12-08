@@ -166,6 +166,10 @@ describe("New automation from a session", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.error.mock.calls[0]?.[0]).toBe("Couldn't read that session");
     expect(await screen.findByText("New automation")).toBeTruthy();
-    expect(screen.getByPlaceholderText("Weekly dependency check")).toHaveProperty("value", "");
+    // The heading renders at once; the editor waits for the project's tracker capabilities too.
+    expect(await screen.findByPlaceholderText("Weekly dependency check")).toHaveProperty(
+      "value",
+      "",
+    );
   });
 });
