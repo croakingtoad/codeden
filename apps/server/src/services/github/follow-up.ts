@@ -4,7 +4,7 @@ import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import { type IssueKeys, issueRef } from "../trackers/refs";
-import { checklistStillOpen } from "../trackers/status-moves";
+import { checklistStillOpen, type IssueSerializer } from "../trackers/status-moves";
 import type { TrackerRef } from "../trackers/types";
 import { TrackerChecklistOpenError } from "../trackers/types";
 import { prClosingText } from "./graphql";
@@ -17,6 +17,11 @@ export interface FollowUpDeps extends RunnerDeps {
   issuesOf: (projectId: string) => PrIssueTracker | null;
   /** The issue projection, for the keys of linked issues. */
   store: IssueKeys;
+  /**
+   * Runs the completion in the issue's status-move chain (`TrackerStatusMoves.serialize`), so a
+   * factory give-up racing the merge can't reopen the issue (CDEN-154). Without it, runs at once.
+   */
+  serialize?: IssueSerializer;
   log?: (message: string) => void;
 }
 
@@ -129,29 +134,42 @@ export class PrFollowUp {
         this.deps.log?.(`github follow-up for PR #${pr.number}: ${key} is not an issue here`);
         continue;
       }
+      const resolve = () => this.resolveIssue(project, tracker, ref, pr, label);
       try {
-        const current = await tracker.getIssue(project, ref);
-        if (current.state !== "closed") {
-          try {
-            await tracker.setStatus(project, ref, "completed");
-          } catch (error) {
-            if (!(error instanceof TrackerChecklistOpenError)) throw error;
-            // Never forced (FR-W2): it stays started, with a comment and an inbox item.
-            const reason = `[#${pr.number}](${pr.url}) was merged`;
-            await checklistStillOpen(this.deps.inbox, project, tracker, ref, reason);
-            continue;
-          }
-        }
-        if (current.recentComments.some((c) => c.body.includes(pr.url))) continue;
-        await tracker.comment(
-          project,
-          ref,
-          `Resolved by [#${pr.number}](${pr.url}), merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
-        );
+        await (this.deps.serialize
+          ? this.deps.serialize(project.id, ref.number, resolve)
+          : resolve());
       } catch (error) {
         this.deps.log?.(`github follow-up for PR #${pr.number}: ${key}: ${errorMessage(error)}`);
       }
     }
+  }
+
+  private async resolveIssue(
+    project: Project,
+    tracker: PrIssueTracker["tracker"],
+    ref: TrackerRef,
+    pr: GithubPr,
+    label: string,
+  ): Promise<void> {
+    const current = await tracker.getIssue(project, ref);
+    if (current.state !== "closed") {
+      try {
+        await tracker.setStatus(project, ref, "completed");
+      } catch (error) {
+        if (!(error instanceof TrackerChecklistOpenError)) throw error;
+        // Never forced (FR-W2): it stays started, with a comment and an inbox item.
+        const reason = `[#${pr.number}](${pr.url}) was merged`;
+        await checklistStillOpen(this.deps.inbox, project, tracker, ref, reason);
+        return;
+      }
+    }
+    if (current.recentComments.some((c) => c.body.includes(pr.url))) return;
+    await tracker.comment(
+      project,
+      ref,
+      `Resolved by [#${pr.number}](${pr.url}), merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
+    );
   }
 
   /**
