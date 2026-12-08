@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "node --watch --watch-preserve-output --import tsx src/dev.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --root ../.. --project '@codeden/server*'",
     "db:generate": "drizzle-kit generate",
     "test:live": "node scripts/test-live.mjs"
   },

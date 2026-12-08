@@ -274,6 +274,8 @@ pnpm --filter @codeden/server test        # unit + integration (real runner, Fak
 pnpm --filter @codeden/server test:live   # real Claude and Codex sessions end to end (small cost)
 ```
 
+To run one file, pass it without `--`: `pnpm --filter @codeden/server test test/<name>.test.ts`. With a `--` before the file, vitest ignores the file and runs every server suite.
+
 Server tests run the runner without the real Claude/Codex adapters (`CODEDEN_BUILTIN_PROVIDERS=0`), so they never reach a live agent or the utility model.
 
 From the repo root, `pnpm test` runs the suites that drive real processes with timing-sensitive waits (Chromium, terminals, detached runners: `RUNNER_PROCESS_TESTS` / `SERVER_PROCESS_TESTS` in `vitest.config.ts`) after the parallel batch, one file at a time, so a loaded machine cannot starve their waits. `CODEDEN_LIVE=1 CODEDEN_LIVE_GITHUB=1 pnpm --filter @codeden/server test:live -- github` runs the GitHub flow against a new private `codeden-sandbox-<random>` repository (issue, PR from a Fake session, evidence, commit statuses as checks, squash merge, follow-up) and deletes it when the `gh` token has `delete_repo`; `CODEDEN_LIVE_GITHUB_REPO=codeden-sandbox-<id>` reuses a leftover one. Unit tests use a fake GitHub behind Octokit's `fetch` (`test/support/fake-github.ts`). `pnpm test:live` (`CODEDEN_LIVE=1`) also runs `test/live/workbench.live.test.ts`: a real Claude session drives the browser tools, and the Codex engine generates an image through `generate_image`.
