@@ -38,6 +38,7 @@ import * as issues from "../trackers/github/issues";
 import { GithubIssuesTracker } from "../trackers/github/tracker";
 import { ItsaplanTracker } from "../trackers/itsaplan/tracker";
 import { TrackerRegistry } from "../trackers/registry";
+import type { IssueSerializer } from "../trackers/status-moves";
 import { TrackerSync } from "../trackers/sync";
 import { remoteWorkspaceFs } from "../workspace-fs/workspace-fs";
 import { type AttachEvidenceInput, type AttachEvidenceResult, attachEvidence } from "./attach";
@@ -85,6 +86,8 @@ export interface GithubServiceDeps extends RunnerDeps {
    * code host reports it instead of GitHub's connection (CDEN-121). Default: ready.
    */
   trackerAvailability?: (project: Project) => Promise<TrackerAvailability>;
+  /** The issues' status-move chain, for the merge follow-up's completion (CDEN-154). */
+  serializeMoves?: IssueSerializer;
   log?: (message: string) => void;
 }
 
@@ -133,6 +136,7 @@ export class GithubService {
             this.data
               .issues(projectId, "open", Number.MAX_SAFE_INTEGER)
               .find((issue) => issue.externalId === externalId),
+          openIssues: (projectId) => this.data.issues(projectId, "open", Number.MAX_SAFE_INTEGER),
           log: deps.log,
         }),
       ]);
@@ -166,6 +170,7 @@ export class GithubService {
       inbox: deps.inbox,
       issuesOf: (projectId) => this.issueTracker(projectId),
       store: this.data,
+      serialize: deps.serializeMoves,
       log: deps.log,
     });
     this.reviewInbox = new PrReviewInbox({ inbox: deps.inbox, repo: deps.repo });

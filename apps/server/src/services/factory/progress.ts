@@ -261,6 +261,9 @@ async function regression(
     title: `Revert "${item.title}"`.slice(0, 200),
     summary: `CI on ${branch} failed after #${prNumber} was merged (${sha}).`,
     source: "revert" as const,
+    // The factory writes the revert (API or its own agent), restoring the branch to its state
+    // before the merge: system work, trusted whatever the reverted item's trust was.
+    trust: "trusted" as const,
     area: item.area,
     type: "bug" as const,
     investigation: {

@@ -244,8 +244,20 @@ async function idleShare(ms: number): Promise<number> {
  * CPU. With a worker per CPU on top of that load, the process-heavy suites starved each other
  * past their timeouts, and Vitest's own workers could not start within its fixed 60 s.
  * `VITEST_MAX_WORKERS` (which Vitest reads for every project) or `--maxWorkers` still wins.
+ *
+ * Vitest loads this file several times in one process (once for the root, then again, in
+ * parallel, for the projects), and every project reads `VITEST_MAX_WORKERS` when its config is
+ * resolved. Measuring per load let a near-50% machine give one load "idle" and another "busy", so
+ * projects got different `maxWorkers` and Vitest refused the run (CDEN-76). The decision is made
+ * once per process and every load waits for it.
  */
-async function capWorkersWhenBusy(): Promise<void> {
+function capWorkersWhenBusy(): Promise<void> {
+  const shared = globalThis as { codedenCapWorkers?: Promise<void> };
+  shared.codedenCapWorkers ??= decideWorkerCap();
+  return shared.codedenCapWorkers;
+}
+
+async function decideWorkerCap(): Promise<void> {
   if (process.env.VITEST_MAX_WORKERS) return;
   if (process.argv.some((arg) => arg.startsWith("--maxWorkers"))) return;
   const idle = await idleShare(300);

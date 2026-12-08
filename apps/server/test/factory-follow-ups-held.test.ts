@@ -58,6 +58,7 @@ async function mergeWith(followUps: ReviewFollowUp[], title?: string, issue?: nu
 /** A merged item whose follow-ups were held at `heldAt` (as a merge long ago left them). */
 function heldItem(n: number, followUps: Array<Partial<FactoryFollowUp> & { heldAt: string }>) {
   return env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: `issue:${100 + n}`,
     title: `Merged work ${n}`,
