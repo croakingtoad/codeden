@@ -15,6 +15,7 @@ import {
   toCreateRequest,
 } from "@/components/automations/draft";
 import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
+import { TrackerLoadError } from "@/components/automations/tracker-load-error";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -117,9 +118,11 @@ export function NewAutomationPage({
 
   if (!project) return null;
   const tz = project.timezone ?? localTimezone();
-  const problems = draft
-    ? draftProblems(draft, tz, authorsBareFor(draft.target, project.tracker))
-    : ["Loading"];
+  const problems = !draft
+    ? ["Loading"]
+    : tracker.error
+      ? ["The project's tracker settings didn't load."]
+      : draftProblems(draft, tz, authorsBareFor(draft.target, project.tracker));
   const submit = (run: boolean) => draft && create.mutate({ draft, run });
 
   return (
@@ -170,7 +173,13 @@ export function NewAutomationPage({
       />
       <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
         <div className="mx-auto w-full max-w-4xl space-y-3 px-6 py-6">
-          {draft && !tracker.pending ? (
+          {tracker.error ? (
+            <TrackerLoadError
+              error={tracker.error}
+              onRetry={tracker.retry}
+              retrying={tracker.retrying}
+            />
+          ) : draft && !tracker.pending ? (
             <>
               <AutomationForm
                 draft={draft}

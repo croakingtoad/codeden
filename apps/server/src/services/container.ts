@@ -371,6 +371,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
     // Built below (it needs the itsaplan connection); only called per request.
     trackerAvailability: (project) => projectTrackers.availability(project),
+    // Built below (it needs the trackers); only called once PR events flow.
+    serializeMoves: (projectId, number, fn) => statusMoves.serialize(projectId, number, fn),
     ...opts.github,
     log: opts.log,
   });

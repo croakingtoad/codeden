@@ -269,9 +269,16 @@ export function createChecksEnv(): ChecksEnv {
 
 export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Wait for `check` to hold, up to a generous deadline. */
+/**
+ * How long `until` waits: generous, so a busy machine (the full suite, parallel builds) does not
+ * time it out, yet under the 40 s test timeout of the `@codeden/server` project that runs its
+ * users, so a real hang fails with `until`'s own "timed out" rather than a bare Vitest timeout.
+ */
+const UNTIL_DEADLINE_MS = 30_000;
+
+/** Wait for `check` to hold, up to `UNTIL_DEADLINE_MS` (30 s). */
 export async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + UNTIL_DEADLINE_MS;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("timed out");
     await wait(5);
