@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EventEnvelope, SessionSnapshot } from "@codeden/contracts";
+import { AGENT_EVENT_PREFIX, EventEnvelope, SessionSnapshot } from "@codeden/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isProcessAlive, type RunningServer, readLiveRunnerLock, startServer } from "../src";
 import { sampleSession } from "./helpers";
@@ -111,9 +111,16 @@ describe("server <-> runner", () => {
     expect(server.runner?.status.runnerId).toBe(before?.runnerId);
     const status = await server.runner?.request({ name: "runner.status" });
     expect(status?.journal.unacked).toBe(0);
-    // No agent events were re-imported: only the disconnect/reconnect markers were appended.
+    // No agent or session events were re-imported: only the disconnect/reconnect markers, plus
+    // whatever the server itself does on start (it settles the inbox item of the cut-off run).
     const fresh = server.store.listAfter(seqBefore).map((e) => e.type);
-    expect(fresh).toEqual(["runner.disconnected", "runner.connected"]);
+    expect(
+      fresh.filter((t) => t.startsWith(AGENT_EVENT_PREFIX) || t.startsWith("session.")),
+    ).toEqual([]);
+    expect(fresh.filter((t) => t.startsWith("runner."))).toEqual([
+      "runner.disconnected",
+      "runner.connected",
+    ]);
   });
 
   it("stops the runner on request", async () => {
