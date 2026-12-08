@@ -102,9 +102,13 @@ describe("update_checklist (FR-L9)", () => {
   }
 
   /** The tool's text, or its error text (a refusal comes back as `isError`, not a throw). */
-  const call = async (args: Record<string, unknown>, sessionId: string) => {
+  const call = async (
+    args: Record<string, unknown>,
+    sessionId: string,
+    role: "agent" | "pm" = "agent",
+  ) => {
     const out = (await services.tools.call("update_checklist", args, {
-      role: "agent",
+      role,
       sessionId,
       projectId: project.id,
       caller: "mcp",
@@ -151,11 +155,101 @@ describe("update_checklist (FR-L9)", () => {
   it("refuses an id the issue doesn't have, and ticks nothing", async () => {
     setup();
     const ref = startedIssue(fake, ["works"]);
-    const session = agentSession(null);
+    const session = agentSession({ number: ref.number, key: ref.key, url: "https://plan.test/i" });
     const out = await call({ number: ref.number, items: [{ id: "999999" }] }, session.id);
     expect(out.error).toBe(true);
     expect(out.text).toContain(`${ref.key} has no checklist item 999999`);
     expect(doneOnFake(ref)).toEqual([false]);
+  });
+
+  describe("an agent acts only on its own session's issue (CDEN-169)", () => {
+    /** The first item's id on the fake, to tick without asking the tool. */
+    const firstItemId = (ref: TrackerRef) => {
+      const issueId = fake.byNumber(ref.number)?.id;
+      const id = fake.checklists.find((c) => c.issueId === issueId)?.items[0]?.id;
+      if (id === undefined) throw new Error(`no item on ${ref.key}`);
+      return String(id);
+    };
+
+    it("refuses another issue's number, reading and writing nothing on the tracker", async () => {
+      setup();
+      const own = startedIssue(fake, ["mine"]);
+      const other = startedIssue(fake, ["theirs"]);
+      const session = agentSession({
+        number: own.number,
+        key: own.key,
+        url: "https://plan.test/i",
+      });
+      const sent = fake.requests.length;
+
+      const out = await call(
+        { number: other.number, items: [{ id: firstItemId(other) }] },
+        session.id,
+      );
+      expect(out.error).toBe(true);
+      expect(out.text).toContain(`only your session's issue, ${own.key}`);
+      expect(fake.requests.slice(sent)).toEqual([]);
+      expect(doneOnFake(other)).toEqual([false]);
+
+      // Listing it is refused the same way.
+      expect((await call({ number: other.number }, session.id)).error).toBe(true);
+      expect(fake.requests.slice(sent)).toEqual([]);
+    });
+
+    it("ticks its own issue when it names its own number", async () => {
+      setup();
+      const own = startedIssue(fake, ["mine", "also"]);
+      startedIssue(fake, ["theirs"]);
+      const session = agentSession({
+        number: own.number,
+        key: own.key,
+        url: "https://plan.test/i",
+      });
+      const out = await call({ number: own.number, items: [{ id: firstItemId(own) }] }, session.id);
+      expect(out.error).toBe(false);
+      expect(out.text).toContain(`${own.key} checklist: 1 of 2 done.`);
+      expect(doneOnFake(own)).toEqual([true, false]);
+    });
+
+    it("ticks its own issue when it omits the number", async () => {
+      setup();
+      const own = startedIssue(fake, ["mine"]);
+      const session = agentSession({
+        number: own.number,
+        key: own.key,
+        url: "https://plan.test/i",
+      });
+      const out = await call({ items: [{ id: firstItemId(own) }] }, session.id);
+      expect(out.error).toBe(false);
+      expect(doneOnFake(own)).toEqual([true]);
+    });
+
+    it("an agent session with no issue gets the no-issue error, number or not", async () => {
+      setup();
+      const other = startedIssue(fake, ["theirs"]);
+      const session = agentSession(null);
+      const sent = fake.requests.length;
+      for (const args of [{}, { number: other.number, items: [{ id: firstItemId(other) }] }]) {
+        const out = await call(args, session.id);
+        expect(out.error).toBe(true);
+        expect(out.text).toContain("Your session has no issue");
+      }
+      expect(fake.requests.slice(sent)).toEqual([]);
+      expect(doneOnFake(other)).toEqual([false]);
+    });
+
+    it("the PM may still tick any issue in its project by number", async () => {
+      setup();
+      const issue = startedIssue(fake, ["works"]);
+      const out = await call(
+        { number: issue.number, items: [{ id: firstItemId(issue) }] },
+        "pm-session",
+        "pm",
+      );
+      expect(out.error).toBe(false);
+      expect(out.text).toContain(`${issue.key} checklist: 1 of 1 done.`);
+      expect(doneOnFake(issue)).toEqual([true]);
+    });
   });
 
   it("is not offered for a project on GitHub Issues (no checklists)", async () => {
