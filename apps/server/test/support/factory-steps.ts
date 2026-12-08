@@ -47,6 +47,7 @@ export function factorySteps(env: () => FactoryEnv) {
   /** A feature, already analyzed, waiting for an agent. */
   const backlogItem = (title = "Add a counter", issue = 3) =>
     e().factory.data.createItem({
+      trust: "trusted",
       projectId: e().project.id,
       workKey: `issue:${issue}`,
       title,

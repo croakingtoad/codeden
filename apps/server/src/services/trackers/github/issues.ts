@@ -15,7 +15,7 @@ import type { EventStore } from "../../../events/store";
 import { errorMessage } from "../../errors";
 import type { GithubClient } from "../../github/client";
 import type { GithubStore } from "../../github/store";
-import { diffIssue, lifecycleChanges, type RestIssue, toGithubIssue } from "./diff";
+import { diffIssue, type RestIssue, toGithubIssue } from "./diff";
 
 export interface IssueDeps {
   client: GithubClient;
@@ -47,7 +47,7 @@ export async function project(
  * The issue events not yet applied: the sync and a read or write of the same issue can both
  * diff it against the same stored row while they await GitHub, and only the first to append
  * may report the change. Call right before appending, with no await in between. An event at the
- * stored `updatedAt` is new only while its lifecycle fields still differ from the stored row.
+ * stored `updatedAt` is new only while its content still differs from the stored row.
  */
 export function unapplied(store: Pick<GithubStore, "issue">, events: NewEvent[]): NewEvent[] {
   return events.filter((e) => {
@@ -55,8 +55,10 @@ export function unapplied(store: Pick<GithubStore, "issue">, events: NewEvent[])
     if (!e.type.startsWith("issue.") || !issue) return true;
     const stored = store.issue(issue.projectId, issue.number);
     if (!stored || stored.updatedAt < issue.updatedAt) return true;
-    // A link or checklist change leaves `updatedAt` alone (itsaplan): new while it differs.
-    return stored.updatedAt === issue.updatedAt && lifecycleChanges(stored, issue).length > 0;
+    // An equal time doesn't mean the same content: GitHub gives `updated_at` in whole seconds, so
+    // a change in the same second as the stored row keeps its time, and a link or checklist
+    // change leaves `updatedAt` alone (itsaplan). Either is new while it differs.
+    return stored.updatedAt === issue.updatedAt && diffIssue(stored, issue).length > 0;
   });
 }
 

@@ -32,6 +32,60 @@ describe("tracker kind check (FR-S10)", () => {
     expect(siteLines(text, consts).map((s) => s.line)).toEqual([2, 3, 5]);
   });
 
+  it("finds includes, Object.is, template literals, Kind names and bracket access (CDEN-88)", () => {
+    const text = [
+      'if (["github"].includes(kind)) a();',
+      'if (["github", "gitlab"].includes(x.kind)) a();',
+      "if (Object.is(t.kind, `github`)) a();",
+      'if (Object.is("github", t.kind)) a();',
+      "if (t.kind === `github`) a();",
+      'if (trackerKind === "github") a();',
+      'if (t["kind"] === "github") a();',
+      "switch (trackerKind) {",
+      "  case `github`:",
+      "}",
+      "switch (t['kind']) {",
+      '  case "github":',
+      "}",
+    ].join("\n");
+    expect(siteLines(text).map((s) => s.line)).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 12]);
+  });
+
+  it("finds array, object-member and aliased constants (CDEN-88)", () => {
+    const text = [
+      'const PR_KINDS = ["github", "gitlab"] as const;',
+      'const KINDS = { GITHUB: "github", LOCAL: "local" } as const;',
+      "if (PR_KINDS.includes(t.kind)) a();",
+      "if (t.kind === KINDS.GITHUB) a();",
+      "if (t.kind === KINDS.LOCAL) a();",
+    ].join("\n");
+    const consts = githubConstants(text);
+    expect(consts).toEqual(["PR_KINDS", "KINDS.GITHUB"]);
+    expect(siteLines(text, consts).map((s) => s.line)).toEqual([3, 4]);
+
+    const aliased = [
+      'import { GITHUB_KIND as G } from "./kinds";',
+      "if (t.kind === G) a();",
+      "if (t.kind === H) a();",
+    ].join("\n");
+    expect(siteLines(aliased, ["GITHUB_KIND"]).map((s) => s.line)).toEqual([2]);
+  });
+
+  it("does not flag github used for anything but a kind", () => {
+    const text = [
+      'if (repo.includes("github")) a();',
+      'if (url === "github.com") a();',
+      'if (githubToken === "github") a();',
+      'if (name === "github") a();',
+      'if (Object.is(name, "github")) a();',
+      'if (["github"].includes(name)) a();',
+      'if (mankind === "github") a();',
+      'if (t["kinds"] === "github") a();',
+      "const host = `github.com`;",
+    ].join("\n");
+    expect(siteLines(text)).toEqual([]);
+  });
+
   it("matches allowed sites by line, so swapping one for another fails", () => {
     const listed = { "a.ts": [['return p.kind === "github";', "code host"]] };
     const site = (text) => ({ file: "a.ts", line: 1, text });
