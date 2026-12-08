@@ -53,9 +53,14 @@ export async function holdEarlyPr(
   const note = earlyPrNote(pr);
   let told = Boolean(item.nudges[key]);
   if (!told) {
-    const on = item.issue ? `#${item.issue.number}` : `"${item.title}"`;
-    told = await ctx.issues
-      .comment(
+    // `#N` on the PR links GitHub's own issue N: right only when the issue lives there (CDEN-295).
+    const on = !item.issue
+      ? `"${item.title}"`
+      : ctx.issues.issueOnCodeHost(item.projectId)
+        ? `#${item.issue.number}`
+        : `[${item.issue.key ?? item.issue.url}](${item.issue.url})`;
+    told = await ctx.codeHost
+      .commentOnPr(
         item.projectId,
         pr.number,
         `**CodeDen software factory**: Waiting for spec approval on ${on}; this PR won't be reviewed or merged until then.`,
@@ -82,13 +87,18 @@ export async function holdEarlyPr(
 }
 
 /** Stages in which the work stopped: a PR held for its spec has nothing left to wait for. */
-const STOPPED: ReadonlySet<FactoryItemStage> = new Set(["rejected", "merged", "reverted"]);
+const STOPPED: ReadonlySet<FactoryItemStage> = new Set(["rejected", "merged", "reverted", "split"]);
 
-function closing(item: FactoryItem, by: GitHubPrRef | null): string {
+function closing(item: FactoryItem, by: GitHubPrRef | null, issueOnHost: boolean): string {
   if (by) {
     return `Superseded by #${by.number} (${by.url}), which carries on this work after its spec was approved. Closed by the CodeDen factory.`;
   }
-  const on = item.issue ? ` on #${item.issue.number}` : "";
+  // `#N` on the PR links GitHub's own issue N: right only when the issue lives there (CDEN-304).
+  const on = !item.issue
+    ? ""
+    : issueOnHost
+      ? ` on #${item.issue.number}`
+      : ` on [${item.issue.key ?? item.issue.url}](${item.issue.url})`;
   const why = item.reason ? `: ${item.reason}` : "";
   return `**CodeDen software factory**: closing this pull request. It was opened before the spec${on} was approved, and that work stopped${why}.`;
 }
@@ -108,7 +118,11 @@ export async function closeEarlyPrs(ctx: FactoryContext, project: Project): Prom
       const state = ctx.codeHost.prRef(project.id, number)?.state ?? "open";
       if (!adopted && (state === "open" || state === "draft")) {
         try {
-          await ctx.codeHost.closePr(project.id, number, closing(item, item.pr));
+          await ctx.codeHost.closePr(
+            project.id,
+            number,
+            closing(item, item.pr, ctx.issues.issueOnCodeHost(project.id)),
+          );
         } catch (error) {
           ctx.log?.(`factory: closing #${number}: ${errorMessage(error)}`);
           continue;

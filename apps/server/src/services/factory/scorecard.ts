@@ -5,8 +5,10 @@ import type {
   FactoryScorecardRow,
   ScorecardAgent,
   ScorecardDays,
+  ScorecardGroupBy,
 } from "@codeden/contracts";
 import type { FactoryContext } from "./context";
+import { groupStats, itemPlaces } from "./groups";
 import { itemCosts } from "./item-cost";
 import { isInfraFailure } from "./recover";
 import { median, revertedAt } from "./stats";
@@ -204,23 +206,29 @@ export function scorecard(
 /**
  * `GET /api/projects/:id/factory/scorecard`: the project's items, the models of the counted
  * items' builder and reviewer sessions (looked up by id, archived or not, however many sessions
- * the project has had since) and what the counted items cost, from one ledger read.
+ * the project has had since) and what the counted items cost, from one ledger read. With
+ * `groupBy`, also the work per epic or cycle over all the project's items (`groups.ts`, FR-F8).
  */
 export async function buildScorecard(
-  ctx: Pick<FactoryContext, "projects" | "now" | "store" | "repo" | "usage" | "sessions">,
+  ctx: Pick<
+    FactoryContext,
+    "projects" | "now" | "store" | "repo" | "usage" | "sessions" | "issues"
+  >,
   projectId: string,
   days: ScorecardDays,
+  groupBy?: ScorecardGroupBy,
 ): Promise<FactoryScorecard> {
   const project = ctx.projects.get(projectId);
   const now = ctx.now();
   const end = now.getTime();
   const since = end - days * DAY_MS;
-  const counted = ctx.store
-    .items(projectId)
-    .filter((i) => scorecardOutcome(i, since, end) !== null);
+  const all = ctx.store.items(projectId);
+  const counted = all.filter((i) => scorecardOutcome(i, since, end) !== null);
   const models = ctx.repo.modelsOf(
     counted.flatMap((i) => [i.builderSessionId, i.reviewerSessionId].filter((id) => id !== null)),
   );
-  const costs = await itemCosts(ctx, projectId, project.factoryLimits, counted);
-  return scorecard(projectId, counted, { models, costs }, now, days);
+  const costs = await itemCosts(ctx, projectId, project.factoryLimits, groupBy ? all : counted);
+  const card = scorecard(projectId, counted, { models, costs }, now, days);
+  if (!groupBy) return card;
+  return { ...card, groupBy, groups: groupStats(all, itemPlaces(ctx, projectId), costs, groupBy) };
 }

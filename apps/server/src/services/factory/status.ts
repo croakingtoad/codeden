@@ -16,6 +16,7 @@ import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { factoryNeed } from "./controls";
 import { drainStatus } from "./drain";
 import { heldFollowUps } from "./follow-ups-held";
+import { type ItemPlace, itemPlaces } from "./groups";
 import { heldIssues, itemHeld } from "./hold";
 import { takenIn } from "./intake";
 import { itemCosts } from "./item-cost";
@@ -32,12 +33,14 @@ import { wipOf } from "./wip";
 
 /**
  * A work item for the panel and the pipeline diagram; `owned` is the open PR the factory still
- * owns for it (`ownedPr`), `cost` what it cost so far (`item-cost.ts`).
+ * owns for it (`ownedPr`), `cost` what it cost so far (`item-cost.ts`), `place` its parent and
+ * cycle in the tracker's plan (`groups.ts`).
  */
 export function workItem(
   i: FactoryItem,
   owned: GitHubPrRef | null = null,
   cost: FactoryItemCost | null = null,
+  place: ItemPlace = {},
 ): FactoryWorkItem {
   const step = pipelineStep(i);
   return {
@@ -61,6 +64,8 @@ export function workItem(
     attempts: i.attempts,
     reason: i.reason,
     note: i.note,
+    ...(i.ineligible?.length ? { ineligible: i.ineligible } : {}),
+    ...place,
     failureKind: i.failureKind,
     stepSince: i.stepSince,
     mergedAt: i.mergedAt,
@@ -118,7 +123,8 @@ export async function buildStatus(ctx: FactoryContext, projectId: string): Promi
   const costs = await itemCosts(ctx, projectId, project.factoryLimits, [
     ...new Map([...waiting, ...active, ...done, ...viewRecent].map((i) => [i.id, i])).values(),
   ]);
-  const toWork = (i: FactoryItem) => workItem(i, owned(i), costs.get(i.id) ?? null);
+  const placeOf = itemPlaces(ctx, projectId);
+  const toWork = (i: FactoryItem) => workItem(i, owned(i), costs.get(i.id) ?? null, placeOf(i));
   const spend = budgetSpend(ctx, projectId, localDay(ctx.now()), project.factoryLimits);
   const globalKill = ctx.settings.get().factory.killSwitch;
   const githubLogin = isFactoryMode(project.autonomyMode)
@@ -147,7 +153,7 @@ export async function buildStatus(ctx: FactoryContext, projectId: string): Promi
     pullRequests: pullRequests(ctx, project, all),
     recent: done.map(toWork),
     viewRecent: viewRecent.map(toWork),
-    ignored: ignored.map((i) => workItem(i)),
+    ignored: ignored.map((i) => workItem(i, null, null, placeOf(i))),
     held: heldIssues(ctx, projectId, loop, all, (issue) => takenIn(loop, issue)),
     githubLogin,
     scout: project.autonomyMode === "dark_factory" ? scoutStatus(ctx, project, loop, spend) : null,

@@ -1,9 +1,10 @@
-import type { Classification, Confidence, WorkType } from "@codeden/contracts";
+import type { Classification, Confidence, TrackerIssueType, WorkType } from "@codeden/contracts";
 
 /**
  * The "Identify type" step (§10.1): every trusted issue is classified as a bug, a feature or a
- * docs change, which picks its pipeline. A GitHub label settles it; otherwise one call to the
- * utility model; otherwise keywords. Pure, apart from the model call the caller passes in.
+ * docs change, which picks its pipeline. The tracker's issue type settles it (FR-F1; GitHub issues
+ * have none), then a label; otherwise one call to the utility model; otherwise keywords. Pure,
+ * apart from the model call the caller passes in.
  */
 
 /** Labels the factory puts on issues once it knows their type. */
@@ -29,6 +30,11 @@ export function typeFromLabels(labels: readonly string[]): WorkType | null {
     for (const [type, re] of LABEL_TYPES) if (re.test(label.trim())) found.add(type);
   }
   return found.size === 1 ? ([...found][0] ?? null) : null;
+}
+
+/** The pipeline a tracker issue type names; a task or chore names none. */
+export function typeFromIssueType(type: TrackerIssueType | null | undefined): WorkType | null {
+  return type === "bug" || type === "feature" || type === "docs" ? type : null;
 }
 
 const DOCS_WORDS =
@@ -99,13 +105,29 @@ export function parseClassification(
   }
 }
 
-/** Classify one issue: label, then the model, then keywords. */
+/** Classify one issue: its tracker type, then a label, then the model, then keywords. */
 export async function classifyIssue(
-  issue: { title: string; body: string; labels: string[] },
+  issue: {
+    title: string;
+    body: string;
+    labels: string[];
+    type?: TrackerIssueType | null;
+    typeName?: string | null;
+  },
   model: (system: string, prompt: string) => Promise<string | null>,
   now: Date,
 ): Promise<Classification> {
   const at = now.toISOString();
+  const typed = typeFromIssueType(issue.type);
+  if (typed) {
+    return {
+      type: typed,
+      confidence: "high",
+      rationale: `The issue's type is ${issue.typeName ?? issue.type}.`,
+      by: "type",
+      at,
+    };
+  }
   const labelled = typeFromLabels(issue.labels);
   if (labelled) {
     return {

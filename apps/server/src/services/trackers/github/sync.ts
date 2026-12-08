@@ -14,15 +14,16 @@ export const BASELINE_CLOSED_DAYS = 30;
 export const PAGE_SIZE = 100;
 /** How far behind the cursor the incremental listing starts (late-listed issues, CDEN-69). */
 const SINCE_OVERLAP_MS = 2 * 60_000;
+/**
+ * Every how many incremental polls the open issues are listed again, to catch one the `since`
+ * listing indexed too late for the overlap (CDEN-102): ~15 min at the 60 s idle interval.
+ */
+export const RECONCILE_EVERY = 15;
 
-/** First import: open issues and PRs plus those closed in the last 30 days. */
-export async function listBaseline(
-  client: GithubClient,
-  repo: GitHubRepo,
-  now: () => number,
-): Promise<RestIssue[]> {
-  const listed: RestIssue[] = [];
-  await client.run(async (octokit) => {
+/** Open issues and PRs, up to `BASELINE_OPEN_PAGES` pages. */
+export function listOpen(client: GithubClient, repo: GitHubRepo): Promise<RestIssue[]> {
+  return client.run(async (octokit) => {
+    const listed: RestIssue[] = [];
     for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
       const res = await octokit.rest.issues.listForRepo({
         owner: repo.owner,
@@ -34,6 +35,18 @@ export async function listBaseline(
       listed.push(...(res.data as RestIssue[]));
       if (res.data.length < 100) break;
     }
+    return listed;
+  });
+}
+
+/** First import: open issues and PRs plus those closed in the last 30 days. */
+export async function listBaseline(
+  client: GithubClient,
+  repo: GitHubRepo,
+  now: () => number,
+): Promise<RestIssue[]> {
+  const listed = await listOpen(client, repo);
+  await client.run(async (octokit) => {
     const since = new Date(now() - BASELINE_CLOSED_DAYS * 86_400_000).toISOString();
     const closed = await octokit.rest.issues.listForRepo({
       owner: repo.owner,

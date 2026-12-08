@@ -67,6 +67,13 @@ export const TrackerCapabilities = z.object({
    * (FR-L10). Absent means false: briefs carry no documents and a spec is posted as a comment.
    */
   documents: z.boolean().optional(),
+  /**
+   * Issues belong to initiatives (`TrackerIssue.initiativeId`), reporting groups that are never
+   * phases (FR-L1, FR-L4); an itsaplan initiative belongs to one project: the Issues tab shows and filters them, and the
+   * factory's board, scorecard and digest report per initiative (FR-L13). Absent means false
+   * (GitHub Issues, NFR-3).
+   */
+  initiatives: z.boolean().optional(),
 });
 export type TrackerCapabilities = z.infer<typeof TrackerCapabilities>;
 
@@ -156,7 +163,17 @@ const trackerIssueFields = {
    */
   issueLinks: z.array(TrackerIssueLink).nullable().optional(),
   phase: TrackerPhase.nullable().optional(),
+  /**
+   * The name of the initiative the issue belongs to (`capabilities.initiatives`), its latest title
+   * in the tracker; null without one. Shown, never used to tell initiatives apart: that is
+   * `initiativeId` (`initiativeKey`).
+   */
   initiative: z.string().nullable().optional(),
+  /**
+   * The tracker's id of the issue's initiative; null without one. Absent or null on an issue
+   * synced before ids were kept, until its next sync (`initiativeKey` falls back to the title).
+   */
+  initiativeId: z.string().nullable().optional(),
   priority: z.string().nullable().optional(),
   assignee: z.string().nullable().optional(),
   delegate: z.string().nullable().optional(),
@@ -183,6 +200,19 @@ function withKey<T extends { number: number; key?: string | undefined }>(
 /** One issue (pull requests excluded), as projected into the issues table. */
 export const TrackerIssue = z.object(trackerIssueFields).transform(withKey);
 export type TrackerIssue = z.infer<typeof TrackerIssue>;
+
+/**
+ * What tells an issue's initiative apart (FR-L13): the factory's per-initiative groups, the board's
+ * lanes and the Issues tab's filter key on it. It is the initiative's id, so two initiatives with
+ * the same title stay apart and a renamed one stays one. An issue synced before ids were kept
+ * falls back to its title, prefixed so it never equals an id. Null without an initiative.
+ */
+export function initiativeKey(
+  issue: Pick<TrackerIssue, "initiative" | "initiativeId">,
+): string | null {
+  if (issue.initiativeId) return issue.initiativeId;
+  return issue.initiative ? `title:${issue.initiative}` : null;
+}
 
 /** A comment on a tracker issue (or a GitHub PR conversation). */
 export const TrackerComment = z.object({

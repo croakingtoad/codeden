@@ -115,6 +115,7 @@ export const STAGE_LABEL: Record<FactoryItemStage, { label: string; tone: Tone }
   rejected: { label: "Stopped", tone: "idle" },
   failed: { label: "Failed", tone: "failed" },
   escalated: { label: "Needs you", tone: "waiting" },
+  split: { label: "Split into subtasks", tone: "done" },
 };
 
 /** A factory PR's state on the panel's merge queue card, with what it means. */
@@ -229,6 +230,15 @@ export function stepLabel(step: PipelineStep, type: WorkType | null): string {
     case "stopped":
       return "Stopped";
   }
+}
+
+/**
+ * Why the lifecycle scheduler holds a queued item back (`ineligible`, FR-F2), as one line:
+ * "waiting on CDEN-7; next cycle (Cycle 4)". Null when it isn't held, so a free agent would
+ * start it; always null on GitHub projects, which have no lifecycle scheduler (NFR-3).
+ */
+export function heldText(item: { ineligible?: readonly { text: string }[] }): string | null {
+  return item.ineligible?.length ? item.ineligible.map((r) => r.text).join("; ") : null;
 }
 
 // ---------------------------------------------------------------- plain-language hints

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
 import { ServiceError } from "../../errors";
 import type { ItsaplanClient } from "./client";
 import { Limiter } from "./limiter";
@@ -21,8 +23,27 @@ export class ItsaplanIssueReads {
 
   constructor(private readonly client: Pick<ItsaplanClient, "get">) {}
 
-  /** The `issue:<id>` markers of these issues, by id, 20 a request, added to `revs` as read. */
-  async revs(ids: number[], revs: Record<string, string> = {}): Promise<Record<string, string>> {
+  /**
+   * Each active issue's links and checklists, by id, as a short signature, in one board read
+   * (CDEN-160): they move the board marker but not the issue's `updatedAt` (itsaplan migrations
+   * 0070 and 0210), and the board lists them for every issue. An
+   * issue with neither reads "0", as an untouched marker did, which keeps the cursor small.
+   */
+  async boardSigs(key: string): Promise<Record<string, string>> {
+    const path = `/projects/${encodeURIComponent(key)}/issues/board`;
+    const res = BoardBody.safeParse(await this.client.get<unknown>(path));
+    if (!res.success) {
+      throw new ServiceError(502, "itsaplan_error", "itsaplan's board answer was not understood");
+    }
+    return Object.fromEntries(res.data.issues.map((raw) => [raw.id, boardSig(raw)]));
+  }
+
+  /**
+   * The `issue:<id>` markers of these issues, by id, 20 a request: only to compare a cursor
+   * written before CDEN-160, which holds markers, once more.
+   */
+  async revs(ids: number[]): Promise<Record<string, string>> {
+    const revs: Record<string, string> = {};
     for (let i = 0; i < ids.length; i += REV_SCOPES_PER_READ) {
       const scopes = ids.slice(i, i + REV_SCOPES_PER_READ).map((id) => `issue:${id}`);
       const res = await this.client.get<{ revs: Record<string, string> }>("/sync/rev", {
@@ -106,4 +127,46 @@ export class ItsaplanIssueReads {
     this.creators.set(issueId, creator);
     return creator;
   }
+}
+
+/**
+ * The parts of a `GET /projects/:key/issues/board` row the signature reads. An itsaplan from
+ * before 2026-11-30 (fa5af0f8) lists no checklists on the board: read as none, so its checklist
+ * changes alone go unseen until the issue is otherwise read, but the sync still works.
+ */
+const BoardIssue = z.object({
+  id: z.int(),
+  links: z.array(z.object({ id: z.int(), relation: z.string(), issueId: z.int() })).default([]),
+  checklists: z
+    .array(
+      z.object({
+        id: z.int(),
+        items: z.array(z.object({ id: z.int(), done: z.boolean() })).default([]),
+      }),
+    )
+    .default([]),
+});
+type BoardIssue = z.infer<typeof BoardIssue>;
+const BoardBody = z.object({ issues: z.array(BoardIssue) });
+
+/**
+ * Whether the issue is the link's stored source, the end whose marker a link change moved: itsaplan
+ * stores `blocks`, `duplicates` and `relates` (from the smaller id), and the board shows the
+ * target `blocked_by`, `duplicated_by`, or `relates` back. Only the source is read again, so an
+ * unblocked issue stays unblocked `by` its blocker, as before.
+ */
+function isSource(raw: BoardIssue, link: BoardIssue["links"][number]): boolean {
+  if (link.relation === "relates") return raw.id < link.issueId;
+  return link.relation === "blocks" || link.relation === "duplicates";
+}
+
+function boardSig(raw: BoardIssue): string {
+  const links = raw.links.filter((l) => isSource(raw, l));
+  if (links.length === 0 && raw.checklists.length === 0) return "0";
+  // itsaplan doesn't order the links: sort, so an unchanged issue keeps its signature.
+  const parts = [
+    ...links.map((l) => `l${l.id}:${l.relation}:${l.issueId}`),
+    ...raw.checklists.flatMap((c) => [`c${c.id}`, ...c.items.map((i) => `i${i.id}:${+i.done}`)]),
+  ].sort();
+  return createHash("sha256").update(parts.join(",")).digest("base64url").slice(0, 16);
 }

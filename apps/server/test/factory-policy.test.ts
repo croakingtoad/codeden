@@ -16,6 +16,7 @@ import {
   mayMerge,
   protectedHits,
   queueOrder,
+  rankedQueueOrder,
   shouldPause,
 } from "../src/services/factory/policy";
 import { pickReviewer } from "../src/services/factory/reviewer-choice";
@@ -109,6 +110,25 @@ describe("factory policy (§10.1)", () => {
       "scout high",
       "scout normal",
     ]);
+  });
+
+  it("breaks a tie in source, score and age by issue number, then id, whatever the input order", () => {
+    const createdAt = new Date(Date.UTC(2026, 10, 11, 14, 0)).toISOString();
+    const issue = (number: number) => ({ number, url: `https://github.com/o/r/issues/${number}` });
+    const tied = [
+      { id: "a", source: "issue", score: null, createdAt, issue: issue(9) },
+      { id: "d", source: "issue", score: null, createdAt, issue: null },
+      { id: "c", source: "issue", score: null, createdAt, issue: issue(7) },
+      { id: "b", source: "issue", score: null, createdAt, issue: null },
+    ] as const;
+    const expected = ["c", "a", "b", "d"];
+    const reversed = [...tied].reverse();
+    expect([...tied].sort(queueOrder).map((i) => i.id)).toEqual(expected);
+    expect([...reversed].sort(queueOrder).map((i) => i.id)).toEqual(expected);
+
+    const ranked = rankedQueueOrder<(typeof tied)[number]>(() => 1);
+    expect([...tied].sort(ranked).map((i) => i.id)).toEqual(expected);
+    expect([...reversed].sort(ranked).map((i) => i.id)).toEqual(expected);
   });
 
   it("picks a reviewer on a different provider from the author, falling back with a note", () => {

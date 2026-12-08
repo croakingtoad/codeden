@@ -1,8 +1,17 @@
 import type { WorkType } from "@codeden/contracts";
-import { AlertTriangle, Coins, ListChecks, RotateCcw, ShieldAlert, UserRound } from "lucide-react";
+import {
+  AlertTriangle,
+  Coins,
+  CornerLeftUp,
+  Hourglass,
+  ListChecks,
+  RotateCcw,
+  ShieldAlert,
+  UserRound,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { capText, costText, costTitle, hasCost, nearCap } from "@/components/factory/item-cost";
-import { PR_STATE_LABEL, TYPE_LABEL } from "@/components/factory/meta";
+import { heldText, PR_STATE_LABEL, TYPE_LABEL } from "@/components/factory/meta";
 import { ageShort } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type CardState, cardNumber, cardStateLabel, prLabel, type ViewCard } from "./stages";
@@ -125,11 +134,22 @@ export function ViewCardButton({
   const checks = card.place === "reviewing" || card.place === "merge" ? w.checks : null;
   const cost = hasCost(w.cost) ? w.cost : null;
   const since = ageShort(card.since, now);
+  // Why the lifecycle scheduler holds it back (FR-F2); absent on GitHub projects (NFR-3). The
+  // activity line then gives that reason instead of the slot message, so it isn't said twice.
+  const held = heldText(w);
+  const activity = held && card.activity === held ? null : card.activity;
+  // Its parent issue (FR-F8), on trackers whose issues nest; GitHub items have none (NFR-3).
+  const parent = w.parentKey ?? null;
+  const parentTitle = parent
+    ? w.epic?.id === parent && w.epic.name
+      ? `Part of ${parent}: ${w.epic.name}`
+      : `Part of ${parent}`
+    : null;
   return (
     <button
       type="button"
       onClick={() => onOpen(card)}
-      aria-label={`${number} ${w.title}, ${cardStateLabel(card)}${cost ? `, cost ${costText(cost)}` : ""}`}
+      aria-label={`${number} ${w.title}${parent ? `, part of ${parent}` : ""}, ${cardStateLabel(card)}${held ? `, held back: ${held}` : ""}${cost ? `, cost ${costText(cost)}` : ""}`}
       data-testid="factory-view-card"
       data-state={card.state}
       className={cn(
@@ -143,6 +163,16 @@ export function ViewCardButton({
       <div className="flex min-w-0 items-center gap-1 overflow-hidden">
         <StateMarker state={card.state} />
         <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{number}</span>
+        {parent && (
+          <span
+            className="inline-flex shrink-0 items-center gap-px font-mono text-[10px] text-muted-foreground/80"
+            title={parentTitle ?? undefined}
+            data-testid="factory-view-card-parent"
+          >
+            <CornerLeftUp className="size-2.5 shrink-0" aria-hidden />
+            {parent}
+          </span>
+        )}
         <TypeBadge type={w.type} fit />
         {w.trust === "admitted" && (
           <ShieldAlert
@@ -158,6 +188,16 @@ export function ViewCardButton({
         </span>
       </div>
       <div className="mt-1 line-clamp-2 text-[12.5px] leading-snug font-medium">{w.title}</div>
+      {held && (
+        <div
+          className="mt-1 flex min-w-0 items-start gap-1 text-2xs leading-snug text-muted-foreground"
+          title={`Held back: ${held}`}
+          data-testid="factory-view-card-ineligible"
+        >
+          <Hourglass className="mt-px size-2.5 shrink-0" aria-hidden />
+          <span className="line-clamp-2 min-w-0 break-words">{held}</span>
+        </div>
+      )}
       {(w.attempts > 0 || pr || checks || cost) && (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {w.attempts > 0 && (
@@ -197,7 +237,7 @@ export function ViewCardButton({
           )}
         </div>
       )}
-      <div className="mt-0.5 truncate text-2xs text-muted-foreground">{card.activity}</div>
+      {activity && <div className="mt-0.5 truncate text-2xs text-muted-foreground">{activity}</div>}
     </button>
   );
 }

@@ -1,5 +1,5 @@
 import type { GithubIssue, GithubPr, Session, TrackerPhase } from "@codeden/contracts";
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { rowToSession } from "../../db/rows";
 import {
@@ -38,7 +38,16 @@ export interface TrackerSyncState {
 export class GithubStore {
   constructor(private readonly db: Db) {}
 
-  issues(projectId: string, state: IssueStateFilter = "open", limit = 500): GithubIssue[] {
+  /**
+   * The project's issues, latest first; with `initiative`, only that initiative's (by its
+   * `initiativeKey`, FR-L13).
+   */
+  issues(
+    projectId: string,
+    state: IssueStateFilter = "open",
+    limit = 500,
+    initiative?: string,
+  ): GithubIssue[] {
     const rows = this.db
       .select()
       .from(trackerIssues)
@@ -46,6 +55,7 @@ export class GithubStore {
         and(
           eq(trackerIssues.projectId, projectId),
           state === "all" ? undefined : eq(trackerIssues.state, state),
+          initiative === undefined ? undefined : initiativeIs(initiative),
         ),
       )
       .orderBy(desc(trackerIssues.updatedAt))
@@ -222,4 +232,12 @@ export class GithubStore {
 function withPhase(issue: GithubIssue, phases: Map<string, TrackerPhase>): GithubIssue {
   const current = issue.phase ? phases.get(issue.phase.id) : undefined;
   return current ? { ...issue, phase: current } : issue;
+}
+
+/** The rows of the initiative `key` names (`initiativeKey`): its id, or a title for rows without one. */
+function initiativeIs(key: string) {
+  const title = key.startsWith("title:") ? key.slice("title:".length) : null;
+  return title === null
+    ? eq(trackerIssues.initiativeId, key)
+    : and(isNull(trackerIssues.initiativeId), eq(trackerIssues.initiative, title));
 }

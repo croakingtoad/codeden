@@ -68,7 +68,7 @@ function issueKeyWithNumber(issue: Pick<GitHubIssueRef, "number" | "key">): stri
   return key === `#${issue.number}` ? key : `${key} (number ${issue.number})`;
 }
 
-/** "GitHub issue #12"for GitHub Issues (and old links without a tracker), else "issue CDEN-12". */
+/** "GitHub issue #12" for GitHub Issues (and old links without a tracker), else "issue CDEN-12". */
 function issueLabel(issue: GitHubIssueRef): string {
   const onGithub = issue.tracker === undefined || trackerOnCodeHost({ kind: issue.tracker });
   return `${onGithub ? "GitHub issue" : "issue"} ${issueKey(issue)}`;

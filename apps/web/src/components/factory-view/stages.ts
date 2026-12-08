@@ -7,7 +7,7 @@ import {
   factoryNeedLabel,
   type SessionStatus,
 } from "@codeden/contracts";
-import { stepLabel } from "@/components/factory/meta";
+import { heldText, stepLabel } from "@/components/factory/meta";
 import { issueKey } from "@/lib/issue-key";
 
 /**
@@ -266,6 +266,8 @@ function activityOf(
     pr?.note ??
     w.note ??
     (w.stage === "watching" ? "Watching CI on the default branch" : null) ??
+    // Held back by the lifecycle scheduler (FR-F2): its reason, not "Waiting for an agent".
+    heldText(w) ??
     (w.stage === "merged" ? "Merged" : stepLabel(w.step, w.type))
   );
 }

@@ -28,6 +28,7 @@ async function newerHistory(count: number): Promise<void> {
   await later();
   for (let n = 0; n < count; n++) {
     env.factory.data.createItem({
+      trust: "trusted",
       projectId: env.project.id,
       workKey: `issue:${10_000 + n}`,
       title: `Shipped ${n}`,
@@ -96,6 +97,7 @@ describe("factory work items past the newest 500 (#359)", () => {
       author: "codeden",
     });
     env.factory.data.createItem({
+      trust: "trusted",
       projectId: env.project.id,
       workKey: `issue:${rejected.number}`,
       title: rejected.title,

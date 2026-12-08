@@ -29,7 +29,8 @@ import { jsonBody, queryOf } from "./validate";
  * the scout's held list); `follow-ups/dismiss` drops a held one (409 `follow_up_filed` once filed).
  * `items/:itemId/spec` approves a feature's spec or asks for changes (409 `spec_not_pending`
  * unless it waits for approval).
- * `factory/scorecard?days=7|30|90` (30 by default) is the scorecard by builder and reviewer.
+ * `factory/scorecard?days=7|30|90` (30 by default) is the scorecard by builder and reviewer;
+ * `&groupBy=epic|cycle|initiative` adds the work per epic, cycle or initiative.
  * `items/:itemId/spot-check` records a person's spot-check of a merge (409
  * `spot_check_not_pending` unless one waits); `spot-check/file-issue` files the follow-up issue of
  * a problem recorded without one (409 `spot_check_not_problem` or `spot_check_issue_filed`).
@@ -59,9 +60,10 @@ export function projectFactoryRoutes(s: AppServices) {
       return c.json(await f.status(c.req.param("id")));
     })
     .post("/:id/factory/digest", async (c) => c.json(await f.digestNow(c.req.param("id"))))
-    .get("/:id/factory/scorecard", queryOf(FactoryScorecardQuery), async (c) =>
-      c.json<FactoryScorecard>(await f.scorecard(c.req.param("id"), c.req.valid("query").days)),
-    )
+    .get("/:id/factory/scorecard", queryOf(FactoryScorecardQuery), async (c) => {
+      const { days, groupBy } = c.req.valid("query");
+      return c.json<FactoryScorecard>(await f.scorecard(c.req.param("id"), days, groupBy));
+    })
     .get("/:id/factory/items/:itemId", async (c) => {
       const id = c.req.param("id");
       return c.json<FactoryItemResponse>(

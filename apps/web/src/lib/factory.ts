@@ -3,6 +3,7 @@ import type {
   FactoryItemStage,
   FactoryStatus,
   ScorecardDays,
+  ScorecardGroupBy,
 } from "@codeden/contracts";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useClient } from "./api";
@@ -16,6 +17,9 @@ export const factoryKeys = {
   vision: (projectId: string) => ["factory", "vision", projectId] as const,
   scorecard: (projectId: string, days: ScorecardDays) =>
     ["factory", "scorecard", projectId, days] as const,
+  /** The scorecard's groups by epic or cycle (FR-F8); under `scorecard`, so they refresh with it. */
+  scorecardGroups: (projectId: string, by: ScorecardGroupBy) =>
+    ["factory", "scorecard", projectId, "groups", by] as const,
 };
 
 const FACTORY_EVENTS = new Set<string>([
@@ -123,6 +127,20 @@ export function useFactoryScorecard(projectId: string, days: ScorecardDays, enab
   return useQuery({
     queryKey: factoryKeys.scorecard(projectId, days),
     queryFn: () => client.factory.scorecard(projectId, days),
+    enabled,
+  });
+}
+
+/**
+ * The factory's work per epic or per cycle (FR-F8): `FactoryScorecard.groups` for `groupBy`.
+ * Groups cover all the items whatever the window, so the 30-day query serves every window. An
+ * empty list: the tracker has no epics or cycles (GitHub).
+ */
+export function useFactoryScorecardGroups(projectId: string, by: ScorecardGroupBy, enabled = true) {
+  const client = useClient();
+  return useQuery({
+    queryKey: factoryKeys.scorecardGroups(projectId, by),
+    queryFn: async () => (await client.factory.scorecard(projectId, 30, by)).groups ?? [],
     enabled,
   });
 }

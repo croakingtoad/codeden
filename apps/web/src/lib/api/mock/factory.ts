@@ -19,6 +19,7 @@ import {
 import type { FactoryApi } from "../factory-api";
 import { demoHeldFollowUps, withoutHeld } from "./factory-follow-ups";
 import { assertFactoryProject, factoryNeedOf } from "./factory-gating";
+import { demoGroups, epicsDemoOn, withPlace } from "./factory-groups";
 import { demoScorecard } from "./factory-scorecard";
 import {
   assertSpecVersion,
@@ -227,7 +228,12 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       p?.autonomyMode ?? "assisted",
       p?.factoryLimits ?? defaultFactoryLimits,
     );
-    const toWork = (w: FixtureWorkItem) => work(w, f.limits);
+    // `?mock-epics`: the items sit in a nesting tracker's epics and cycles (FR-F8).
+    const placed = epicsDemoOn();
+    const toWork = (w: FixtureWorkItem) => {
+      const item = work(w, f.limits);
+      return placed ? withPlace(item) : item;
+    };
     // Spec approval is on where a spec waits for it.
     const tuning = FactoryTuning.parse({ specApproval: f.inProgress.some((w) => w.specApproval) });
     const s = FactoryStatus.parse({
@@ -372,6 +378,7 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       failureKind: w.failureKind,
       stop: null,
       rebuiltFrom: null,
+      split: null,
       mergeSha: null,
       mergePath: w.mergedAt ? "fast" : null,
       revertOf: null,
@@ -409,8 +416,14 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     // What the project lacks follows its current code host and tracker, not the cached status.
     status: (id) => delay({ ...status(id), needs: factoryNeedOf(project(id)) }, 140),
     item: (id, itemId) => delay({ item: item(id, itemId), cost: find(id, itemId).cost }),
-    scorecard: (id, days) =>
-      delay(demoScorecard(id, days, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
+    scorecard: (id, days, groupBy) => {
+      const card = demoScorecard(id, days, isFactoryMode(project(id)?.autonomyMode ?? "assisted"));
+      if (!groupBy) return delay(card);
+      // Groups only where the items have epics or cycles (`?mock-epics`); a GitHub project's none.
+      const s = status(id);
+      const items = [...s.backlog, ...s.inProgress, ...s.recent, ...s.viewRecent, ...s.ignored];
+      return delay({ ...card, groupBy, groups: demoGroups(items, groupBy) });
+    },
     async setMode(projectId, req) {
       const p = project(projectId);
       if (!p) throw new Error(`No project ${projectId}`);

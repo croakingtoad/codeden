@@ -135,6 +135,18 @@ export function currentPhase(ordered: TrackerPhase[], now: Date): TrackerPhase |
   return latestStarted;
 }
 
+/**
+ * The phase new work is filed into (FR-F9): the current phase while it runs, else (it ended) the
+ * next one to start; null when there is neither.
+ */
+export function filingPhase(phases: TrackerPhase[], now: Date): TrackerPhase | null {
+  const ordered = orderPhases(phases);
+  const t = now.getTime();
+  const current = currentPhase(ordered, now);
+  if (current && (!current.endsAt || Date.parse(current.endsAt) > t)) return current;
+  return ordered.find((p) => p.startsAt && Date.parse(p.startsAt) > t) ?? null;
+}
+
 interface RuleContext {
   byKey: Map<string, TrackerIssue>;
   /** Ids of the phases open for work. */

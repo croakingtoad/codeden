@@ -9,7 +9,7 @@ import { errorMessage } from "../errors";
 import type { LinkedDocument } from "../trackers/types";
 import { builderWanted, chooseAgent } from "./agent-choice";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
-import { closedIssueOf, settleClosedIssues } from "./closed-issues";
+import { closedIssueOf, closedIssueReason, settleClosedIssues } from "./closed-issues";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
 import { advanceDrain } from "./drain";
 import { fileDueFollowUps } from "./follow-ups";
@@ -20,7 +20,7 @@ import { settleLateStarts } from "./late-start";
 import { briefLessons } from "./lessons";
 import { openPrFiles, scheduleOrder } from "./overlap";
 import { advanceOwned } from "./owned";
-import { budgetExceeded, localDay, mayBuild, queueOrder } from "./policy";
+import { budgetExceeded, localDay, mayBuild, rankedQueueOrder } from "./policy";
 import { advanceBuilding, advanceWatching, inMergeOrder } from "./progress";
 import { advanceQueue } from "./queue-pass";
 import { closeReplacedPrs } from "./rebuild";
@@ -31,6 +31,7 @@ import { advanceScout } from "./scout";
 import { claimSlot } from "./slots";
 import { settleSpecInbox } from "./spec-approval";
 import { closeEarlyPrs } from "./spec-early-pr";
+import { closeSplitPrs } from "./split";
 import { settleSpotCheckInbox } from "./spot-checks";
 import { OWNED_STAGES } from "./store";
 import { mayAutoMerge } from "./trust";
@@ -93,7 +94,7 @@ export async function runTick(
   ctx.slots.beginTick(projectId);
   // CI on the default branch is read from GitHub again, once for the whole tick (`main-ci.ts`).
   ctx.mainCi.beginTick(projectId);
-  // Failed items whose issue was closed on GitHub have nothing left to decide: they settle
+  // Failed items whose issue was closed (on GitHub or in the tracker) have nothing left to decide: they settle
   // first, so none of them is put back or waits on a person.
   settleClosedIssues(ctx, project);
   // Records of holds whose label is gone (or whose issue closed) are dropped (`hold.ts`).
@@ -149,6 +150,10 @@ export async function runTick(
   await closeEarlyPrs(ctx, project).catch((error: unknown) =>
     ctx.log?.(`factory: settling PRs opened before the spec: ${errorMessage(error)}`),
   );
+  // Split items whose PR the code host refused to close when they split: tried again each tick.
+  await closeSplitPrs(ctx, project).catch((error: unknown) =>
+    ctx.log?.(`factory: closing split PRs: ${errorMessage(error)}`),
+  );
   // Merged work's review follow-ups are held for the scout or become issues (dark factory), also
   // while paused.
   await fileDueFollowUps(ctx, project, loop).catch((error: unknown) =>
@@ -162,6 +167,15 @@ export async function runTick(
   settleSpecInbox(ctx, projectId);
   // The one "N merges to spot-check" item follows the merges set aside and the checks recorded.
   settleSpotCheckInbox(ctx, project);
+  // Once the work settled above closed the active phase's last leaf, the phase closes through the
+  // shared lifecycle scheduler (FR-F6), before intake and assignment, so with "Advance phases
+  // automatically" the next phase's leaves are taken on in this same tick. The scheduler sends a
+  // phase's summary once, also across restarts; trackers without phases are left alone (NFR-3).
+  try {
+    ctx.closePhases?.(project);
+  } catch (error) {
+    ctx.log?.(`factory: closing phases: ${errorMessage(error)}`);
+  }
   // A drain whose work is all done stops the loop here (also while paused).
   if (loop.drain) {
     loop = await advanceDrain(ctx, project, loop);
@@ -245,6 +259,19 @@ function scheduleNote(ctx: FactoryContext, itemId: string, note: string | null):
   );
 }
 
+/** Record why the lifecycle scheduler holds a queued item back, or clear it (undefined). */
+function markIneligible(
+  ctx: FactoryContext,
+  itemId: string,
+  reasons: FactoryItem["ineligible"],
+): void {
+  ctx.store.updateItem(
+    itemId,
+    ({ ineligible: _, ...i }) => (reasons?.length ? { ...i, ineligible: reasons } : i),
+    { touch: false },
+  );
+}
+
 /** While auto-merge is on: merges today plus work in flight stay under the daily merge cap. */
 function underMergeCap(
   ctx: FactoryContext,
@@ -277,11 +304,28 @@ async function assignAgents(
 ) {
   const wip = wipOf(ctx, project, loop);
   let building = unopenedBuilds(ctx, project.id);
+  const verdicts = ctx.eligibility?.(project) ?? null;
+  const verdictOf = (i: FactoryItem) =>
+    verdicts && i.source === "issue" && i.issue ? verdicts.get(i.issue.number) : undefined;
   const queued = ctx.store
     .items(project.id, ["backlog"])
     // A held item stays parked until its issue is released (`hold.ts`).
-    .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i));
-  const queue = scheduleOrder(queued.sort(queueOrder), openPrFiles(ctx, project));
+    .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i))
+    // A leaf the lifecycle scheduler holds back waits, saying why (FR-F2); work that finishes
+    // open work is never held back by it. One whose issue closed isn't held either: it finishes
+    // below (CDEN-286).
+    .filter((i) => {
+      const verdict = verdictOf(i);
+      const held =
+        verdict &&
+        !verdict.eligible &&
+        !finishesOpenWork(ctx, i) &&
+        !closedIssueOf(ctx, project.id, i);
+      markIneligible(ctx, i.id, held ? verdict.reasons : undefined);
+      return !held;
+    });
+  const order = rankedQueueOrder((i: FactoryItem) => verdictOf(i)?.rank);
+  const queue = scheduleOrder(queued.sort(order), openPrFiles(ctx, project));
   const vision = visionOf(project).text;
   let full = false;
   for (const { item, overlap } of queue) {
@@ -289,7 +333,7 @@ async function assignAgents(
       ctx.store.updateItem(item.id, (i) => ({
         ...i,
         stage: "rejected",
-        reason: "The issue was closed on GitHub",
+        reason: closedIssueReason(ctx, project.id),
         finishedAt: ctx.now().toISOString(),
       }));
       continue;
