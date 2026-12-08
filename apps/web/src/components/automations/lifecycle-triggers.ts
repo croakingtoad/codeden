@@ -31,19 +31,33 @@ export function lifecycleCapabilities(
 /**
  * The project's tracker capabilities, as the server reads them off the tracker's adapter.
  * `pending` until the first answer, so the editor doesn't mark a saved trigger unavailable
- * before it knows.
+ * before it knows; `error` when the request failed, so the editor says so instead of reading the
+ * missing flags as "supports none" (CDEN-232).
  */
 export function useTrackerCapabilities(projectId: string): {
   capabilities: TrackerCapabilities | null;
   pending: boolean;
+  error: Error | null;
+  retry: () => void;
+  retrying: boolean;
 } {
   const client = useClient();
   const query = useQuery({
     queryKey: projectTrackerKey(projectId),
     queryFn: () => client.projectTrackers.get(projectId),
   });
-  return { capabilities: query.data?.capabilities ?? null, pending: query.isPending };
+  return {
+    capabilities: query.data?.capabilities ?? null,
+    pending: query.isPending,
+    error: query.isError ? query.error : null,
+    retry: () => void query.refetch(),
+    retrying: query.isFetching,
+  };
 }
+
+/** In place of the trigger editor when the project's tracker settings didn't load. */
+export const TRACKER_LOAD_ERROR =
+  "Couldn't load this project's tracker settings, so lifecycle triggers can't be checked right now.";
 
 /** The capability each lifecycle event is derived from; other events need none. */
 const NEEDS: Partial<Record<AutomationEventName, keyof LifecycleCapabilities>> = {

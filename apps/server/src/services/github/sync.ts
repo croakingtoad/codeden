@@ -11,7 +11,7 @@ import type { RestIssue } from "../trackers/github/diff";
 import { fillNewComments, unapplied } from "../trackers/github/issues";
 import { listBaseline, listSince, maxUpdated } from "../trackers/github/sync";
 import { githubCursor } from "../trackers/github/tracker";
-import { projectResetKey } from "../trackers/source";
+import { resetWatch } from "../trackers/source";
 import type { IssuePoll, TrackerSync } from "../trackers/sync";
 import { type GithubClient, GithubNotConnectedError, GithubRateLimitError } from "./client";
 import { diffPr } from "./diff";
@@ -154,9 +154,7 @@ export class GithubSync {
     // A reset (another repository or issue source) while this poll is in flight deletes the
     // state it started from: it then appends nothing and saves nothing, so the next poll
     // starts from scratch with a baseline.
-    const resetKey = projectResetKey(project);
-    const stale = () =>
-      projectResetKey(this.deps.projects().find((p) => p.id === projectId)) !== resetKey;
+    const stale = resetWatch(project, () => this.deps.projects().find((p) => p.id === projectId));
     try {
       const issues = await this.pollIssues(project, state);
       if (issues ? issues.baseline : !state.baselineAt) {

@@ -7,7 +7,15 @@
 //
 // A site is a comparison of a kind with "github" or with a constant holding "github"
 // (`x.kind === "github"`, `kind !== GITHUB`, `"github" === project.tracker?.kind`), or a
-// `case "github":` in a `switch` on a kind.
+// `case "github":` in a `switch` on a kind. A kind is `kind`, any name ending in `Kind`
+// (`trackerKind`) or `x["kind"]`; "github" may be quoted with ' " or `. A constant is a
+// `const` holding "github" (or an array holding it, or an object member `KINDS.GITHUB`), or
+// one imported under an alias. `Object.is(kind, "github")` (either order) and
+// `["github", ...].includes(kind)` / `GITHUB_KINDS.includes(kind)` count as comparisons.
+//
+// Still not seen (the check is line based, not an AST): a `switch (` whose head is split over
+// lines, a helper that takes the kind (`isGh(t.kind)`), and a lookup map keyed by kind
+// (`{ github: a, local: b }[t.kind]`).
 //
 // `node scripts/tracker-kind-check.mjs` prints every site and exits 1 when one is not listed
 // (or a listed line is gone). `tracker-kind-check.test.mjs` runs it in `pnpm test`.
@@ -26,12 +34,22 @@ const SCANNED = ["apps/server/src", "apps/web/src", "apps/cli/src", "apps/runner
 /** The GitHub tracker adapter: the one place issue behaviour may know it is on GitHub. */
 const ADAPTER = "apps/server/src/services/trackers/github/";
 
-const GITHUB = `["']github["']`;
-/** `const GITHUB_KIND = "github"` (optionally typed or `as const`): its name. */
-const GITHUB_CONST = new RegExp(
-  `\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]+)?=\\s*${GITHUB}`,
+const GITHUB = "[\"'`]github[\"'`]";
+const DECLARE = "\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=]+)?=\\s*";
+/**
+ * `const GITHUB_KIND = "github"` (optionally typed or `as const`) or an array holding "github"
+ * (`const PR_KINDS = ["github", "gitlab"]`): its name.
+ */
+const GITHUB_CONST = new RegExp(`${DECLARE}(?:${GITHUB}|\\[[^\\]]*${GITHUB})`, "g");
+/** `const KINDS = { GITHUB: "github", ... }`: the name and the object's body. */
+const OBJECT_CONST = new RegExp(`${DECLARE}\\{([^}]*)\\}`, "g");
+/** A member of an object body whose value is "github": its key. */
+const GITHUB_MEMBER = new RegExp(
+  `(?:^|[{,\\s])["']?([A-Za-z_$][\\w$]*)["']?\\s*:\\s*${GITHUB}`,
   "g",
 );
+/** A kind: `kind`, a name ending in `Kind` (`trackerKind`), or bracket access `x["kind"]`. */
+const KIND = "(?:\\bkind\\b|\\b[A-Za-z_$][\\w$]*Kind\\b|\\[\\s*[\"'`]kind[\"'`]\\s*\\])";
 
 /**
  * The code-host checks that stay, per file: each site's trimmed line and why it stays. A
@@ -250,27 +268,59 @@ function* sourceFiles(dir) {
   }
 }
 
-/** Names of constants declared with the value "github" in `text`. */
+/**
+ * Names of constants declared with the value "github" in `text`: plain and array constants by
+ * name, object members as `NAME.KEY`.
+ */
 export function githubConstants(text) {
-  return [...text.matchAll(GITHUB_CONST)].map((m) => m[1]);
+  const names = [...text.matchAll(GITHUB_CONST)].map((m) => m[1]);
+  for (const [, name, body] of text.matchAll(OBJECT_CONST)) {
+    for (const m of body.matchAll(GITHUB_MEMBER)) names.push(`${name}.${m[1]}`);
+  }
+  return names;
 }
+
+/** Local names `text` imports one of `consts` under: `import { GITHUB_KIND as G }` gives `G`. */
+function importAliases(text, consts) {
+  const aliases = [];
+  for (const [, specifiers] of text.matchAll(/\bimport\s*(?:type\s+)?\{([^}]*)\}/g)) {
+    for (const [, name, alias] of specifiers.matchAll(
+      /([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g,
+    )) {
+      if (consts.includes(name)) aliases.push(alias);
+    }
+  }
+  return aliases;
+}
+
+const escapeName = (name) => name.replace(/[$.]/g, "\\$&");
 
 /**
  * The kind checks in one file's `text`: comparisons of a kind with "github" or one of `consts`
  * (names holding "github"), and `case` labels for those values in a `switch` on a kind.
  */
 export function siteLines(text, consts = []) {
-  const value = [GITHUB, ...consts.map((c) => `\\b${c.replace(/\$/g, "\\$")}\\b`)].join("|");
+  const names = [...consts, ...importAliases(text, consts)];
+  const named = names.map((c) => `\\b${escapeName(c)}\\b`);
+  const value = [GITHUB, ...named].join("|");
+  const list = [`\\[[^\\]]*(?:${value})[^\\]]*\\]`, ...named].join("|");
+  const kindRef = `[\\w.?$]*${KIND}`;
   const compare = new RegExp(
-    `\\bkind\\s*[!=]==?\\s*(?:${value})|(?:${value})\\s*[!=]==?\\s*[\\w.?]*\\bkind\\b`,
+    [
+      `${KIND}\\s*[!=]==?\\s*(?:${value})`,
+      `(?:${value})\\s*[!=]==?\\s*${kindRef}`,
+      `\\bObject\\.is\\(\\s*(?:${kindRef}\\s*,\\s*(?:${value})|(?:${value})\\s*,\\s*${kindRef})\\s*\\)`,
+      `(?:${list})\\s*\\.includes\\(\\s*${kindRef}\\s*\\)`,
+    ].join("|"),
   );
   const caseLabel = new RegExp(`^\\s*case\\s+(?:${value})\\s*:`);
+  const switchKind = new RegExp(`${KIND}\\s*$`);
   const lines = text.split(/\r?\n/);
   let switchOnKind = false;
   const found = [];
   lines.forEach((line, i) => {
     const sw = /\bswitch\s*\(([^)]*)\)/.exec(line);
-    if (sw) switchOnKind = /\bkind\s*$/.test(sw[1]);
+    if (sw) switchOnKind = switchKind.test(sw[1]);
     if (compare.test(line) || (switchOnKind && caseLabel.test(line))) found.push(i);
   });
   return found.map((i) => ({ line: i + 1, text: lines[i].trim() }));
