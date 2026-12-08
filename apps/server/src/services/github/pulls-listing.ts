@@ -33,7 +33,11 @@ export interface PullsListing {
  */
 const MAX_SINCE_PAGES = 10;
 
-/** First import: open PRs plus those closed in the last 30 days, as the issues baseline. */
+/**
+ * First import: open PRs plus those closed in the last 30 days, as the issues baseline. A PR
+ * closed while the pages are read shifts the later ones a place left (CDEN-317): when there was
+ * more than one page, a second pass picks up what the first one skipped.
+ */
 export async function listPullsBaseline(
   client: GithubClient,
   repo: GitHubRepo,
@@ -42,17 +46,25 @@ export async function listPullsBaseline(
   const listed: ListedPull[] = [];
   const since = new Date(now() - BASELINE_CLOSED_DAYS * 86_400_000).toISOString();
   await client.run(async (octokit) => {
-    for (let page = 1; page <= BASELINE_OPEN_PAGES; page++) {
-      const res = await octokit.rest.pulls.list({
-        owner: repo.owner,
-        repo: repo.repo,
-        state: "open",
-        per_page: PAGE_SIZE,
-        page,
-      });
-      listed.push(...res.data.map(pick));
-      if (res.data.length < PAGE_SIZE) break;
+    const open = new Map<number, ListedPull>();
+    for (let pass = 1; pass <= 2; pass++) {
+      let page = 1;
+      for (; page <= BASELINE_OPEN_PAGES; page++) {
+        const res = await octokit.rest.pulls.list({
+          owner: repo.owner,
+          repo: repo.repo,
+          state: "open",
+          per_page: PAGE_SIZE,
+          page,
+        });
+        for (const pull of res.data) {
+          if (!open.has(pull.number)) open.set(pull.number, pick(pull));
+        }
+        if (res.data.length < PAGE_SIZE) break;
+      }
+      if (page === 1) break;
     }
+    listed.push(...open.values());
     const closed = await octokit.rest.pulls.list({
       owner: repo.owner,
       repo: repo.repo,
