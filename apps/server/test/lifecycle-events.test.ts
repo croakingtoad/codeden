@@ -232,6 +232,20 @@ describe("lifecycle events (CDEN-40)", () => {
     expectReplay();
   });
 
+  // CDEN-191: the blocker's event drops the link, so only the stored links put the target first.
+  it("derives no unblocked when a blocker drops its link as the target closes", async () => {
+    const a = fake.addIssue({ title: "Blocker" });
+    const t = fake.addIssue({ title: "Target" });
+    fake.linkIssues(a.id, t.id, "blocks");
+    await syncNow();
+    fake.unlinkIssues(a.id, t.id);
+    fake.touch(a.id); // A's updatedAt moves before T's, so the tracker lists A first
+    close(t.id);
+    await syncNow();
+    expect(derived()).toEqual([["issue.status_changed", key(t.sequenceNumber), "Done"]]);
+    expectReplay();
+  });
+
   // CDEN-171: the partner rows a link or parent change rewrites without an event of their own.
   it("completes the old parent when its last open child moves to another parent", async () => {
     const old = fake.addIssue({ title: "Old epic" });

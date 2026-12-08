@@ -5,7 +5,7 @@ import type { ItsaplanIssue } from "./map";
  * A full listing of a project (the first sync, or a cursor that can't be resumed) in progress
  * (CDEN-262). It costs about three reads an issue, so on a big project a 429 can stop it halfway;
  * the next attempt goes on from here instead of from the first page: the listing from its last
- * page, and each issue's marker, whole read and comment count only when not read yet for the
+ * page, the board's signatures, and each issue's whole read and comment count only when not read yet for the
  * version listed. Kept in memory: the result is still one import, and a restart starts over.
  */
 export class Relist {
@@ -19,8 +19,8 @@ export class Relist {
   seenAt = new Set<number>();
   /** The rows listed so far, by id, in the order listed (an issue listed again moves last). */
   readonly rows = new Map<number, ItsaplanIssue>();
-  /** The `issue:<id>` markers read so far, by id; each read before the issue's whole read. */
-  readonly revs: Record<string, string> = {};
+  /** The board's signatures (CDEN-160), read once by the first attempt, before any whole read. */
+  sigs: Record<string, string> | null = null;
   /** Whole reads, by id, with the listed `updatedAt` each was read for (null: deleted). */
   readonly details = new Map<number, { for: string; raw: ItsaplanIssue | null }>();
   /** Comment counts, by id, with the `updatedAt` of the whole read each goes with. */

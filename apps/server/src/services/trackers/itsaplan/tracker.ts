@@ -58,6 +58,7 @@ export const ITSAPLAN_CAPABILITIES: TrackerCapabilities = {
   statusColumns: true,
   relations: true,
   documents: true,
+  initiatives: true,
 };
 
 /** How many of the latest comments `getIssue` carries (the `TrackerIssueDetails` contract). */
@@ -83,6 +84,8 @@ export interface ItsaplanTrackerDeps {
   storedIssue?: (projectId: string, number: number) => TrackerIssue | undefined;
   /** The same by itsaplan id, when the sync doesn't know the deleted issue's number (CDEN-279). */
   storedIssueById?: (projectId: string, externalId: string) => TrackerIssue | undefined;
+  /** The projection's open issues, checked for deletion with the watched ones (CDEN-280). */
+  openIssues?: (projectId: string) => TrackerIssue[];
   /** Tests pass a fake itsaplan. */
   fetch?: typeof fetch;
   log?: (message: string) => void;
@@ -321,6 +324,7 @@ export class ItsaplanTracker implements IssueTracker {
           webBaseUrl: baseUrl,
           storedIssue: this.deps.storedIssue,
           storedIssueById: this.deps.storedIssueById,
+          openIssues: this.deps.openIssues,
         }),
       };
       this.clients.set(baseUrl, entry);

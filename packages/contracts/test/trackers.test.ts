@@ -120,6 +120,7 @@ describe("tracker contracts", () => {
     ],
     phase: { id: "c1", name: "Cycle 1", startsAt: ts, endsAt: null },
     initiative: "Pluggable trackers",
+    initiativeId: "2",
     priority: "high",
     assignee: "patrick",
     delegate: null,

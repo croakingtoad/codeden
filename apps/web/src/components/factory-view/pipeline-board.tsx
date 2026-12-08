@@ -1,12 +1,14 @@
 import type { FactoryStatus } from "@codeden/contracts";
 import { ChevronDown, ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import { InfoHint } from "@/components/common/info-hint";
 import { FactoryGuideLink } from "@/components/factory/factory-guide";
 import { GUIDE_ANCHOR } from "@/lib/factory-guide";
 import { cn } from "@/lib/utils";
 import { HeldIssues } from "./held-issues";
 import { useWide } from "./hooks";
+import { laneModesOf, lanesOf, useLaneMode } from "./lanes";
 import { NeedsYouCard } from "./need-actions";
 import { ScoutCard } from "./scout-card";
 import {
@@ -19,6 +21,7 @@ import {
   type ViewPlace,
   type ViewStageId,
 } from "./stages";
+import { LaneToggle, SwimlaneBoard } from "./swimlanes";
 import { ViewCardButton } from "./view-card";
 
 /**
@@ -248,6 +251,19 @@ export function PipelineBoard({
   const ignored = f.ignored.length;
   // Held issues sit under Intake, beside the scout: the loop skips them until released.
   const extra = (id: ViewStageId) => (id === "intake" ? (scout ? 1 : 0) + f.held.length : 0);
+  // Swimlanes by epic, cycle or initiative (FR-F8, FR-L13), offered only when the items have them
+  // (not on GitHub); initiatives only where the tracker has them.
+  const initiatives = useTrackerCapabilities(f.projectId).capabilities?.initiatives === true;
+  const offered = laneModesOf(pipeline, initiatives);
+  const lanes = useLaneMode(offered);
+  const ignoredNote = ignored > 0 && (
+    <p
+      className="px-1 text-[10px] text-status-waiting"
+      title="Issues from authors who aren't trusted. Let them in from the factory panel."
+    >
+      {ignored} ignored (untrusted authors)
+    </p>
+  );
   return (
     <div className={cn("flex min-h-0 flex-col gap-3", wide && "flex-1")}>
       <div
@@ -265,55 +281,66 @@ export function PipelineBoard({
         wide={wide}
         projectId={f.projectId}
       />
-      <div
-        // Six columns that never squeeze a card below a readable width: past that the pipeline
-        // scrolls sideways instead.
-        className={cn(
-          wide
-            ? "grid min-h-[20rem] flex-1 grid-cols-[repeat(6,minmax(9rem,1fr))] gap-2 overflow-x-auto scroll-thin"
-            : "flex flex-col gap-2",
-        )}
-        data-testid="factory-view-pipeline"
-      >
-        {VIEW_STAGES.map((stage, i) => {
-          const cards = pipeline.stages[stage.id];
-          return (
-            <Stage
-              key={stage.id}
-              label={stage.label}
-              hint={stage.hint}
-              count={cards.length + extra(stage.id)}
-              wide={wide}
-              last={i === VIEW_STAGES.length - 1}
-            >
-              <div className="flex flex-col gap-1.5">
-                {stage.id === "intake" && scout && (
-                  <ScoutCard scout={scout} projectId={f.projectId} />
-                )}
-                <Cards
-                  cards={cards}
-                  now={now}
-                  onOpen={onOpen}
-                  empty={
-                    stage.id === "intake" && (scout || f.held.length > 0)
-                      ? undefined
-                      : { text: "Nothing here", guide: GUIDE_ANCHOR[stage.id] }
-                  }
-                />
-                {stage.id === "intake" && <HeldIssues held={f.held} />}
-                {stage.id === "intake" && ignored > 0 && (
-                  <p
-                    className="px-1 text-[10px] text-status-waiting"
-                    title="Issues from authors who aren't trusted. Let them in from the factory panel."
-                  >
-                    {ignored} ignored (untrusted authors)
-                  </p>
-                )}
-              </div>
-            </Stage>
-          );
-        })}
-      </div>
+      <LaneToggle offered={offered} lanes={lanes} />
+      {lanes.mode !== "none" ? (
+        <SwimlaneBoard
+          lanes={lanesOf(pipeline, lanes.mode, extra("intake") > 0 || ignored > 0)}
+          wide={wide}
+          now={now}
+          onOpen={onOpen}
+          intakeCount={extra("intake")}
+          intake={
+            <>
+              {scout && <ScoutCard scout={scout} projectId={f.projectId} />}
+              <HeldIssues held={f.held} />
+              {ignoredNote}
+            </>
+          }
+        />
+      ) : (
+        <div
+          // Six columns that never squeeze a card below a readable width: past that the pipeline
+          // scrolls sideways instead.
+          className={cn(
+            wide
+              ? "grid min-h-[20rem] flex-1 grid-cols-[repeat(6,minmax(9rem,1fr))] gap-2 overflow-x-auto scroll-thin"
+              : "flex flex-col gap-2",
+          )}
+          data-testid="factory-view-pipeline"
+        >
+          {VIEW_STAGES.map((stage, i) => {
+            const cards = pipeline.stages[stage.id];
+            return (
+              <Stage
+                key={stage.id}
+                label={stage.label}
+                hint={stage.hint}
+                count={cards.length + extra(stage.id)}
+                wide={wide}
+                last={i === VIEW_STAGES.length - 1}
+              >
+                <div className="flex flex-col gap-1.5">
+                  {stage.id === "intake" && scout && (
+                    <ScoutCard scout={scout} projectId={f.projectId} />
+                  )}
+                  <Cards
+                    cards={cards}
+                    now={now}
+                    onOpen={onOpen}
+                    empty={
+                      stage.id === "intake" && (scout || f.held.length > 0)
+                        ? undefined
+                        : { text: "Nothing here", guide: GUIDE_ANCHOR[stage.id] }
+                    }
+                  />
+                  {stage.id === "intake" && <HeldIssues held={f.held} />}
+                  {stage.id === "intake" && ignoredNote}
+                </div>
+              </Stage>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

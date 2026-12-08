@@ -11,7 +11,7 @@ import { PrFollowUp } from "../src/services/github/follow-up";
 import { closingLines } from "../src/services/github/graphql";
 import { TrackerIssuesPort } from "../src/services/orchestration/issues-port";
 import { parseClosingRefs } from "../src/services/trackers/itsaplan/write";
-import { TrackerStatusMoves } from "../src/services/trackers/status-moves";
+import { type IssueSerializer, TrackerStatusMoves } from "../src/services/trackers/status-moves";
 import { TestTracker } from "../src/services/trackers/testing/test-tracker";
 import type { TrackerRef, TrackerStateType } from "../src/services/trackers/types";
 import { sampleSession } from "./helpers";
@@ -378,7 +378,7 @@ describe("merged PR and the checklist (FR-W1, FR-W2)", () => {
     closedAt: ts,
   };
 
-  function followUp(env: ReturnType<typeof setup>) {
+  function followUp(env: ReturnType<typeof setup>, serialize?: IssueSerializer) {
     const current: Session = { ...sampleSession, id: "s1", status: "running" };
     return new PrFollowUp({
       repo: {
@@ -388,6 +388,7 @@ describe("merged PR and the checklist (FR-W1, FR-W2)", () => {
       inbox: { dismissRequestsForSession: () => undefined, ...env.inboxPort },
       issuesOf: () => ({ project, tracker: env.tracker }),
       store: env.store,
+      serialize,
     } as never);
   }
 
@@ -427,5 +428,56 @@ describe("merged PR and the checklist (FR-W1, FR-W2)", () => {
     expect(env.state(ref)).toBe("started");
     expect(await env.comments(ref)).toHaveLength(1);
     expect(env.inbox.size).toBe(1);
+  });
+
+  describe("every move of one issue shares its chain (CDEN-154)", () => {
+    /**
+     * A tracker whose `setStatus` reads the column, then writes it in a second, slow request (as
+     * the itsaplan adapter does). The give-up's write waits for `open()` after its read passed.
+     */
+    function slowGiveUp(env: ReturnType<typeof setup>) {
+      let open!: () => void;
+      const opened = new Promise<void>((r) => {
+        open = r;
+      });
+      const setStatus = env.tracker.setStatus.bind(env.tracker);
+      env.tracker.setStatus = async (p, ref, s, opts) => {
+        if (s !== "unstarted") return setStatus(p, ref, s, opts);
+        const from = env.tracker.stateTypeOf(p, ref);
+        if (from === s || (opts?.onlyFrom && !opts.onlyFrom.includes(from))) return false;
+        await opened;
+        return setStatus(p, ref, s);
+      };
+      return open;
+    }
+
+    it("a give-up racing the merge's completion never reopens the merged issue", async () => {
+      const env = setup();
+      const ref = env.seed("Merged", "started");
+      const open = slowGiveUp(env);
+      env.moves.onEvents([itemUpdated(ref, "failed", { reason: "Stuck", failureKind: "checks" })]);
+      await settle();
+      // The give-up has read "started" and its write is still out when the PR merges.
+      const pr = { ...mergedPr, closingLines: closingLines(`Fixes ${ref.key}`) };
+      const merging = followUp(env, (p, n, fn) => env.moves.serialize(p, n, fn)).handle(
+        "pr.merged",
+        pr,
+      );
+      await settle();
+      open();
+      await merging;
+      await settle();
+      expect(env.state(ref)).toBe("completed");
+    });
+
+    it("a move made from inside a step of the issue's chain runs at once", async () => {
+      const env = setup();
+      const ref = env.seed("Nested");
+      const outcome = await env.moves.serialize(project.id, ref.number, () =>
+        env.moves.move(project, ref, "started"),
+      );
+      expect(outcome).toBe("moved");
+      expect(env.state(ref)).toBe("started");
+    });
   });
 });

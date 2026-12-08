@@ -191,6 +191,20 @@ export class FakeFactoryGithub implements FactoryGithub {
     return true;
   }
 
+  /** The tracker nests issues (`capabilities.hierarchy > 0`); a test of a tracker sets it. */
+  nests = false;
+
+  nestsIssues(_projectId: string): boolean {
+    return this.nests;
+  }
+
+  /** The tracker has initiatives (`capabilities.initiatives`); a test of a tracker sets it. */
+  initiatives = false;
+
+  hasInitiatives(_projectId: string): boolean {
+    return this.initiatives;
+  }
+
   async issueEvidence(_projectId: string, _number: number): Promise<PrEvidence> {
     return { screenshots: false, testOutput: false };
   }
@@ -368,6 +382,10 @@ export class FakeFactoryGithub implements FactoryGithub {
       baseSha: this.main.sha,
       checks: this.ciAfterUpdate,
     });
+  }
+
+  async commentOnPr(_projectId: string, number: number, body: string): Promise<void> {
+    this.comments.push({ number, body });
   }
 
   async closePr(_projectId: string, number: number, comment: string): Promise<void> {

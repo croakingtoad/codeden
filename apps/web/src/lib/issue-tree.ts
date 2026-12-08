@@ -1,9 +1,9 @@
-import type { GithubIssue, TrackerPhase } from "@codeden/contracts";
+import { type GithubIssue, initiativeKey, type TrackerPhase } from "@codeden/contracts";
 import { issueKey } from "@/lib/issue-key";
 
 /**
  * The Issues tab's lifecycle view (FR-U3, CDEN-46): epics, stories and subtasks as a tree, with
- * their cycle and blockers, filtered by cycle and type. Only a tracker that projects a hierarchy
+ * their cycle, initiative and blockers, filtered by cycle, type and initiative. Only a tracker that projects a hierarchy
  * (itsaplan) gets it; GitHub's issues carry none of these fields, so they stay a flat list.
  */
 
@@ -20,13 +20,19 @@ export interface IssueTreeNode {
   match: boolean;
 }
 
-/** What the tree is filtered by; null shows everything. `NO_CYCLE` keeps issues in no cycle. */
+/**
+ * What the tree is filtered by; null (or absent) shows everything. `NO_CYCLE` keeps issues in no
+ * cycle, `NO_INITIATIVE` issues in no initiative. `initiative` is the initiative's `initiativeKey`
+ * (its id, FR-L13).
+ */
 export interface IssueTreeFilter {
   phaseId: string | null;
   type: string | null;
+  initiative?: string | null;
 }
 
 export const NO_CYCLE = "__none__";
+export const NO_INITIATIVE = "__none__";
 
 /** The type the filter and the row show: the tracker's own name (`Story`), else the normalised one. */
 export function issueTypeName(issue: GithubIssue): string | null {
@@ -39,6 +45,9 @@ function matches(issue: GithubIssue, filter: IssueTreeFilter): boolean {
     if (id !== filter.phaseId) return false;
   }
   if (filter.type !== null && issueTypeName(issue) !== filter.type) return false;
+  if (filter.initiative != null && (initiativeKey(issue) ?? NO_INITIATIVE) !== filter.initiative) {
+    return false;
+  }
   return true;
 }
 
@@ -106,6 +115,21 @@ export function issueTypes(issues: readonly GithubIssue[]): string[] {
     if (name) names.add(name);
   }
   return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** The initiatives the listed issues belong to, by name, for the initiative filter (FR-L13). */
+export function issueInitiatives(issues: readonly GithubIssue[]): { id: string; name: string }[] {
+  const byId = new Map<string, string>();
+  for (const i of issues) {
+    const id = initiativeKey(i);
+    if (id && i.initiative) byId.set(id, i.initiative);
+  }
+  return [...byId]
+    .map(([id, name]) => ({ id, name }))
+    .sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true }) || a.id.localeCompare(b.id),
+    );
 }
 
 /** Blocked while any blocker is listed; the keys are the tracker's own. */

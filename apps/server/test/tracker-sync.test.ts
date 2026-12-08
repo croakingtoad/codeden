@@ -382,4 +382,23 @@ describe("TrackerSync across a source reset", () => {
     expect(cursors).toEqual([null, "1", null]);
     expect(stored()).toHaveLength(1);
   });
+
+  it("drops a poll whose project changed source and back while the tracker was read (CDEN-79)", async () => {
+    await sync.syncProject("p1");
+    tt.touch({ id: "p1" }, first);
+
+    // The key ends where it started, but the reset in between wiped the issues and cursor.
+    during = () => {
+      saveProject({ ...tracked, projectKey: "OTHER" });
+      saveProject(tracked);
+    };
+    await sync.syncProject("p1");
+    expect(types()).not.toContain("issue.updated");
+    expect(stored()).toHaveLength(0);
+    expect(new GithubStore(database.db).trackerState("p1").tracker).toBeNull();
+
+    await sync.syncProject("p1");
+    expect(cursors).toEqual([null, "1", null]);
+    expect(stored()).toHaveLength(1);
+  });
 });

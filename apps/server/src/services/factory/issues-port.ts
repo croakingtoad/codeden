@@ -1,15 +1,22 @@
-import type { GitHubIssueRef, GithubIssue, Project } from "@codeden/contracts";
-import { conflict } from "../errors";
+import {
+  type GitHubIssueRef,
+  type GithubIssue,
+  type Project,
+  trackerOptions,
+} from "@codeden/contracts";
+import { conflict, errorMessage } from "../errors";
 import type { GithubService } from "../github/github-service";
 import * as people from "../trackers/github/people";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
+import { filingPhase } from "../trackers/scheduler";
 import type {
   Commenter,
   IssueAuthor,
   IssueTracker,
   LinkedDocument,
   TrackerDocument,
+  TrackerRef,
 } from "../trackers/types";
 import { addEvidence, type MergedPr, type PrEvidence } from "./github-port";
 
@@ -31,9 +38,14 @@ export interface FactoryIssues {
    * and, with `pr`, the pull request's reviews and review comments.
    */
   commenters(projectId: string, number: number, opts: { pr: boolean }): Promise<Commenter[]>;
+  /**
+   * File an issue. `epic` is the key of the epic the work came from (FR-F9): where the tracker
+   * nests issues, the issue is its child (or `relates` to it past the nesting depth), in the
+   * current or next phase. Ignored where issues don't nest (GitHub Issues, NFR-3).
+   */
   createIssue(
     projectId: string,
-    req: { title: string; body: string; labels: string[] },
+    req: { title: string; body: string; labels: string[]; epic?: string },
   ): Promise<GitHubIssueRef>;
   labelIssue(projectId: string, number: number, labels: string[]): Promise<void>;
   /** Remove labels from an issue (one it doesn't have is no error); the projection follows. */
@@ -54,6 +66,16 @@ export interface FactoryIssues {
    * code host's own: `issuesOnCodeHost`), so an issue's number is also a GitHub issue number there.
    */
   issueOnCodeHost(projectId: string): boolean;
+  /**
+   * Whether the project's tracker nests issues (`capabilities.hierarchy`), so a leaf too big to
+   * build can be split into children (FR-F5). Absent or false on GitHub Issues (NFR-3).
+   */
+  nestsIssues?(projectId: string): boolean;
+  /**
+   * Whether the project's tracker groups issues into initiatives (`capabilities.initiatives`), so
+   * the factory reports per initiative (FR-L13). Absent or false on GitHub Issues (NFR-3).
+   */
+  hasInitiatives?(projectId: string): boolean;
   /** CodeDen's own `attach_evidence` comments on an issue in the project's tracker. */
   issueEvidence(projectId: string, number: number): Promise<PrEvidence>;
   /**
@@ -77,6 +99,8 @@ export interface TrackerFactoryIssuesDeps {
   projects: { get(id: string): Project };
   /** Pull requests live on GitHub (the code host), and its store holds every tracker's issues. */
   github: GithubService;
+  /** Where a refused `relates` link to the epic is reported (the filing still succeeds). */
+  log?: (message: string) => void;
 }
 
 /**
@@ -105,11 +129,53 @@ export class TrackerFactoryIssues implements FactoryIssues {
     return t ? t.tracker.commenters(t.project, this.ref(projectId, number)) : [];
   }
 
-  async createIssue(projectId: string, req: { title: string; body: string; labels: string[] }) {
+  async createIssue(
+    projectId: string,
+    { epic, ...req }: { title: string; body: string; labels: string[]; epic?: string },
+  ) {
     const { project, tracker } = this.required(projectId);
-    const issue = await tracker.createIssue(project, req);
+    const under = epic ? this.under(projectId, tracker, epic) : {};
+    const issue = await tracker.createIssue(project, { ...req, ...under.place });
     const { number, url, title, key } = issue;
+    if (under.relates && tracker.link) {
+      // The issue is filed; a link the tracker refuses leaves it loose, as before FR-F9, rather
+      // than failing the filing (which would file it again).
+      await tracker
+        .link(project, { number, key }, { relates: [under.relates] })
+        .catch((error: unknown) => {
+          this.deps.log?.(
+            `factory: ${key}: filed outside epic ${epic}; linking it as "relates" failed: ${errorMessage(error)}`,
+          );
+        });
+    }
     return { number, url, title, key, tracker: issue.tracker };
+  }
+
+  /**
+   * Where an issue from `epic`'s work goes (FR-F9): its child while the nesting depth allows,
+   * else `relates` to it; in the current phase, or the next when the current one ended.
+   */
+  private under(
+    projectId: string,
+    tracker: IssueTracker,
+    epic: string,
+  ): { place?: { parent?: string; phase?: string }; relates?: TrackerRef } {
+    const caps = tracker.capabilities;
+    if (caps.hierarchy <= 0) return {};
+    const data = this.deps.github.data;
+    const byKey = (key: string) => {
+      const found = data.issue(projectId, Number(/-(\d+)$/.exec(key)?.[1]));
+      return found?.key === key ? found : undefined;
+    };
+    let ancestors = 0;
+    for (let at = byKey(epic)?.parentKey; at && ancestors <= caps.hierarchy; ancestors++) {
+      at = byKey(at)?.parentKey;
+    }
+    const phase = caps.phases ? filingPhase(data.phases(projectId), new Date()) : null;
+    const place = phase ? { phase: phase.id } : {};
+    if (ancestors < caps.hierarchy) return { place: { ...place, parent: epic } };
+    const number = byKey(epic)?.number;
+    return caps.relations && number ? { place, relates: { number, key: epic } } : { place };
   }
 
   async labelIssue(projectId: string, number: number, labels: string[]): Promise<void> {
@@ -123,6 +189,14 @@ export class TrackerFactoryIssues implements FactoryIssues {
   async comment(projectId: string, number: number, body: string): Promise<void> {
     const t = this.tracker(projectId);
     if (t) await t.tracker.comment(t.project, this.ref(projectId, number), body);
+  }
+
+  nestsIssues(projectId: string): boolean {
+    return (this.tracker(projectId)?.tracker.capabilities.hierarchy ?? 0) > 0;
+  }
+
+  hasInitiatives(projectId: string): boolean {
+    return this.tracker(projectId)?.tracker.capabilities.initiatives === true;
   }
 
   openIssues(projectId: string): GithubIssue[] {
@@ -190,9 +264,12 @@ export class TrackerFactoryIssues implements FactoryIssues {
   ): Promise<void> {
     const t = this.tracker(projectId);
     if (!t?.tracker.capabilities.labels) return;
-    await t.tracker.setLabels(t.project, this.ref(projectId, number), change, {
-      missing: "create",
-    });
+    // A project set to skip missing labels (FR-F1) gets none created: the factory keeps the type
+    // in its own item state.
+    const missing = t.tracker.capabilities.createLabels
+      ? trackerOptions(t.project.tracker).missingLabels
+      : "skip";
+    await t.tracker.setLabels(t.project, this.ref(projectId, number), change, { missing });
   }
 
   private tracker(projectId: string): { project: Project; tracker: IssueTracker } | null {

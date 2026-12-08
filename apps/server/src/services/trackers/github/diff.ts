@@ -63,7 +63,7 @@ const LIFECYCLE_CHANGES: Array<[string, (i: GithubIssue) => unknown]> = [
   ["blockedBy", (i) => i.blockedBy],
   ["links", (i) => i.issueLinks],
   ["checklist", (i) => i.checklist],
-  ["initiative", (i) => i.initiative],
+  ["initiative", (i) => [i.initiative, i.initiativeId]],
   ["priority", (i) => i.priority],
   ["assignee", (i) => i.assignee],
   ["delegate", (i) => i.delegate],
@@ -86,7 +86,9 @@ export function diffIssue(
   opts: DiffOptions = {},
 ): NewEvent[] {
   const issue = { ...next, sessionIds: [] };
-  if (!prev && isOld(next.createdAt, opts)) {
+  // First seen already closed: stored like an import, so nothing keyed on `issue.opened`
+  // (triage, notices) starts on it (CDEN-103).
+  if (!prev && (next.state === "closed" || isOld(next.createdAt, opts))) {
     return [{ type: "issue.updated", sessionId: null, payload: { issue, changes: ["imported"] } }];
   }
   if (!prev) return [{ type: "issue.opened", sessionId: null, payload: { issue } }];

@@ -3,6 +3,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ServerToolContext } from "../src/mcp/define";
 import { stopSession } from "../src/mcp/tools/pm/sessions";
 import type { AppServices } from "../src/services/container";
+import type { FactoryContext } from "../src/services/factory/context";
+import { TrackerFactoryIssues } from "../src/services/factory/issues-port";
+import type { GithubService } from "../src/services/github/github-service";
+import { GithubStore } from "../src/services/github/store";
+import { MemorySecretStore } from "../src/services/secrets";
+import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
+import { TrackerRegistry } from "../src/services/trackers/registry";
+import { FAKE_ITSAPLAN_URL, FakeItsaplan, itsaplanTracker } from "./fakes/itsaplan";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 import { factorySteps } from "./support/factory-steps";
 
@@ -120,6 +128,52 @@ describe("holding issues out of the factory loop (#593)", () => {
     await env.factory.release(projectId(), { issueNumber: a.number }, "pm");
     await s.tick();
     expect(s.item(queued.id).stage).toBe("building");
+  });
+});
+
+/** An itsaplan-tracker project: the factory reads its issues through the tracker, as in production. */
+function onItsaplan() {
+  const plan = new FakeItsaplan();
+  env.updateProject({ tracker: itsaplanTracker(plan) });
+  const secrets = new MemorySecretStore();
+  void secrets.set("itsaplan.token", plan.key);
+  const ctx = env.factory.ctx;
+  const onTracker = new TrackerFactoryIssues({
+    trackers: new TrackerRegistry([
+      new ItsaplanTracker({ secrets, savedBaseUrl: () => FAKE_ITSAPLAN_URL, fetch: plan.fetch }),
+    ]),
+    projects: { get: (id: string) => ctx.projects.get(id) },
+    github: { data: new GithubStore(env.db.db) } as unknown as GithubService,
+  });
+  const throughTracker = new Set<PropertyKey>(["issue", "issueOnCodeHost"]);
+  ctx.issues = new Proxy(env.gh, {
+    get: (target, prop) =>
+      throughTracker.has(prop)
+        ? Reflect.get(onTracker, prop, onTracker).bind(onTracker)
+        : Reflect.get(target, prop, target),
+  }) as FactoryContext["issues"];
+}
+
+describe("holding or releasing an issue the factory doesn't know (CDEN-297)", () => {
+  it("says it hasn't been synced from GitHub on a GitHub project, as before", async () => {
+    env = createFactoryEnv();
+    s.enable();
+    const text = "Issue #404 isn't known: it hasn't been synced from GitHub";
+    await expect(env.factory.hold(projectId(), { issueNumber: 404 }, "pm")).rejects.toThrow(text);
+    await expect(env.factory.release(projectId(), { issueNumber: 404 }, "pm")).rejects.toThrow(
+      text,
+    );
+  });
+
+  it("says it hasn't been synced from the tracker on an itsaplan project", async () => {
+    env = createFactoryEnv();
+    onItsaplan();
+    s.enable();
+    const text = "Issue #404 isn't known: it hasn't been synced from the tracker";
+    await expect(env.factory.hold(projectId(), { issueNumber: 404 }, "pm")).rejects.toThrow(text);
+    await expect(env.factory.release(projectId(), { issueNumber: 404 }, "pm")).rejects.toThrow(
+      text,
+    );
   });
 });
 

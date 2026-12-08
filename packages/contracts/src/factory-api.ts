@@ -24,12 +24,14 @@ import {
   WorkType,
 } from "./factory-pipeline";
 import { FactoryFailureKind, FactoryPrEntry } from "./factory-prs";
+import { FactoryGroupRef, FactoryGroupStats } from "./factory-scorecard";
 import {
   DigestSpotChecks,
   FactorySpotChecks,
   SpotCheck,
   SpotCheckPercent,
 } from "./factory-spot-checks";
+import { LeafIneligibleReason } from "./lifecycle-scheduler";
 
 /**
  * The factory loop of software-factory and dark-factory projects (§10.1): work items, merge
@@ -58,7 +60,8 @@ export type FactoryItemSource = z.infer<typeof FactoryItemSource>;
  * - `building` (reproduce or analyze, then implement), `verifying` (merge checks, the review,
  *   then ready to merge), `watching` (merged automatically, main CI watched)
  * - `merged` (done), `reverted`, `rejected` (not reproduced, declined, closed), `failed`
- *   (merge checks), `escalated` (touches a protected area: yours to merge)
+ *   (merge checks), `escalated` (touches a protected area: yours to merge), `split` (too big:
+ *   its issue was split into child issues in the tracker, which the factory builds instead)
  */
 export const FactoryItemStage = z.enum([
   "candidate",
@@ -72,8 +75,19 @@ export const FactoryItemStage = z.enum([
   "rejected",
   "failed",
   "escalated",
+  "split",
 ]);
 export type FactoryItemStage = z.infer<typeof FactoryItemStage>;
+
+/**
+ * A leaf's split (FR-F5): when the size check asked for it, and the keys of the child issues the
+ * approved breakdown created (empty while the proposal waits for approval).
+ */
+export const FactoryItemSplit = z.object({
+  requestedAt: Timestamp,
+  childKeys: z.array(z.string()),
+});
+export type FactoryItemSplit = z.infer<typeof FactoryItemSplit>;
 
 /** The merge checks; all must pass before an automatic merge. */
 export const MergeCheckName = z.enum([
@@ -272,8 +286,20 @@ export const FactoryItem = z.object({
    * Set means the item's one rebuild is used.
    */
   rebuiltFrom: GitHubPrRef.nullable().default(null),
+  /**
+   * The split of a leaf too big to build in one go (FR-F5), on trackers whose issues nest: set
+   * when the size check asked the PM for a split, then the children once a breakdown is applied
+   * (the item is then `split`). Null otherwise, and always on GitHub projects (NFR-3).
+   */
+  split: FactoryItemSplit.nullable().default(null),
   /** Last thing the loop noted about it (waiting on a conflict, merge budget, ...). */
   note: z.string().nullable(),
+  /**
+   * Why the lifecycle scheduler holds this queued item back (FR-F2): "waiting on CDEN-7", "next
+   * cycle (Cycle 4)". Set only on queued items of a tracker with a lifecycle whose leaf is not
+   * eligible; absent when it is eligible, once it starts, and on GitHub projects (NFR-3).
+   */
+  ineligible: z.array(LeafIneligibleReason).optional(),
   mergeSha: z.string().nullable(),
   /**
    * How the merge queue merged it (see `MergePath`); null until the factory merges it, and for
@@ -594,6 +620,20 @@ export const FactoryDigest = z.object({
   followUps: DigestFollowUps.prefault({}),
   text: z.string(),
   createdAt: Timestamp,
+  /**
+   * The factory's work per epic and per cycle (FR-F8), and per initiative (FR-L13), as
+   * `FactoryGroupStats`. Absent when no item has an epic, a cycle or an initiative (GitHub,
+   * NFR-3); a list is empty when the tracker has none of that kind. `initiatives` is there only
+   * when the tracker has initiatives (`capabilities.initiatives`); it counts this project's items
+   * only.
+   */
+  groups: z
+    .object({
+      epics: z.array(FactoryGroupStats),
+      cycles: z.array(FactoryGroupStats),
+      initiatives: z.array(FactoryGroupStats).optional(),
+    })
+    .optional(),
 });
 export type FactoryDigest = z.infer<typeof FactoryDigest>;
 
@@ -791,6 +831,26 @@ export const FactoryWorkItem = z.object({
   attempts: z.int().nonnegative().default(0),
   reason: z.string().nullable(),
   note: z.string().nullable(),
+  /**
+   * Why the lifecycle scheduler holds this queued item back (`FactoryItem.ineligible`, FR-F2),
+   * for the board's "waiting on CDEN-7" / "next cycle". Absent when it is eligible, once it
+   * starts, and on GitHub projects (NFR-3).
+   */
+  ineligible: z.array(LeafIneligibleReason).optional(),
+  /**
+   * The key of its issue's parent (`CDEN-6`), for the card (FR-F8). Absent when the issue has no
+   * parent, and on trackers whose issues don't nest (GitHub, NFR-3).
+   */
+  parentKey: z.string().min(1).optional(),
+  /** Its epic, the parent issue (key and title), for the board's swimlanes; absent as `parentKey`. */
+  epic: FactoryGroupRef.optional(),
+  /** Its issue's cycle, for the board's swimlanes; absent without one (GitHub, NFR-3). */
+  cycle: FactoryGroupRef.optional(),
+  /**
+   * Its issue's initiative (FR-L13), for the board's swimlanes: `id` is `initiativeKey` (the
+   * tracker's id) and `name` its latest title. Absent without one, and on trackers without initiatives (GitHub, NFR-3).
+   */
+  initiative: FactoryGroupRef.optional(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */
   failureKind: FactoryFailureKind.nullable().default(null),
   /** When it entered its current pipeline step; null when unknown (use `updatedAt`). */

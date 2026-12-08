@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { SectionLabel } from "@/components/common/bits";
 import { capText } from "@/components/factory/item-cost";
 import { CheckRow, CostValue, SessionLink } from "@/components/factory/item-parts";
-import { PR_STATE_LABEL, STAGE_LABEL, stepLabel } from "@/components/factory/meta";
+import { heldText, PR_STATE_LABEL, STAGE_LABEL, stepLabel } from "@/components/factory/meta";
 import {
   Sheet,
   SheetContent,
@@ -25,7 +25,12 @@ import { stepTrail } from "./step-trail";
 import { StateMarker, TypeBadge } from "./view-card";
 
 function Trail({ item, card }: { item: FactoryItem; card: ViewCard }) {
-  const trail = stepTrail({ type: item.type, step: card.item.step, stage: card.item.stage });
+  const trail = stepTrail({
+    type: item.type,
+    step: card.item.step,
+    stage: card.item.stage,
+    held: heldText(card.item),
+  });
   return (
     <ol className="flex flex-col gap-1" aria-label="Pipeline steps">
       {trail.map(({ step, mark, note }) => (

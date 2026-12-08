@@ -59,6 +59,7 @@ const base: FactoryItem = {
   stop: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   note: null,
   mergeSha: null,
   mergePath: null,
@@ -448,10 +449,12 @@ describe("GET /api/projects/:id/factory/scorecard (#361)", () => {
     pairs: [],
   });
   const asked: number[] = [];
+  const grouped: Array<string | undefined> = [];
   const app = projectFactoryRoutes({
     factory: {
-      scorecard: async (_projectId: string, days: number) => {
+      scorecard: async (_projectId: string, days: number, groupBy?: string) => {
         asked.push(days);
+        grouped.push(groupBy);
         return empty(days);
       },
     },
@@ -474,5 +477,15 @@ describe("GET /api/projects/:id/factory/scorecard (#361)", () => {
       expect(await res.json()).toMatchObject({ error: { code: "bad_request" } });
     }
     expect(asked).toHaveLength(3);
+  });
+
+  it("passes an epic, cycle or initiative grouping through, none by default, refuses others (CDEN-54, CDEN-68)", async () => {
+    grouped.length = 0;
+    for (const query of ["?groupBy=epic", "?days=7&groupBy=cycle", "?groupBy=initiative"]) {
+      expect((await app.request(`/p1/factory/scorecard${query}`)).status).toBe(200);
+    }
+    expect(grouped).toEqual(["epic", "cycle", "initiative"]);
+    expect((await app.request("/p1/factory/scorecard?groupBy=label")).status).toBe(400);
+    expect(grouped).toHaveLength(3);
   });
 });
