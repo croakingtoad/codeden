@@ -8,7 +8,7 @@ import {
 } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, UserCheck } from "lucide-react";
+import { AlertTriangle, Hourglass, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { SectionLabel } from "@/components/common/bits";
 import { Markdown } from "@/components/thread/markdown";
@@ -20,7 +20,7 @@ import { useSessionLookups } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { CheckPill } from "./factory-columns";
 import { costFact, costTitle, hasCost } from "./item-cost";
-import { CHECK_HELP, OUTCOME_LABEL, TYPE_LABEL } from "./meta";
+import { CHECK_HELP, heldText, OUTCOME_LABEL, TYPE_LABEL } from "./meta";
 import { RetryButton } from "./retry-button";
 
 /**
@@ -116,6 +116,27 @@ export function CheckRow({ check }: { check: MergeCheck }) {
         )}
       </div>
       <span className="shrink-0 text-3xs text-muted-foreground">{ago(check.at)}</span>
+    </div>
+  );
+}
+
+/**
+ * Why the lifecycle scheduler holds a queued item back (FR-F2): it starts when that clears, not
+ * when an agent frees up. Nothing when it isn't held, and on GitHub projects (NFR-3).
+ */
+export function HeldNote({ item }: { item: FactoryItem }) {
+  const held = heldText(item);
+  if (!held) return null;
+  return (
+    <div
+      className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-2xs"
+      data-testid="factory-item-held"
+    >
+      <Hourglass className="mt-px size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+      <span>
+        <span className="font-medium">Held back:</span> {held}. It starts once that clears, not when
+        an agent frees up.
+      </span>
     </div>
   );
 }

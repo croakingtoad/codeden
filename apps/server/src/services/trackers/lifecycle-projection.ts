@@ -1,5 +1,5 @@
 import type { NewEvent, TrackerIssue, TrackerIssueLink } from "@codeden/contracts";
-import { and, eq, isNotNull, or } from "drizzle-orm";
+import { and, eq, isNotNull, ne, or } from "drizzle-orm";
 import { trackerIssues, trackerLinks } from "../../db/schema";
 import type { Tx } from "../../events/projection-db";
 import { rowToIssue } from "../github/rows";
@@ -8,7 +8,9 @@ import { rowToIssue } from "../github/rows";
  * The lifecycle half of an issue event's projection (FR-L1), in the append transaction. An issue
  * event carries the links that touch the issue and its own counts; what it changes on the other
  * end (a partner's `blockedBy`, the parents' child counts) is recomputed here from the projected
- * rows, so a replay of the log gives the same tables. Issues without lifecycle fields (GitHub)
+ * rows, so a replay of the log gives the same tables. An issue's initiative title is the latest:
+ * it becomes every other row's with that initiative id (a rename in the tracker doesn't touch the
+ * other issues, so they would keep the old title). Issues without lifecycle fields (GitHub)
  * change nothing here.
  */
 export function projectIssueLifecycle(
@@ -17,6 +19,18 @@ export function projectIssueLifecycle(
   prevParentKey: string | null,
 ): void {
   if (issue.issueLinks) replaceLinks(tx, issue.projectId, issue.key, issue.issueLinks);
+  if (issue.initiativeId && issue.initiative) {
+    tx.update(trackerIssues)
+      .set({ initiative: issue.initiative })
+      .where(
+        and(
+          eq(trackerIssues.projectId, issue.projectId),
+          eq(trackerIssues.initiativeId, issue.initiativeId),
+          ne(trackerIssues.initiative, issue.initiative),
+        ),
+      )
+      .run();
+  }
   if (issue.childCount == null) return;
   for (const parent of new Set([prevParentKey, issue.parentKey ?? null])) {
     if (parent) recountChildren(tx, issue.projectId, parent);

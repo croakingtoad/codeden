@@ -118,4 +118,26 @@ describe("GitHub issues through TrackerSync", () => {
     expect(first?.query.get("since")).toBeNull();
     expect(first?.query.get("state")).toBe("open");
   });
+
+  it("drops a poll whose origin changed and changed back while it listed (CDEN-79)", async () => {
+    env.gh.addIssue({ title: "Bug" });
+    env.gh.addPr("feature");
+    await env.service.syncNow(P);
+    expect(env.service.data.syncState(P).since).not.toBeNull();
+
+    // The key ends where it started, but the reset in between wiped the issues, PRs and cursors.
+    const { github } = env.githubProject as Extract<Project, { kind: "github" }>;
+    during("/issues", () => {
+      updateProject({ github: { ...github, repo: "gadgets" } });
+      updateProject({ github });
+    });
+    await env.service.syncNow(P);
+    expect(env.service.data.syncState(P)).toMatchObject({ since: null, baselineAt: null });
+    expect(env.service.data.trackerState(P).tracker).toBeNull();
+    expect(env.service.data.prs(P, "all")).toHaveLength(0);
+
+    // The next poll is a baseline again and brings the PR back.
+    await env.service.syncNow(P);
+    expect(env.service.data.prs(P, "all")).toHaveLength(1);
+  });
 });

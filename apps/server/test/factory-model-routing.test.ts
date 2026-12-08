@@ -30,6 +30,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 /** An item of `type` (null: not classified, as items from before 0.6), waiting for an agent. */
 const queued = (type: WorkType | null, title: string, issue: number) =>
   env.factory.data.createItem({
+    trust: "trusted",
     projectId: env.project.id,
     workKey: `issue:${issue}`,
     title,

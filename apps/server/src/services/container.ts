@@ -371,6 +371,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     itsaplanBaseUrl: () => opts.settings.get().integrations.itsaplan.baseUrl,
     // Built below (it needs the itsaplan connection); only called per request.
     trackerAvailability: (project) => projectTrackers.availability(project),
+    // Built below (it needs the trackers); only called once PR events flow.
+    serializeMoves: (projectId, number, fn) => statusMoves.serialize(projectId, number, fn),
     ...opts.github,
     log: opts.log,
   });
@@ -388,7 +390,7 @@ export function createServices(opts: ServicesOptions): AppServices {
   });
   // The factory and issue triage share the issues port, so both trust the same issue authors.
   const factoryIssues =
-    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github });
+    opts.factory?.github ?? new TrackerFactoryIssues({ trackers, projects, github, log: opts.log });
   const factoryCodeHost = opts.factory?.github ?? new GithubFactoryCodeHost(github);
   const trustedAuthors = projectTrustedAuthors(projects);
   const setup = new SetupService({
@@ -492,6 +494,8 @@ export function createServices(opts: ServicesOptions): AppServices {
     codeHost: factoryCodeHost,
     complete: (job, system, prompt) => utility.complete(job, system, prompt),
     archiveSession: (id) => worktreeCleanup.archive(id),
+    eligibility: (project) => trackerScheduler.eligibility(project),
+    closePhases: (project) => trackerScheduler.checkPhases(project.id),
     options: opts.factory,
     log: opts.log,
   });

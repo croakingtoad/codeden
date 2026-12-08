@@ -1,4 +1,9 @@
-import type { FactoryScorecardRow, ScorecardAgent } from "@codeden/contracts";
+import type {
+  FactoryGroupStats,
+  FactoryScorecardRow,
+  ScorecardAgent,
+  ScorecardGroupBy,
+} from "@codeden/contracts";
 import { shortDuration } from "@/components/factory-view/view-stats";
 import { money, percent } from "@/components/usage/format";
 
@@ -80,4 +85,28 @@ export function costPerMergeTitle(row: FactoryScorecardRow): string {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+const NO_GROUP_LABEL: Record<ScorecardGroupBy, string> = {
+  epic: "No epic",
+  cycle: "No cycle",
+  initiative: "No initiative",
+};
+
+/** A scorecard group's name: "CDEN-6 · Software factory" (epic), "Cycle 2", or "No epic". */
+export function groupLabel(group: FactoryGroupStats["group"], by: ScorecardGroupBy): string {
+  if (!group) return NO_GROUP_LABEL[by];
+  // A cycle reads as its name; an initiative's id is its name (FR-L13).
+  if (by !== "epic") return group.name || group.id;
+  return group.name ? `${group.id} · ${group.name}` : group.id;
+}
+
+/** True when the tracker gave any item an epic (or a cycle, or an initiative): worth showing. */
+export function hasGroups(groups: readonly FactoryGroupStats[] | undefined): boolean {
+  return Boolean(groups?.some((g) => g.group !== null));
+}
+
+/** Share of a group's items that merged, 0 to 1; 0 with none. */
+export function doneShare(g: FactoryGroupStats): number {
+  return g.total > 0 ? g.done / g.total : 0;
 }

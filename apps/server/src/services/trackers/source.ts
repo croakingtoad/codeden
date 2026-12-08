@@ -40,6 +40,26 @@ export function projectResetKey(project: Project | undefined): string | null {
   return `${repo.toLowerCase()}\n${projectSourceKey(project) ?? ""}`;
 }
 
+const resets = new Map<string, number>();
+
+/** Count a reset of the project's synced issues, PRs and cursors (`resetGithubProjection`). */
+export function countReset(projectId: string): void {
+  resets.set(projectId, (resets.get(projectId) ?? 0) + 1);
+}
+
+/**
+ * A check that turns true once the project is reset after this call, or now reads under another
+ * reset key. A counter, not the key alone: a source changed and changed back (A -> B -> A) ends on
+ * the same key, but its reset still wiped the state the poll started from (CDEN-79). In memory,
+ * per process: a reset only races the polls of the process that appended it, and a reset whose
+ * transaction rolled back costs one dropped poll at most.
+ */
+export function resetWatch(project: Project, current: () => Project | undefined): () => boolean {
+  const key = projectResetKey(project);
+  const count = resets.get(project.id) ?? 0;
+  return () => (resets.get(project.id) ?? 0) !== count || projectResetKey(current()) !== key;
+}
+
 /**
  * The teams (`teamRef`) in the project's synced itsaplan issue URLs (`<web>/<teamRef>/issue/<key>`),
  * read from the projection (a database or the projector's transaction). Null for a URL that

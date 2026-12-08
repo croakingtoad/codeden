@@ -129,8 +129,8 @@ export async function readyForYou(
     body: `Every factory check passed (${passed}); ${why}. Review the evidence on the pull request and merge it on GitHub.`,
   });
   if (item.pr) {
-    await ctx.issues
-      .comment(
+    await ctx.codeHost
+      .commentOnPr(
         project.id,
         item.pr.number,
         `Every CodeDen software factory check passed (${passed}). Ready for a maintainer to review and merge.`,
@@ -254,11 +254,15 @@ export async function autoMerge(
       .filter((c) => c.state === "pass")
       .map((c) => c.name)
       .join(", ");
+    // On a tracker off the code host, `#N` would name the tracker's issue N, not the PR (CDEN-295).
+    const inPr = ctx.issues.issueOnCodeHost(project.id)
+      ? `#${pr.ref.number}`
+      : `[PR #${pr.ref.number}](${pr.ref.url})`;
     await ctx.issues
       .comment(
         project.id,
         current.issue.number,
-        `Merged automatically by the CodeDen factory in #${pr.ref.number} after every merge check passed (${passed}).`,
+        `Merged automatically by the CodeDen factory in ${inPr} after every merge check passed (${passed}).`,
       )
       .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
   }

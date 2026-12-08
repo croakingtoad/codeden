@@ -9,11 +9,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleDot } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useTrackerCapabilities } from "@/components/automations/lifecycle-triggers";
 import { SectionLabel } from "@/components/common/bits";
 import { GithubUnavailable } from "@/components/github/github-bits";
 import { ListBox, ListError, ListToolbar, TabEmptyState } from "@/components/github/list-bits";
 import { IssueRow } from "@/components/project/project-issue-row";
-import { IssueTree } from "@/components/project/project-issue-tree";
+import { InitiativeBadge, IssueTree } from "@/components/project/project-issue-tree";
 import { TrackerNoticeView } from "@/components/project/project-tracker-parts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,7 +59,9 @@ function SyncFailed({ error }: { error: Error }) {
 /**
  * Project "Issues" tab (FR-U2): the issues of the project's tracker, whatever its kind, named by
  * their tracker key. A tracker with a hierarchy (itsaplan) shows them as a tree with cycle and
- * blocked badges and filters (FR-U3); one without (GitHub) keeps the flat list. A project without
+ * blocked badges and filters (FR-U3); one without (GitHub) keeps the flat list. A tracker with
+ * initiatives (`capabilities.initiatives`, FR-L13) adds each issue's initiative badge and, in the
+ * tree, a filter by initiative; GitHub shows neither (NFR-3). A project without
  * a tracker says so and points at Settings.
  */
 export function ProjectIssues({
@@ -73,6 +76,7 @@ export function ProjectIssues({
   const queryClient = useQueryClient();
   const [state, setState] = useState<GithubState>("open");
   const tracked = hasIssueTracker(project);
+  const initiatives = useTrackerCapabilities(project.id).capabilities?.initiatives === true;
   const issues = useQuery({
     queryKey: ["github", "issues", project.id, state],
     queryFn: () => client.github.issues(project.id, state),
@@ -142,11 +146,15 @@ export function ProjectIssues({
             retrying={issues.isFetching}
           />
         ) : hasHierarchy(list) ? (
-          <IssueTree issues={list} />
+          <IssueTree issues={list} initiatives={initiatives} />
         ) : (
           <ListBox empty="No issues.">
             {list.map((issue) => (
-              <IssueRow key={issueKey(issue)} issue={issue} />
+              <IssueRow
+                key={issueKey(issue)}
+                issue={issue}
+                badges={initiatives ? <InitiativeBadge issue={issue} /> : undefined}
+              />
             ))}
           </ListBox>
         )}

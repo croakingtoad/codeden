@@ -25,7 +25,6 @@ import { collectImportFiles, previewFile, previewImport } from "./import";
 import { resolveImportLink } from "./import-link";
 import type { ScheduleStore } from "./schedule-store";
 import { type AutomationSources, templateFits } from "./sources";
-
 import { validateAutomation } from "./validate";
 
 export interface DefinitionsDeps {

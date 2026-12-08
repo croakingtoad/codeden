@@ -10,9 +10,11 @@ import {
   stoppedRetry,
 } from "@codeden/contracts";
 import { badRequest, conflict, notFound } from "../errors";
+import { isEpic } from "../trackers/epics";
 import { reviewedHead, verdictHead, withVerdictHead } from "./approval";
 import { sessionsToArchive } from "./cleanup";
 import type { FactoryContext } from "./context";
+import { decomposeLetInEpic } from "./decompose";
 import { announceType } from "./intake";
 import type { KeptLessons } from "./lessons";
 import { closeInboxFor } from "./merge";
@@ -65,6 +67,14 @@ export async function admit(
     throw conflict(`Item ${item.id} is ${item.stage}, not ignored`, "not_ignored");
   }
   const who = by === "user" ? "you" : "the PM";
+  // An epic is never classified or built (FR-L3): letting it in hands it to Decompose (CDEN-291).
+  const epic = item.issue ? ctx.issues.issue(projectId, item.issue.number) : null;
+  if (epic && isEpic(epic)) {
+    return decomposeLetInEpic(ctx, ctx.projects.get(projectId), item, epic, {
+      trust: "admitted",
+      note: `Let in by ${who}`,
+    });
+  }
   const classification = req.type
     ? chosen(ctx, req.type, by, `Type chosen by ${who} when letting it in`)
     : null;

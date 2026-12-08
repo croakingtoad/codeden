@@ -34,6 +34,7 @@ import {
   type RawEventEnvelope,
   type ReviewVerdict,
   type ScorecardDays,
+  type ScorecardGroupBy,
   type Session,
   type SetAutonomyModeRequest,
   type SetAutonomyModeResponse,
@@ -86,6 +87,7 @@ import {
 } from "./sessions";
 import { SlotBoard } from "./slots";
 import { assertSpecAllowsPr, decideSpec } from "./spec-approval";
+import { closeAsSplit, splittableItem } from "./split";
 import { decideSpotCheck, fileSpotCheckIssue } from "./spot-checks";
 import { buildStatus } from "./status";
 import { recordStop } from "./stops";
@@ -126,6 +128,10 @@ export interface FactoryServiceDeps {
   complete?: (job: string, system: string, prompt: string) => Promise<string | null>;
   /** The session archive path (`WorktreeCleanup.archive`): hides it and removes its worktree. */
   archiveSession: (sessionId: string) => Promise<unknown>;
+  /** The lifecycle scheduler's verdicts (`LifecycleScheduler.eligibility`), see `FactoryContext`. */
+  eligibility?: FactoryContext["eligibility"];
+  /** The lifecycle scheduler's phase close (`LifecycleScheduler.checkPhases`), see `FactoryContext`. */
+  closePhases?: FactoryContext["closePhases"];
   options?: FactoryOptions;
   log?: (message: string) => void;
 }
@@ -192,6 +198,8 @@ export class FactoryService {
       exec: deps.exec,
       complete: deps.complete ?? (async () => null),
       archiveSessions: (ids) => this.archiver.push(ids),
+      eligibility: deps.eligibility,
+      closePhases: deps.closePhases,
       slots: new SlotBoard(),
       prFiles: new PrFiles(),
       upToDateRequired: new Set(),
@@ -512,10 +520,14 @@ export class FactoryService {
 
   /**
    * The scorecard (`scorecard.ts`): how each builder and reviewer, by provider and model, did on
-   * the work that finished in the last `days`.
+   * the work that finished in the last `days`; with `groupBy`, also per epic or cycle (FR-F8).
    */
-  scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard> {
-    return buildScorecard(this.ctx, projectId, days);
+  scorecard(
+    projectId: string,
+    days: ScorecardDays,
+    groupBy?: ScorecardGroupBy,
+  ): Promise<FactoryScorecard> {
+    return buildScorecard(this.ctx, projectId, days, groupBy);
   }
 
   /** Write today's digest now (the loop writes one per day on its own). */
@@ -818,6 +830,28 @@ export class FactoryService {
     return item;
   }
 
+  /** The item a split of this issue would close (FR-F5): one working on or waiting for it. */
+  splittableItem(projectId: string, issueNumber: number): FactoryItem | null {
+    return splittableItem(this.ctx, projectId, issueNumber);
+  }
+
+  /** The item's issue was split into `childKeys` in the tracker: close the item as split. */
+  async closeAsSplit(projectId: string, itemId: string, childKeys: string[]) {
+    const item = this.ctx.store.item(itemId);
+    if (!item || item.projectId !== projectId) return null;
+    const closed = await closeAsSplit(this.ctx, item, childKeys);
+    this.soon(projectId);
+    return closed;
+  }
+
+  /** Note on a split item what is left to do by hand (a tracker step of its split failed). */
+  noteSplit(projectId: string, itemId: string, note: string): void {
+    const item = this.ctx.store.item(itemId);
+    if (!item || item.projectId !== projectId) return;
+    this.deps.log?.(`factory: ${note}`);
+    this.ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
+  }
+
   /** `factory_record_decision`: a decision an unattended agent made instead of asking. */
   recordDecision(session: Session, req: FactoryDecisionRequest) {
     return recordDecision(this.ctx, { projectId: session.projectId, sessionId: session.id }, req);
@@ -929,6 +963,10 @@ export class FactoryService {
       } else if (e.type === "session.updated") {
         const { session } = e.payload as { session: Session };
         if (session.projectId && isFactorySession(session)) this.soon(session.projectId);
+      } else if (e.type === "issue.unblocked") {
+        // A leaf became eligible (FR-F3): intake picks it up now, not at the next interval.
+        const { issue } = e.payload as { issue?: { projectId?: string } };
+        if (issue?.projectId && this.inFactoryMode(issue.projectId)) this.soon(issue.projectId);
       } else if (e.type.startsWith("pr.")) {
         const { pr } = e.payload as { pr: { projectId: string } };
         if (this.inFactoryMode(pr.projectId)) this.soon(pr.projectId);

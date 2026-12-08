@@ -10,6 +10,7 @@ import { MERGE_QUEUED } from "./queue";
 import { repairSlot } from "./rebase";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
+import { canSplit, requestSplit } from "./split";
 
 /**
  * Failed merge checks (§10.1, Review and revise): a revise round when one is allowed, the
@@ -114,8 +115,8 @@ export async function handleFailure(
   }
   const next = failItem(ctx, loop, item, reason);
   if (item.pr) {
-    await ctx.issues
-      .comment(
+    await ctx.codeHost
+      .commentOnPr(
         project.id,
         item.pr.number,
         `The CodeDen factory's checks failed, so this PR is left for a human:\n\n${failed.map((c) => `- **${c.name}**: ${c.detail ?? "failed"}`).join("\n")}\n\nThe factory keeps it free of merge conflicts until it is merged or closed.`,
@@ -153,6 +154,7 @@ async function ciNeverStarted(
  * The size check failed. That isn't a quality failure, so it doesn't count towards pausing
  * the loop, and no revise round runs. The PM is woken to split the work into smaller issues
  * or, when it can't be split, to allow it with `factory_allow_large_change`. The PR stays open.
+ * On a tracker whose issues nest, the split is a breakdown of the issue (`split.ts`, FR-F5).
  */
 async function tooLarge(
   ctx: FactoryContext,
@@ -161,6 +163,7 @@ async function tooLarge(
   item: FactoryItem,
 ): Promise<FactoryLoop> {
   const failed = failedChecks(item.checks);
+  if (canSplit(ctx, item)) return requestSplit(ctx, loop, item, failed);
   const size = failed.find((c) => c.name === "size");
   const reason = failed.map((c) => `${c.name}: ${c.detail ?? "failed"}`).join("; ");
   const next = failItem(ctx, loop, item, reason, { countsAsFailure: false, notify: false });
@@ -174,8 +177,8 @@ async function tooLarge(
     itemIds: [item.id],
   });
   if (item.pr) {
-    await ctx.issues
-      .comment(
+    await ctx.codeHost
+      .commentOnPr(
         project.id,
         item.pr.number,
         `This PR is larger than the CodeDen factory's size limit (${size?.detail ?? "over the limit"}). The project manager will split the work into smaller issues or allow it as one change.`,

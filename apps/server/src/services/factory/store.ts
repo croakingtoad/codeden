@@ -24,10 +24,13 @@ import { ItemReads } from "./item-reads";
 import { localDay } from "./policy";
 import { keepScoutReports } from "./scout-merge";
 
-/** A new item: the identifying fields, plus anything else to set. */
+/**
+ * A new item: the identifying fields, plus anything else to set. `trust` is required: a new
+ * item never takes it from the defaults for items saved before 0.6 (CDEN-284).
+ */
 export type NewFactoryItem = Pick<
   FactoryItem,
-  "projectId" | "workKey" | "title" | "summary" | "source" | "stage"
+  "projectId" | "workKey" | "title" | "summary" | "source" | "stage" | "trust"
 > &
   Partial<Omit<FactoryItem, "id" | "createdAt" | "updatedAt">>;
 
@@ -38,7 +41,13 @@ export const WAITING_STAGES: FactoryItemStage[] = ["candidate", "backlog"];
 /** Stages whose pull request the loop still owns outside verification (see `owned.ts`). */
 export const OWNED_STAGES: FactoryItemStage[] = ["failed", "escalated"];
 /** Stages after which an item's sessions have nothing left to do (see `cleanup.ts`). */
-export const FINISHED_STAGES: FactoryItemStage[] = ["merged", "reverted", "rejected", "failed"];
+export const FINISHED_STAGES: FactoryItemStage[] = [
+  "merged",
+  "reverted",
+  "rejected",
+  "failed",
+  "split",
+];
 /** Nudge a merge sets while the item's review follow-ups wait to be filed (`follow-ups.ts`). */
 export const FOLLOW_UPS_DUE = "follow_ups_due";
 /** Nudge an item carries while some of its follow-ups are held for the scout (`follow-ups-held.ts`). */
@@ -55,6 +64,7 @@ export const DONE_STAGES: FactoryItemStage[] = [
   "rejected",
   "failed",
   "escalated",
+  "split",
 ];
 
 /**
@@ -353,6 +363,8 @@ export class FactoryStore {
       mergedAt: null,
       finishedAt: null,
       ...draft,
+      // Only from the caller, never `ITEM_DEFAULTS`: a missing trust must not read as trusted.
+      trust: requiredTrust(draft.trust),
       id: randomUUID(),
       stepSince: now,
       createdAt: now,
@@ -379,7 +391,10 @@ export class FactoryStore {
   ): FactoryItem {
     const current = this.item(id);
     if (!current) throw new Error(`No factory item ${id}`);
-    const proposed = change(current);
+    // Why the scheduler holds a queued item back means nothing once it leaves the queue (CDEN-286).
+    const result = change(current);
+    const { ineligible: _, ...leaving } = result;
+    const proposed = result.stage === "backlog" ? result : leaving;
     // A change that changes nothing writes nothing, not even the sessions it would track (an
     // item from before `sessionIds` gets them with its next real change).
     if (JSON.stringify(proposed) === JSON.stringify(current)) return current;
@@ -462,6 +477,7 @@ const ITEM_DEFAULTS = {
   itemBudgetSince: null,
   failureKind: null,
   rebuiltFrom: null,
+  split: null,
   stepSince: null,
   mergePath: null,
   followUps: [],
@@ -469,6 +485,14 @@ const ITEM_DEFAULTS = {
   lessonsNote: null,
   stop: null,
 } satisfies Partial<FactoryItem>;
+
+/** A new item's trust as its caller chose it; anything else is a bug, not a trusted item. */
+function requiredTrust(trust: FactoryItem["trust"] | undefined): FactoryItem["trust"] {
+  if (trust == null) {
+    throw new Error(`createItem: a new item must set trust (got ${String(trust)})`);
+  }
+  return trust;
+}
 
 /** An item as read from the projection, with the fields newer versions added. */
 export function withItemDefaults(item: FactoryItem): FactoryItem {

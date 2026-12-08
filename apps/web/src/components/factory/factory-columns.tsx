@@ -190,6 +190,7 @@ const recentIcon = {
   failed: { icon: X, cls: "text-status-failed" },
   rejected: { icon: X, cls: "text-muted-foreground" },
   escalated: { icon: AlertTriangle, cls: "text-status-waiting" },
+  split: { icon: Minus, cls: "text-muted-foreground" },
 };
 
 export function RecentColumn({

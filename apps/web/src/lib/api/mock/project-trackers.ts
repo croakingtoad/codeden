@@ -8,6 +8,7 @@ import {
 } from "@codeden/contracts";
 import type { CodeDenClient } from "../client";
 import { ApiRequestError } from "../http";
+import { epicsDemoOn } from "./factory-groups";
 import { mockTrackerAvailability } from "./tracker-issues";
 import type { MockWorld } from "./world";
 
@@ -54,10 +55,18 @@ const MOCK_CAPABILITIES: Record<TrackerKind, TrackerCapabilities> = {
     statusColumns: true,
     relations: true,
     documents: true,
+    initiatives: true,
   },
 };
-const capabilities = (tracker: ProjectTracker) =>
-  tracker ? MOCK_CAPABILITIES[tracker.kind] : null;
+/**
+ * The tracker's capabilities. Under `?mock-epics` the demo factory stands in for a nesting
+ * tracker whose items carry initiatives (`withPlace`), so every tracker reports them there.
+ */
+const capabilities = (tracker: ProjectTracker): TrackerCapabilities | null => {
+  if (!tracker) return null;
+  const caps = MOCK_CAPABILITIES[tracker.kind];
+  return epicsDemoOn() ? { ...caps, initiatives: true } : caps;
+};
 
 const later = <T>(value: T, ms = 150): Promise<T> =>
   new Promise((resolve) => setTimeout(() => resolve(structuredClone(value)), ms));
