@@ -6,6 +6,7 @@ import {
 } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { FakeProvider, ProviderRegistry, type ProviderSession, providerInfo } from "../src";
+import { MAX_TEXT_DELTAS, textDeltas } from "../src/fake/session";
 
 const options: SessionOptions = {
   sessionId: "s1",
@@ -46,6 +47,14 @@ describe("FakeProvider", () => {
     const registry = new ProviderRegistry([provider]);
     expect(registry.get("fake")).toBe(provider);
     expect(() => registry.register(new FakeProvider())).toThrow();
+  });
+
+  it("streams a short reply a word at a time and a long one in a few pieces", () => {
+    expect(textDeltas("Echo: hello world")).toEqual(["Echo: ", "hello ", "world"]);
+    const long = Array.from({ length: 2000 }, (_, i) => `word${i}`).join(" ");
+    const pieces = textDeltas(long);
+    expect(pieces.length).toBeLessThanOrEqual(MAX_TEXT_DELTAS);
+    expect(pieces.join("")).toBe(long);
   });
 
   it("streams a deterministic turn", async () => {

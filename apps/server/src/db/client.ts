@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { migrate } from "drizzle-orm/node-sqlite/migrator";
+import { fillStepSpans } from "../services/factory/step-spans";
 import * as schema from "./schema";
 
 export type Db = ReturnType<typeof createDrizzle>;
@@ -32,8 +33,10 @@ export interface Database {
 }
 
 /**
- * Open (or create) the SQLite database in WAL mode and apply pending migrations. Transcript
- * items the search index hasn't seen are indexed later, in the background (`SearchBackfill`).
+ * Open (or create) the SQLite database in WAL mode and apply pending migrations. A projection
+ * added by a migration is filled from the log here, before anything can append (the factory's
+ * step history, `fillStepSpans`). Transcript items the search index hasn't seen are indexed
+ * later, in the background (`SearchBackfill`).
  */
 export function openDatabase(file: string, migrationsDir?: string): Database {
   const client = new DatabaseSync(file);
@@ -43,6 +46,7 @@ export function openDatabase(file: string, migrationsDir?: string): Database {
   client.exec("PRAGMA busy_timeout = 5000;");
   const db = createDrizzle(client);
   migrate(db, { migrationsFolder: findMigrationsDir(migrationsDir) });
+  fillStepSpans(db);
   return {
     db,
     client,

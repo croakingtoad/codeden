@@ -10,6 +10,7 @@ import {
   LEGACY_SIZE_LIMITS,
   pipelineStep,
   ScoutState,
+  withReviewRounds,
 } from "@codeden/contracts";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
@@ -468,6 +469,7 @@ const ITEM_DEFAULTS = {
   spotCheck: null,
   lessonsNote: null,
   stop: null,
+  agentReview: null,
 } satisfies Partial<FactoryItem>;
 
 /** An item as read from the projection, with the fields newer versions added. */
@@ -506,7 +508,8 @@ export function upgradeLoop(loop: FactoryLoop): FactoryLoop {
     discovery: loop.discovery ?? [],
     fastMergeHold: loop.fastMergeHold ?? null,
     scout: ScoutState.parse(loop.scout ?? {}),
-    tuning: { ...TUNING_DEFAULTS, ...loop.tuning },
+    // Tuning saved before review rounds existed gets them from its revise-round limit.
+    tuning: { ...TUNING_DEFAULTS, ...withReviewRounds(loop.tuning ?? {}) },
     // Loops saved before drains existed have none.
     drain: loop.drain ? { ...loop.drain, deadline: loop.drain.deadline ?? null } : null,
     // Loops saved before the sweep of failed sessions (#411) haven't run it.

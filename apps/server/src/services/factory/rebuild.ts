@@ -52,6 +52,8 @@ export async function rebuild(
     pr: null,
     attempts: 0,
     review: null,
+    // Reviewed or not is decided again when the rebuild's PR reaches review.
+    agentReview: null,
     checks: [],
     builderSessionId: null,
     builderProvider: null,

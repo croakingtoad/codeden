@@ -47,7 +47,7 @@ describe("OpenCode config", () => {
     expect(openCodeVariant("xhigh", ["low", "high", "max"])).toBe("high");
     expect(openCodeVariant("minimal", ["medium", "high"])).toBe("medium");
     expect(openCodeVariant("high", [])).toBeUndefined();
-    expect(openCodeVariant("high")).toBe("high");
+    expect(openCodeVariant("high")).toBeUndefined();
     expect(openCodeVariant(undefined, ["low"])).toBeUndefined();
   });
 

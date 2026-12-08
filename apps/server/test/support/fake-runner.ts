@@ -37,6 +37,15 @@ export interface FakeRunner {
   claim: (runnerId: string) => void;
   /** Drop the server's connection (it reconnects). */
   drop: () => void;
+  /**
+   * How it answers from now on: `normal`; `silent`, nothing at all (a blocked runner); `stuck`,
+   * pings but no command, except `runner.shutdown`, after which it is `normal` again.
+   */
+  answer: (mode: "normal" | "silent" | "stuck") => void;
+  /** Names of the commands received, in order. */
+  commands: string[];
+  /** How many times a server said `hello` (connections that got as far as the handshake). */
+  hellos: () => number;
   close: () => Promise<void>;
 }
 
@@ -44,6 +53,9 @@ export interface FakeRunner {
 export async function startFakeRunner(dir: string, runnerId: string): Promise<FakeRunner> {
   const token = "t".repeat(32);
   const acked: number[] = [];
+  const commands: string[] = [];
+  let hellos = 0;
+  let mode: "normal" | "silent" | "stuck" = "normal";
   let claimed = runnerId;
   let socket: WebSocket | undefined;
   const wss = new WebSocketServer({ noServer: true });
@@ -61,9 +73,19 @@ export async function startFakeRunner(dir: string, runnerId: string): Promise<Fa
           id?: string;
           command?: { name: string };
         };
-        if (msg.type === "hello") ws.send(JSON.stringify(welcome(claimed)));
+        if (msg.type === "command" && msg.command) commands.push(msg.command.name);
+        if (mode === "silent") return;
+        if (msg.type === "hello") {
+          hellos += 1;
+          ws.send(JSON.stringify(welcome(claimed)));
+        }
+        if (msg.type === "ping") ws.send(JSON.stringify({ type: "pong", id: msg.id }));
         if (msg.type === "ack" && msg.seq !== undefined) acked.push(msg.seq);
         if (msg.type === "command") {
+          if (mode === "stuck") {
+            if (msg.command?.name === "runner.shutdown") mode = "normal";
+            return;
+          }
           const result = msg.command?.name === "pty.open" ? { pid: 1 } : {};
           ws.send(JSON.stringify({ type: "result", id: msg.id, ok: true, result }));
         }
@@ -100,6 +122,11 @@ export async function startFakeRunner(dir: string, runnerId: string): Promise<Fa
       claimed = id;
     },
     drop: () => socket?.terminate(),
+    answer: (next) => {
+      mode = next;
+    },
+    commands,
+    hellos: () => hellos,
     close: async () => {
       for (const client of wss.clients) client.terminate();
       wss.close();
@@ -115,7 +142,8 @@ function welcome(runnerId: string): RunnerWelcome {
     protocolVersion: RUNNER_PROTOCOL_VERSION,
     runnerId,
     runnerVersion: CODEDEN_VERSION,
-    pid: process.pid,
+    // Not the lock's pid (this test process): nothing ever mistakes it for a runner to end.
+    pid: 0x7ffffff0,
     startedAt: TS,
     capabilities: { pty: true, browser: true, git: true, mcpProxy: false },
     providers: [],

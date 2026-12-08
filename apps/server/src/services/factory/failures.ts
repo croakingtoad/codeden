@@ -60,10 +60,12 @@ export async function handleFailure(
   // A revise round can't make work smaller without cutting scope: the PM splits or allows it.
   if (failed.some((c) => c.name === "size")) return tooLarge(ctx, project, loop, item);
   const builder = item.builderSessionId ? ctx.repo.find(item.builderSessionId)?.session : undefined;
+  // A review asking for changes revises within the review rounds, other checks the fix rounds.
+  const reviewFailed = failed.some((c) => c.name === "review");
   const fixable =
     failed.some((c) => !notAuthorFixable(c)) &&
     // An automatic re-review of a stopped PR brings one more round (`rereview.ts`).
-    item.attempts < reviseRoundsAllowed(item, loop.tuning.maxFixAttempts) &&
+    item.attempts < reviseRoundsAllowed(item, loop.tuning, reviewFailed) &&
     builder !== undefined &&
     builder.status !== "stopped" &&
     item.review?.verdict !== "reject";

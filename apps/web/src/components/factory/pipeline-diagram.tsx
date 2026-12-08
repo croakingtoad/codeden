@@ -8,7 +8,16 @@ import { heldReason } from "@/components/factory-view/held-issues";
 import { statusTone, type Tone } from "@/lib/format";
 import { useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { issueHelp, LANE_HELP, REVISE_HELP, stepHelp, stepLabel, TYPE_LABEL } from "./meta";
+import {
+  issueHelp,
+  LANE_HELP,
+  REVISE_HELP,
+  reviewStepOff,
+  type StepOff,
+  stepHelp,
+  stepLabel,
+  TYPE_LABEL,
+} from "./meta";
 import { Badge, type Kind } from "./node-badge";
 import { ScoutNode } from "./scout-node";
 
@@ -102,6 +111,7 @@ function Node({
   toneOf,
   className,
   footer,
+  off,
 }: {
   kind: Kind;
   title: string;
@@ -113,6 +123,8 @@ function Node({
   toneOf: (w: FactoryWorkItem) => Tone;
   className?: string;
   footer?: ReactNode;
+  /** Why the step is greyed out (reviews are off): its tooltip on hover, and its help. */
+  off?: StepOff | null;
 }) {
   const shown = [...items, ...queued];
   const extra = shown.length - MAX_CHIPS;
@@ -120,17 +132,25 @@ function Node({
   return (
     <div
       className={cn(
-        "relative flex min-h-[64px] min-w-0 flex-col items-center gap-1.5 rounded-lg border bg-card px-2 pt-3.5 pb-2 text-center",
-        active ? "border-primary/50 shadow-[0_0_0_3px] shadow-primary/10" : "border-border",
+        "relative flex min-h-[64px] min-w-0 flex-col items-center gap-1.5 rounded-lg border px-2 pt-3.5 pb-2 text-center",
+        off
+          ? "border-dashed border-border bg-muted/40 text-muted-foreground"
+          : active
+            ? "border-primary/50 bg-card shadow-[0_0_0_3px] shadow-primary/10"
+            : "border-border bg-card",
         className,
       )}
       data-testid="pipeline-node"
       data-node={title}
+      data-off={off ? "" : undefined}
+      // Hovering anywhere on a greyed-out step says why.
+      title={off?.title}
     >
       <Badge kind={kind} />
-      <span className="text-[12px] leading-tight font-medium">
+      {/* An empty title keeps the node's from doubling the name's own tooltip. */}
+      <span className="text-[12px] leading-tight font-medium" title={off ? "" : undefined}>
         <InfoHint label={title} term={title}>
-          {hint}
+          {off?.hint ?? hint}
         </InfoHint>
       </span>
       {shown.length > 0 && (
@@ -207,20 +227,27 @@ function Lane({ type, children }: { type: WorkType; children: ReactNode }) {
   );
 }
 
-function Revise({ count }: { count: number }) {
+function Revise({ count, off }: { count: number; off?: StepOff | null }) {
   return (
     <span
       className={cn(
         "absolute -bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-dashed bg-card px-1.5 text-[9.5px] leading-4",
-        count > 0
-          ? "border-status-waiting/60 text-status-waiting"
-          : "border-border text-muted-foreground",
+        off
+          ? "border-border bg-muted text-muted-foreground/70"
+          : count > 0
+            ? "border-status-waiting/60 text-status-waiting"
+            : "border-border text-muted-foreground",
       )}
+      data-testid="pipeline-revise"
+      data-off={off ? "" : undefined}
+      title={off?.title}
     >
       <RotateCcw className="size-2.5" /> Revise{count > 0 && ` · ${count}`}
-      <InfoHint label="Revise" className="size-3 text-current [&_svg]:size-2.5">
-        {REVISE_HELP}
-      </InfoHint>
+      <span title={off ? "" : undefined} className="flex">
+        <InfoHint label="Revise" className="size-3 text-current [&_svg]:size-2.5">
+          {off?.revise ?? REVISE_HELP}
+        </InfoHint>
+      </span>
     </span>
   );
 }
@@ -259,8 +286,11 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
       projectId={projectId}
       toneOf={toneOf}
       className={cn("flex-1", className)}
+      off={reviewStepOff(step, lane, f.tuning)}
     />
   );
+  // Greyed out, with the revise loops under them, while reviews are off in the settings.
+  const reviewOff = (lane: WorkType) => reviewStepOff("review", lane, f.tuning);
   const dark = f.mode === "dark_factory" && f.scout;
   const ignored = f.ignored.length;
   const held = f.held.length;
@@ -328,7 +358,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
             <Arrow />
             <div className="relative flex flex-1">
               {node("bug", "review", "workspace")}
-              <Revise count={revising("bug")} />
+              <Revise count={revising("bug")} off={reviewOff("bug")} />
             </div>
           </Lane>
           <Lane type="feature">
@@ -338,7 +368,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
             <Arrow />
             <div className="relative flex flex-1">
               {node("feature", "review", "workspace")}
-              <Revise count={revising("feature")} />
+              <Revise count={revising("feature")} off={reviewOff("feature")} />
             </div>
           </Lane>
           <Lane type="docs">

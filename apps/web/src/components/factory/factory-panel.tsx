@@ -23,6 +23,7 @@ import { PullRequestsCard } from "./pull-requests-card";
 import { ScorecardCard } from "./scorecard-card";
 import { SPOT_CHECKS_ANCHOR } from "./spot-checks";
 import { SpotChecksCard } from "./spot-checks-card";
+import { StepTimesCard } from "./step-times-card";
 import { WipChip } from "./wip-chip";
 
 function Meter(props: {
@@ -267,6 +268,7 @@ export function FactoryPanel({ project }: { project: Project }) {
           learning={f.tuning.learnFromReviews}
         />
         <ScorecardCard projectId={projectId} />
+        <StepTimesCard projectId={projectId} />
         {f.lastDigest && (
           <details className="rounded-lg border border-border bg-surface px-3 py-2 text-2xs">
             <summary className="cursor-pointer text-muted-foreground">

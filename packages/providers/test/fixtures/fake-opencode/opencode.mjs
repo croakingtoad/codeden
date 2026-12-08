@@ -61,7 +61,7 @@ const MODELS = [
     id: "claude-opus-5-5",
     providerID: "anthropic",
     name: "Claude Opus 5.5",
-    variants: [{ id: "low" }, { id: "high" }, { id: "max" }],
+    variants: mode === "narrow-efforts" ? [{ id: "low" }] : [{ id: "low" }, { id: "high" }, { id: "max" }],
     limit: { context: 200000 },
     capabilities: { tools: true },
     cost: [price(5, 25), price(10, 37.5, 200000)],

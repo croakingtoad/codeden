@@ -23,6 +23,7 @@ import type { ProcessSupervisor } from "./process/supervisor";
 import type { TerminalHost } from "./pty/terminal-host";
 import type { SessionHost } from "./session-host";
 import type { CheckRunner } from "./workspace/checks";
+import type { DockerCli } from "./workspace/compose";
 import type { WorkspaceFsHost } from "./workspace/fs";
 import { removeWithLeftovers, stopWithLeftovers } from "./workspace/leftover-processes";
 import { prepareWorkspace } from "./workspace/worktree";
@@ -44,6 +45,8 @@ export interface RunnerCore {
   files: WorkspaceFsHost;
   /** `check.*`: a session's project checks (§9 Project checks). */
   checks: CheckRunner;
+  /** The docker CLI, to take down Compose projects agents left in worktrees (#704); null: none. */
+  docker: DockerCli | null;
   startedAt: string;
   emit: (event: RunnerEvent) => void;
   /** The runner's log (background work such as emptying the worktree trash). */
@@ -181,6 +184,7 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
         supervisor: core.supervisor,
         terminals,
         log: core.log,
+        docker: core.docker,
       });
 
     case "session.start":

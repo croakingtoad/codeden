@@ -3,6 +3,7 @@ import type { SessionConfigChange } from "../adapter";
 import { explicitModel } from "../util/model";
 import { type OpenCodeClient, OpenCodeHttpError, seg } from "./client";
 import { modelId, modelRef, openCodeVariant, SESSION_PERMISSIONS } from "./config";
+import { effortsOf } from "./models";
 import type { OcModel, OcModelRef, OcSession } from "./protocol";
 
 /**
@@ -24,9 +25,7 @@ export class OpenCodeModelChoice {
     model: string | null | undefined,
     effort: ReasoningEffort | undefined,
     /** Reasoning efforts a model (CodeDen id) offers, from the model list. */
-    private readonly modelEfforts?: (
-      model: string | undefined,
-    ) => readonly ReasoningEffort[] | undefined,
+    private readonly modelEfforts?: (model: string) => readonly ReasoningEffort[] | undefined,
   ) {
     this.model = explicitModel(model);
     this.effort = effort;
@@ -37,26 +36,29 @@ export class OpenCodeModelChoice {
     this.next = { ...this.next, ...change };
   }
 
-  /** The model reference for the current model and effort (undefined = OpenCode's default). */
-  async ref(client: OpenCodeClient): Promise<OcModelRef | undefined> {
-    const variant = openCodeVariant(
-      this.effort,
-      this.modelEfforts?.(this.model ?? (await this.defaultModel(client))),
-    );
-    const ref = modelRef(this.model, variant);
-    if (ref || !variant) return ref;
-    // An effort on the default model needs the default's real id.
-    const fallback = await this.defaultModel(client);
-    return modelRef(fallback, variant);
+  /** Resolve a model reference. Switching back to Default needs its actual id. */
+  async ref(client: OpenCodeClient, includeDefault = false): Promise<OcModelRef | undefined> {
+    const selected = modelRef(this.model);
+    if (selected) {
+      if (!this.effort) return selected;
+      const supported =
+        (await readModelEfforts(client, selected)) ?? this.modelEfforts?.(modelId(selected));
+      const variant = openCodeVariant(this.effort, supported);
+      return variant ? { ...selected, variant } : selected;
+    }
+
+    if (!this.effort && !includeDefault) return undefined;
+    const fallback = await readDefaultModel(client);
+    if (!fallback) return undefined;
+    const id = modelId(fallback);
+    const supported = fallback.variants ? effortsOf(fallback) : this.modelEfforts?.(id);
+    const variant = openCodeVariant(this.effort, supported);
+    return variant || includeDefault ? modelRef(id, variant) : undefined;
   }
 
   async defaultModel(client: OpenCodeClient): Promise<string | undefined> {
-    try {
-      const res = await client.get<{ data: OcModel | null }>("/api/model/default");
-      return res.data ? modelId(res.data) : undefined;
-    } catch {
-      return undefined;
-    }
+    const model = await readDefaultModel(client);
+    return model ? modelId(model) : undefined;
   }
 
   /**
@@ -69,7 +71,29 @@ export class OpenCodeModelChoice {
     this.next = {};
     if (change.model !== undefined) this.model = explicitModel(change.model);
     if (change.effort !== undefined) this.effort = change.effort ?? undefined;
-    return (await this.ref(client)) ?? modelRef(await this.defaultModel(client));
+    return this.ref(client, true);
+  }
+}
+
+async function readDefaultModel(client: OpenCodeClient): Promise<OcModel | undefined> {
+  try {
+    const res = await client.get<{ data: OcModel | null }>("/api/model/default");
+    return res.data ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readModelEfforts(
+  client: OpenCodeClient,
+  model: OcModelRef,
+): Promise<ReasoningEffort[] | undefined> {
+  try {
+    const res = await client.get<{ data: OcModel[] }>("/api/model");
+    const entry = res.data.find((m) => m.providerID === model.providerID && m.id === model.id);
+    return entry ? effortsOf(entry) : undefined;
+  } catch {
+    return undefined;
   }
 }
 

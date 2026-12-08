@@ -1,6 +1,6 @@
 {
   "name": "codeden",
-  "version": "0.7.12",
+  "version": "0.7.15",
   "description": "A local-first harness for coding agents: Claude Code, Codex and OpenCode sessions, an orchestrator and project managers, an inbox, GitHub traceability, automations and an experimental dark factory.",
   "license": "MIT",
   "author": "Leon van Zyl",

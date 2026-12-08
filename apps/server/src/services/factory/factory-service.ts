@@ -14,6 +14,7 @@ import {
   type FactoryHoldResult,
   type FactoryItem,
   type FactoryItemResponse,
+  type FactoryItemStepTimes,
   type FactoryLesson,
   type FactoryLoop,
   type FactoryLoopState,
@@ -27,6 +28,7 @@ import {
   type FactorySpotCheckRequest,
   type FactorySpotCheckResponse,
   type FactoryStatus,
+  type FactoryStepTimes,
   isFactoryMode,
   type KillSwitchMode,
   type KillSwitchResponse,
@@ -37,6 +39,7 @@ import {
   type Session,
   type SetAutonomyModeRequest,
   type SetAutonomyModeResponse,
+  type StepTimeRange,
   type VisionResponse,
 } from "@codeden/contracts";
 import type { Db } from "../../db/client";
@@ -87,6 +90,7 @@ import { SlotBoard } from "./slots";
 import { assertSpecAllowsPr, decideSpec } from "./spec-approval";
 import { decideSpotCheck, fileSpotCheckIssue } from "./spot-checks";
 import { buildStatus } from "./status";
+import { buildItemStepTimes, buildStepTimes } from "./step-times-read";
 import { recordStop } from "./stops";
 import { FactoryStore } from "./store";
 import { answerProviderQuestion, recordDecision, unattendedSession } from "./unattended";
@@ -512,6 +516,21 @@ export class FactoryService {
    */
   scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard> {
     return buildScorecard(this.ctx, projectId, days);
+  }
+
+  /** Time per step (`step-times.ts`): where the project's factory time went over `range`. */
+  stepTimes(projectId: string, range: StepTimeRange): FactoryStepTimes {
+    this.deps.projects.get(projectId);
+    return buildStepTimes(this.stepTimesDeps(), projectId, range);
+  }
+
+  /** Where one item's time went, step by step, all time. */
+  itemStepTimes(projectId: string, itemId: string): FactoryItemStepTimes {
+    return buildItemStepTimes(this.stepTimesDeps(), this.item(projectId, itemId));
+  }
+
+  private stepTimesDeps() {
+    return { db: this.deps.db, store: this.data, now: this.ctx.now };
   }
 
   /** Write today's digest now (the loop writes one per day on its own). */

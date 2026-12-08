@@ -80,6 +80,7 @@ const item: FactoryItem = {
   reviewerProvider: "codex",
   reviewerNote: null,
   review: null,
+  agentReview: true,
   lessonsNote: null,
   followUps: [],
   spotCheck: null,

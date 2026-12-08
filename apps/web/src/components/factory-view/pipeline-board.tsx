@@ -1,4 +1,4 @@
-import type { FactoryStatus } from "@codeden/contracts";
+import { type FactoryStatus, REVIEWS_OFF_HINT, reviewsEnabled } from "@codeden/contracts";
 import { ChevronDown, ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { InfoHint } from "@/components/common/info-hint";
@@ -13,6 +13,7 @@ import {
   describeMoves,
   NEEDS_YOU_LABEL,
   placesOf,
+  REVIEWING_OFF_HINT,
   VIEW_STAGES,
   type ViewCard,
   type ViewPipeline,
@@ -82,6 +83,7 @@ function Stage({
   count,
   wide,
   last,
+  off,
   children,
 }: {
   label: string;
@@ -89,13 +91,19 @@ function Stage({
   count: number;
   wide: boolean;
   last?: boolean;
+  /** Its heading is greyed out (reviews are off), with this tooltip on hover. */
+  off?: string;
   children: ReactNode;
 }) {
   const headingId = useId();
   const [open, setOpen] = useState(count > 0);
   const heading = (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span id={headingId} className="text-[12px] leading-tight font-medium">
+    <span className="flex min-w-0 items-center gap-1.5" title={off}>
+      <span
+        id={headingId}
+        className={cn("text-[12px] leading-tight font-medium", off && "text-muted-foreground/70")}
+        data-off={off ? "" : undefined}
+      >
         {label}
       </span>
       <span className="rounded-full bg-muted px-1.5 text-[10px] leading-4 text-muted-foreground tabular-nums">
@@ -246,6 +254,7 @@ export function PipelineBoard({
   const announcement = useMoveAnnouncement(pipeline);
   const scout = f.mode === "dark_factory" ? f.scout : null;
   const ignored = f.ignored.length;
+  const reviewsOff = !reviewsEnabled(f.tuning);
   // Held issues sit under Intake, beside the scout: the loop skips them until released.
   const extra = (id: ViewStageId) => (id === "intake" ? (scout ? 1 : 0) + f.held.length : 0);
   return (
@@ -277,14 +286,16 @@ export function PipelineBoard({
       >
         {VIEW_STAGES.map((stage, i) => {
           const cards = pipeline.stages[stage.id];
+          const off = stage.id === "reviewing" && reviewsOff;
           return (
             <Stage
               key={stage.id}
               label={stage.label}
-              hint={stage.hint}
+              hint={off ? REVIEWING_OFF_HINT : stage.hint}
               count={cards.length + extra(stage.id)}
               wide={wide}
               last={i === VIEW_STAGES.length - 1}
+              off={off ? REVIEWS_OFF_HINT : undefined}
             >
               <div className="flex flex-col gap-1.5">
                 {stage.id === "intake" && scout && (

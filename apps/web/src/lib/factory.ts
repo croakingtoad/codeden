@@ -3,6 +3,7 @@ import type {
   FactoryItemStage,
   FactoryStatus,
   ScorecardDays,
+  StepTimeRange,
 } from "@codeden/contracts";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useClient } from "./api";
@@ -16,7 +17,18 @@ export const factoryKeys = {
   vision: (projectId: string) => ["factory", "vision", projectId] as const,
   scorecard: (projectId: string, days: ScorecardDays) =>
     ["factory", "scorecard", projectId, days] as const,
+  stepTimes: (projectId: string, range: StepTimeRange) =>
+    ["factory", "step-times", projectId, range] as const,
+  itemStepTimes: (projectId: string, itemId: string) =>
+    ["factory", "item-step-times", projectId, itemId] as const,
 };
+
+/** The on-demand reports, refetched together on factory events (`refreshReports`). */
+const REPORT_KEYS = [
+  ["factory", "scorecard"],
+  ["factory", "step-times"],
+  ["factory", "item-step-times"],
+] as const;
 
 const FACTORY_EVENTS = new Set<string>([
   "factory.loop.updated",
@@ -32,33 +44,36 @@ export function invalidateFactory(queryClient: QueryClient, env: EventEnvelope):
   if (FACTORY_EVENTS.has(env.type)) {
     void queryClient.invalidateQueries({ queryKey: ["factory", "status"] });
     void queryClient.invalidateQueries({ queryKey: ["factory", "item"] });
-    refreshScorecard(queryClient);
+    refreshReports(queryClient);
   }
 }
 
 /**
- * Most often an open scorecard refetches on factory events. It reads every item and the ledger,
- * and covers finished work, so a busy factory's stream of events needn't reach it one by one.
+ * Most often an open report (the scorecard, time per step) refetches on factory events. Each
+ * reads every item (and the ledger or the turns), so a busy factory's stream of events needn't
+ * reach it one by one.
  */
 export const SCORECARD_REFRESH_MS = 15_000;
 
-/** The refetch each query client has scheduled for its scorecard, if any. */
-const scorecardRefresh = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+/** The refetch each query client has scheduled for its reports, if any. */
+const reportRefresh = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
 /**
- * A factory event: the scorecard is stale at once (another window opened next is fetched
- * afresh), and the open one refetches once, `SCORECARD_REFRESH_MS` after the first event of a
+ * A factory event: the reports are stale at once (another window opened next is fetched
+ * afresh), and the open ones refetch once, `SCORECARD_REFRESH_MS` after the first event of a
  * burst, covering every event until then.
  */
-function refreshScorecard(queryClient: QueryClient): void {
-  void queryClient.invalidateQueries({ queryKey: ["factory", "scorecard"], refetchType: "none" });
-  if (scorecardRefresh.has(queryClient)) return;
+function refreshReports(queryClient: QueryClient): void {
+  for (const queryKey of REPORT_KEYS) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+  }
+  if (reportRefresh.has(queryClient)) return;
   const timer = setTimeout(() => {
-    scorecardRefresh.delete(queryClient);
-    // Refetched only while the scorecard is open (an inactive query just stays stale).
-    void queryClient.invalidateQueries({ queryKey: ["factory", "scorecard"] });
+    reportRefresh.delete(queryClient);
+    // Refetched only while a report is open (an inactive query just stays stale).
+    for (const queryKey of REPORT_KEYS) void queryClient.invalidateQueries({ queryKey });
   }, SCORECARD_REFRESH_MS);
-  scorecardRefresh.set(queryClient, timer);
+  reportRefresh.set(queryClient, timer);
 }
 
 /** Status refresh while work is in flight: spend and session counts move without events. */
@@ -123,6 +138,29 @@ export function useFactoryScorecard(projectId: string, days: ScorecardDays, enab
   return useQuery({
     queryKey: factoryKeys.scorecard(projectId, days),
     queryFn: () => client.factory.scorecard(projectId, days),
+    enabled,
+  });
+}
+
+/**
+ * Time per step over `range` (§10.1): fetched on demand (`enabled` while the panel's Time per
+ * step card is open), refetched on factory events like the scorecard.
+ */
+export function useFactoryStepTimes(projectId: string, range: StepTimeRange, enabled = true) {
+  const client = useClient();
+  return useQuery({
+    queryKey: factoryKeys.stepTimes(projectId, range),
+    queryFn: () => client.factory.stepTimes(projectId, range),
+    enabled,
+  });
+}
+
+/** Where one item's time went, step by step (the item page's Time per step). */
+export function useFactoryItemStepTimes(projectId: string, itemId: string, enabled = true) {
+  const client = useClient();
+  return useQuery({
+    queryKey: factoryKeys.itemStepTimes(projectId, itemId),
+    queryFn: () => client.factory.itemStepTimes(projectId, itemId),
     enabled,
   });
 }

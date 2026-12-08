@@ -1,0 +1,14 @@
+name: Set up the workspace
+description: pnpm, Node 24 with the pnpm store cache, and the workspace's dependencies.
+
+# The jobs of the CI workflow each run this after their checkout, so they install the same way.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

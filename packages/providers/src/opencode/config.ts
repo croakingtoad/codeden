@@ -102,8 +102,7 @@ export function openCodeVariant(
   effort: ReasoningEffort | null | undefined,
   supported?: readonly ReasoningEffort[],
 ): string | undefined {
-  if (!effort) return undefined;
-  if (!supported) return effort;
+  if (!effort || !supported) return undefined;
   if (supported.includes(effort)) return effort;
   const order: ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
   const at = order.indexOf(effort);

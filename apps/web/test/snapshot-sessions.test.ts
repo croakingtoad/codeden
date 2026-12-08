@@ -23,6 +23,17 @@ function setup() {
   return { snap, live, projectId: live.projectId };
 }
 
+describe("applyDomainEvent", () => {
+  it("applies an event once and ignores it when it comes again", () => {
+    const { snap, live } = setup();
+    const env = event(snap, { ...live, title: "Renamed" });
+    const next = applyDomainEvent(snap, env);
+    expect(next.sessions.find((s) => s.id === live.id)?.title).toBe("Renamed");
+    expect(next.seq).toBe(snap.seq + 1);
+    expect(applyDomainEvent(next, env)).toBe(next);
+  });
+});
+
 describe("applyDomainEvent: sessions (#323)", () => {
   it("keeps a session it just archived and counts it", () => {
     const { snap, live, projectId } = setup();

@@ -70,6 +70,14 @@ export interface SceneAgent {
 /** PR states where an agent (or the factory) brings the pull request up to date. */
 const REBASE_STATES = new Set(["rebasing", "updating"]);
 
+/**
+ * Work that went on without an agent review (reviews are off in the settings): at the review
+ * desk it only waits for CI and the merge checks, never for a reviewer.
+ */
+function unreviewed(card: ViewCard): boolean {
+  return card.item.agentReview === false && card.place === "reviewing";
+}
+
 function roleOf(card: ViewCard, session: SessionInfo | undefined): AgentRole {
   const workKey = session?.workKey ?? "";
   const w = card.item;
@@ -95,7 +103,8 @@ function stepOf(card: ViewCard, role: AgentRole): AgentStep {
     if (w.step === "analyze") return "analyzing";
     return w.attempts > 0 ? "revising" : "implementing";
   }
-  if (w.stage === "watching" || card.pr?.state === "waiting_ci") return "watching_ci";
+  if (w.stage === "watching" || card.pr?.state === "waiting_ci" || unreviewed(card))
+    return "watching_ci";
   return w.step === "merge" ? "merging" : "reviewing";
 }
 
@@ -130,7 +139,7 @@ function itemStatus(
   if (pr === "updating") return { status: "working", blockedOn: null };
   if (pr === "rebasing" || pr === "rebuilding") return blocked("conflicts");
   if (pr === "queued") return blocked("turn");
-  return blocked("agent");
+  return blocked(unreviewed(card) ? "ci" : "agent");
 }
 
 /** The session an item's agent in `role` speaks for, if the view knows it. */
@@ -139,6 +148,8 @@ function sessionIdOf(card: ViewCard, role: AgentRole, sessions: ReadonlyMap<stri
   if (role !== "reviewer") return card.sessionId;
   // A reviewer: the item's reviewer session, else the active one when it is a review.
   if (w.reviewerSessionId) return w.reviewerSessionId;
+  // No review: its builder, idle beside the desk, isn't a reviewer.
+  if (unreviewed(card)) return null;
   const active = card.sessionId ? sessions.get(card.sessionId) : undefined;
   if (w.step === "review" || active?.workKey?.startsWith("factory:review:")) return card.sessionId;
   return null;

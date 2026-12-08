@@ -107,6 +107,31 @@ async function git(exec: Exec, cwd: string, args: string[]): Promise<string | nu
   return result.code === 0 ? result.stdout.trim() || null : null;
 }
 
+/**
+ * `origin`'s default branch: what the remote's own HEAD names (only with `askRemote`), else the
+ * local `origin/HEAD` when it still points at a branch that exists. The local copy is set at
+ * clone time and a fetch never moves it, so it can name a branch the remote has since replaced
+ * or deleted. Null when neither is known (offline with no usable `origin/HEAD`).
+ */
+async function originDefault(exec: Exec, dir: string, askRemote: boolean): Promise<string | null> {
+  if (askRemote) {
+    // No prompt can hold it (runTool turns them off) and git()'s 10 s timeout bounds a remote
+    // that never answers.
+    const remote = await git(exec, dir, ["ls-remote", "--symref", "origin", "HEAD"]);
+    const named = remote?.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m)?.[1];
+    if (named) return named;
+  }
+  const local = await git(exec, dir, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+  if (!local) return null;
+  const exists = await git(exec, dir, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "refs/remotes/origin/HEAD",
+  ]);
+  return exists ? local.replace(/^origin\//, "") : null;
+}
+
 /** A folder's git root (null: none) and package manager, before any remote or branch is read. */
 function baseDetection(dir: string, root: string | null): ProjectDetection {
   const packageManager = detectPackageManager(dir);
@@ -137,20 +162,29 @@ export function detectPlainFolder(dir: string): ProjectDetection | null {
   }
 }
 
-/** Inspect a folder: git checkout, remote, GitHub coordinates, branches, package manager. */
-export async function detectProject(exec: Exec, dir: string): Promise<ProjectDetection> {
+/**
+ * Inspect a folder: git checkout, remote, GitHub coordinates, branches, package manager.
+ * `askOrigin` also asks the remote for its default branch, a network call: adding a project
+ * sets it; the checks that run at server start and after turns, which keep a stored default
+ * branch, read only what the clone already has.
+ */
+export async function detectProject(
+  exec: Exec,
+  dir: string,
+  opts: { askOrigin?: boolean } = {},
+): Promise<ProjectDetection> {
   const root = await git(exec, dir, ["rev-parse", "--show-toplevel"]);
   const base = baseDetection(dir, root);
   if (!root) return base;
 
-  const [rawRemote, originHead, current] = await Promise.all([
+  const [rawRemote, current] = await Promise.all([
     git(exec, dir, ["remote", "get-url", "origin"]),
-    git(exec, dir, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
     git(exec, dir, ["symbolic-ref", "--short", "HEAD"]),
   ]);
   // A token embedded in the remote URL must never reach the event log or the UI.
   const remoteUrl = rawRemote ? redactUrls(rawRemote) : null;
-  const defaultBranch = originHead?.replace(/^origin\//, "") ?? current;
+  const defaultBranch =
+    (rawRemote ? await originDefault(exec, dir, opts.askOrigin === true) : null) ?? current;
   const gh = remoteUrl ? parseGitHubRemote(remoteUrl) : null;
   return {
     ...base,

@@ -167,6 +167,63 @@ describe("OpenCode session", () => {
     ]);
   });
 
+  it("uses an available effort for the configured default before refreshing the picker", async () => {
+    const { reader } = await open({ effort: "xhigh" });
+    const events = await reader.turn("hello");
+    expect(events.at(-1)).toMatchObject({ type: "turn.completed" });
+    expect(requests(/^\/api\/session$/, "POST")[0]?.body?.model).toEqual({
+      providerID: "anthropic",
+      id: "claude-opus-5-5",
+      variant: "high",
+    });
+  });
+
+  it("uses an available effort for an explicit model before refreshing the picker", async () => {
+    const { reader } = await open({ model: "openai/gpt-5.5", effort: "high" });
+    await reader.turn("hello");
+    expect(requests(/^\/api\/session$/, "POST")[0]?.body?.model).toEqual({
+      providerID: "openai",
+      id: "gpt-5.5",
+      variant: "medium",
+    });
+  });
+
+  it("uses an available effort when switching to a different model before refreshing the picker", async () => {
+    const { session, reader } = await open({ model: "anthropic/claude-opus-5-5", effort: "high" });
+    await reader.turn("hello");
+    await session.configure?.({ model: "openai/gpt-5.5", effort: "high" });
+    await reader.turn("hello");
+    expect(requests(/\/model$/, "POST").at(-1)?.body?.model).toEqual({
+      providerID: "openai",
+      id: "gpt-5.5",
+      variant: "medium",
+    });
+  });
+
+  it("uses the session's available efforts when the picker has an older model list", async () => {
+    const a = adapter();
+    await a.refreshModels();
+    process.env.FAKE_OPENCODE_MODE = "narrow-efforts";
+    const { reader } = await open({ model: "anthropic/claude-opus-5-5", effort: "high" }, a);
+    await reader.turn("hello");
+    expect(requests(/^\/api\/session$/, "POST")[0]?.body?.model).toEqual({
+      providerID: "anthropic",
+      id: "claude-opus-5-5",
+      variant: "low",
+    });
+  });
+
+  it("uses the explicit model's default effort when its catalog cannot be read", async () => {
+    process.env.FAKE_OPENCODE_MODE = "models-error";
+    const { reader } = await open({ model: "openai/gpt-5.5", effort: "high" });
+    const events = await reader.turn("hello");
+    expect(events.at(-1)).toMatchObject({ type: "turn.completed" });
+    expect(requests(/^\/api\/session$/, "POST")[0]?.body?.model).toEqual({
+      providerID: "openai",
+      id: "gpt-5.5",
+    });
+  });
+
   it("still runs when OpenCode can't archive the session", async () => {
     process.env.FAKE_OPENCODE_MODE = "no-archive";
     const { session, reader } = await open();

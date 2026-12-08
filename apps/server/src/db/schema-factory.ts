@@ -1,4 +1,11 @@
-import type { FactoryDigest, FactoryItem, FactoryLesson, FactoryLoop } from "@codeden/contracts";
+import type {
+  FactoryDigest,
+  FactoryItem,
+  FactoryLesson,
+  FactoryLoop,
+  FactoryTimeStep,
+  WorkType,
+} from "@codeden/contracts";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /**
@@ -44,6 +51,31 @@ export const factoryDigests = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
   (t) => [index("factory_digests_project").on(t.projectId, t.createdAt)],
+);
+
+/**
+ * Each work item's stays in its steps (`factoryTimeStep`), for the Time per step report: one row
+ * per stay, opened by the `factory.item.updated` that moved the item into the step and closed
+ * (`leftAt`) by the one that moved it on, in the same transaction, so it can be rebuilt from the
+ * log. `step-spans.ts` writes it, and fills it from the log once on an upgrade.
+ */
+export const factoryItemSteps = sqliteTable(
+  "factory_item_steps",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    itemId: text("item_id").notNull(),
+    projectId: text("project_id").notNull(),
+    /** The item's pipeline while in the step; null before it was classified. */
+    type: text("type").$type<WorkType>(),
+    step: text("step").$type<FactoryTimeStep>().notNull(),
+    enteredAt: text("entered_at").notNull(),
+    /** Null while the item is still in the step. */
+    leftAt: text("left_at"),
+  },
+  (t) => [
+    index("factory_item_steps_item").on(t.itemId, t.leftAt),
+    index("factory_item_steps_project").on(t.projectId, t.leftAt),
+  ],
 );
 
 /** The lessons the factory's reviewers recorded, one row per lesson (forgotten ones included). */

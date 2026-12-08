@@ -3,6 +3,7 @@ import {
   FactoryDismissRequest,
   FactoryFileFollowUpRequest,
   type FactoryItemResponse,
+  type FactoryItemStepTimes,
   type FactoryLessonResponse,
   FactoryRetryOptions,
   type FactoryScorecard,
@@ -11,6 +12,8 @@ import {
   FactorySpecDecisionRequest,
   FactorySpotCheckRequest,
   type FactorySpotCheckResponse,
+  type FactoryStepTimes,
+  FactoryStepTimesQuery,
   KillSwitchRequest,
   PutVisionRequest,
   SetAutonomyModeRequest,
@@ -30,6 +33,8 @@ import { jsonBody, queryOf } from "./validate";
  * `items/:itemId/spec` approves a feature's spec or asks for changes (409 `spec_not_pending`
  * unless it waits for approval).
  * `factory/scorecard?days=7|30|90` (30 by default) is the scorecard by builder and reviewer.
+ * `factory/step-times?range=7d|30d|all` (30 days by default) is the time per step of each
+ * pipeline; `items/:itemId/step-times` is one item's, all time.
  * `items/:itemId/spot-check` records a person's spot-check of a merge (409
  * `spot_check_not_pending` unless one waits); `spot-check/file-issue` files the follow-up issue of
  * a problem recorded without one (409 `spot_check_not_problem` or `spot_check_issue_filed`).
@@ -61,6 +66,12 @@ export function projectFactoryRoutes(s: AppServices) {
     .post("/:id/factory/digest", async (c) => c.json(await f.digestNow(c.req.param("id"))))
     .get("/:id/factory/scorecard", queryOf(FactoryScorecardQuery), async (c) =>
       c.json<FactoryScorecard>(await f.scorecard(c.req.param("id"), c.req.valid("query").days)),
+    )
+    .get("/:id/factory/step-times", queryOf(FactoryStepTimesQuery), (c) =>
+      c.json<FactoryStepTimes>(f.stepTimes(c.req.param("id"), c.req.valid("query").range)),
+    )
+    .get("/:id/factory/items/:itemId/step-times", (c) =>
+      c.json<FactoryItemStepTimes>(f.itemStepTimes(c.req.param("id"), c.req.param("itemId"))),
     )
     .get("/:id/factory/items/:itemId", async (c) => {
       const id = c.req.param("id");

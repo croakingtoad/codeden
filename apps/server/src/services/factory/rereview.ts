@@ -1,4 +1,9 @@
-import { type FactoryItem, type GitHubPrRef, stoppedRetry } from "@codeden/contracts";
+import {
+  type FactoryItem,
+  type FactoryTuning,
+  type GitHubPrRef,
+  stoppedRetry,
+} from "@codeden/contracts";
 import { isVerdictRecord, verdictHead } from "./approval";
 import type { FactoryContext } from "./context";
 import type { FactoryPr } from "./github-port";
@@ -31,9 +36,22 @@ export function autoReReviews(item: Pick<FactoryItem, "nudges">): number {
   return Object.keys(item.nudges).filter((k) => k.startsWith(AUTO)).length;
 }
 
-/** Revise rounds the item may use: the tuning's, plus one per automatic re-review. */
-export function reviseRoundsAllowed(item: FactoryItem, maxFixAttempts: number): number {
-  return maxFixAttempts + autoReReviews(item);
+/**
+ * Revise rounds the item may have had before this failure ends it, plus one per automatic
+ * re-review. A review that asked for changes (`reviewFailed`) gets the review rounds less the
+ * first review; any other failed check the fix rounds. Every revise round counts, whatever
+ * caused it, so settings saved before review rounds existed (`maxFixAttempts + 1` of them) revise
+ * exactly as before. With 0 review rounds (reviews turned off while this item was still in
+ * review), its review still revises within the fix rounds.
+ */
+export function reviseRoundsAllowed(
+  item: FactoryItem,
+  tuning: Pick<FactoryTuning, "maxReviewRounds" | "maxFixAttempts">,
+  reviewFailed: boolean,
+): number {
+  const rounds =
+    reviewFailed && tuning.maxReviewRounds > 0 ? tuning.maxReviewRounds - 1 : tuning.maxFixAttempts;
+  return rounds + autoReReviews(item);
 }
 
 /** Whether a nudge belongs to these records (kept when the item starts afresh, `recover.ts`). */
@@ -131,6 +149,8 @@ export function resumeReview(
     stage: "verifying",
     pr,
     review: null,
+    // A fresh review: reviewed or not is decided again, from the settings now.
+    agentReview: null,
     attempts: opts.retry ? 0 : i.attempts,
     // A retry is a person's (or the PM's) call to spend more: the per-item cap counts afresh.
     itemBudgetSince: opts.retry ? at : i.itemBudgetSince,

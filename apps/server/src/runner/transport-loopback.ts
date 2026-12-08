@@ -48,6 +48,9 @@ export async function findOrStartRunner(opts: FindRunnerOptions): Promise<Runner
   });
 }
 
+/** How long the runner may take to accept the WebSocket upgrade. */
+const UPGRADE_TIMEOUT_MS = 60_000;
+
 /**
  * The `loopback` transport: the runner's WebSocket on `127.0.0.1`, authenticated with the
  * token from its lock file. Resolves once the socket is open; rejects if it fails before, or
@@ -63,6 +66,8 @@ export function openLoopbackTransport(
     if (signal?.aborted) return reject(new Error("Runner connection cancelled"));
     const ws = new WebSocket(`ws://127.0.0.1:${lock.port}/runner`, {
       headers: { authorization: `Bearer ${lock.token}` },
+      // A runner that stopped answering after its `/health` probe never upgrades it (#703).
+      handshakeTimeout: UPGRADE_TIMEOUT_MS,
     });
     let opened = false;
     let lastError: Error | undefined;

@@ -202,6 +202,14 @@ opencode upgrade
 
 While CodeDen waits for its runner, the sidebar says **Starting the runner…**. A slow start (security software scanning files, a busy or cold disk) is waited for; CodeDen only gives up on a runner that hasn't started after five minutes. If the runner process exits during start-up, the error (hover the status in the sidebar, or see the server log) ends with the last lines of `~/.codeden/logs/runner.log`. A native module that failed to load (`node-pty`) usually means a broken or partial install: run `npm cache clean --force`, then `npx codeden@latest`. Security software that blocks new processes can also cause it.
 
+### Sessions stay "running" and messages say "Runner command ... timed out"
+
+The runner (the process next to the server that hosts agents) stopped answering. CodeDen pings it every 15 seconds while it's connected. When it doesn't reply for 90 seconds, CodeDen drops the connection and connects again, and a runner that doesn't answer then either is replaced by a new one. When it still replies but every command times out for five minutes, CodeDen asks it to restart, and ends it if it's still stuck five minutes later. Either way, sessions that were cut off resume with a "continue" message. Meanwhile the sidebar shows the runner as disconnected with the reason. If it keeps happening, look at the end of `~/.codeden/logs/runner.log` for what it was doing, and open an issue with it.
+
+### Docker containers pile up after agent sessions
+
+An agent that runs `docker compose up` in its worktree (a database for its tests, say) leaves containers, a network and volumes behind. When CodeDen removes a worktree that has a Compose file, it removes the Compose projects started in it: their containers, networks and anonymous volumes, and named volumes too when the project carries the worktree folder's own name (as Compose names a project started at the worktree's root). A project with a name of its own, such as one set with `name:` in the Compose file, keeps its named volumes, because your own copy of the project may share them. When the runner starts, it also removes projects left by worktrees that are already gone. A project that also runs from somewhere else, such as your own checkout, is never touched. Docker must be running for this; otherwise the next runner start cleans up.
+
 ### Tests, installs or builds behave differently in agent sessions
 
 Agent sessions run with `CI=true`, because an agent's shell can't answer prompts (such as pnpm's "The modules directory will be removed and reinstalled from scratch. Proceed?"). Your project's tools then behave as they do in CI:

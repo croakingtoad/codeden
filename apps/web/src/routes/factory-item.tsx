@@ -23,6 +23,7 @@ import {
   ItemActions,
   SessionLink,
 } from "@/components/factory/item-parts";
+import { ItemStepTimes } from "@/components/factory/item-step-times";
 import {
   CHECK_LABEL,
   SOURCE_LABEL,
@@ -309,6 +310,7 @@ export function FactoryItemPage({ projectId, itemId }: { projectId: string; item
               <CostValue cost={cost} />
             </Fact>
             {cap && <Fact label="Spend cap">{cap}</Fact>}
+            <ItemStepTimes projectId={projectId} itemId={item.id} type={item.type} />
             {item.mergeSha && (
               <Fact label="Merge commit">
                 <code className="font-mono text-2xs">{item.mergeSha.slice(0, 10)}</code>

@@ -160,6 +160,8 @@ export function retry(
     // A retry is a call to spend more: the per-item cap counts afresh (its cost still shows all).
     itemBudgetSince: ctx.now().toISOString(),
     review: null,
+    // Reviewed or not is decided again when the new attempt reaches review.
+    agentReview: null,
     checks: [],
     pr: null,
     builderSessionId: null,

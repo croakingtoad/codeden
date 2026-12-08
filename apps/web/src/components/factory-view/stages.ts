@@ -5,6 +5,7 @@ import {
   type FactoryWorkItem,
   factoryNeed,
   factoryNeedLabel,
+  REVIEWS_OFF_HINT,
   type SessionStatus,
 } from "@codeden/contracts";
 import { stepLabel } from "@/components/factory/meta";
@@ -50,6 +51,13 @@ export const VIEW_STAGES = [
 ] as const;
 
 export type ViewStageId = (typeof VIEW_STAGES)[number]["id"];
+
+/**
+ * The Reviewing stage's help while reviews are off in the settings (`reviewsEnabled`): no agent
+ * reviews there, but pull requests still wait in it for CI and the automatic merge checks, so
+ * only its heading is greyed out.
+ */
+export const REVIEWING_OFF_HINT = `${REVIEWS_OFF_HINT} Pull requests wait here for CI and the automatic merge checks only.`;
 
 /**
  * Where a card is drawn: a pipeline stage, or the lane of work that waits on a person (whatever

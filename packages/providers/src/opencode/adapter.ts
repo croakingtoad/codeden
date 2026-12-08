@@ -150,19 +150,10 @@ export class OpenCodeAdapter implements ProviderAdapter {
     if (!executable) throw new Error("OpenCode is not installed (no `opencode` on PATH)");
     // The project's own list when one was made: it holds the models its config adds.
     const listFor = () => this.projectLists.cached(opts.projectDir) ?? this.catalog.list();
-    const efforts = (model: string | undefined) => {
-      const list = listFor();
-      // A model OpenCode doesn't list (a custom id) has no known variants, and OpenCode fails
-      // the turn on a variant the model lacks, so none is sent; before discovery, efforts pass.
-      return (
-        modelEfforts(list, model ?? list.find((m) => m.isDefault)?.id) ??
-        (this.listed ? [] : undefined)
-      );
-    };
     const session = new OpenCodeSession(opts, {
       executable,
       ...(this.options.noGuardPlugin ? {} : { pluginDir: guardPluginDir() }),
-      modelEfforts: efforts,
+      modelEfforts: (model) => modelEfforts(listFor(), model),
       contextWindow: (model) => {
         const list = listFor();
         const id = model ?? list.find((m) => m.isDefault)?.id;

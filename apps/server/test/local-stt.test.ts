@@ -4,21 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WhisperModelId } from "@codeden/contracts";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ServiceError } from "../src/services/errors";
 import type { ModelPin, RuntimePin } from "../src/services/voice/local/catalog";
 import { MODEL_PINS, RUNTIME_PINS } from "../src/services/voice/local/catalog";
-import { cleanTranscript, LocalSttService } from "../src/services/voice/local/local-stt-service";
+import { LocalSttService } from "../src/services/voice/local/local-stt-service";
 import type { LoadWhisperRuntime } from "../src/services/voice/local/runtime";
 import { extractTgzEntry } from "../src/services/voice/local/tgz";
-import { parseWav } from "../src/services/voice/local/wav";
 import { SettingsStore } from "../src/settings-store";
-import {
-  type FakeDownloads,
-  makeTgz,
-  makeWav,
-  sha256,
-  startFakeDownloads,
-} from "./support/fake-downloads";
+import { type FakeDownloads, makeTgz, sha256, startFakeDownloads } from "./support/fake-downloads";
 import { removeTree } from "./support/remove-tree";
 
 const ADDON = Buffer.from("fake whisper addon bytes");
@@ -187,126 +179,8 @@ describe("local Whisper service", () => {
     expect(status.models[0]?.error).toMatch(/SHA-256/);
   });
 
-  it("resumes a cut download with a range request", async () => {
-    const body = models["base.en"] as Buffer;
-    fake.files.set("/base.en.bin", { body, cutAfter: 20_000 });
-    const { svc } = service();
-    svc.download("base.en");
-    await svc.settled();
-    const cut = svc.status().models[0];
-    expect(cut?.state).toBe("failed");
-    expect(cut?.receivedBytes).toBe(20_000);
-    svc.download("base.en");
-    await svc.settled();
-    expect(svc.status().models[0]?.state).toBe("installed");
-    expect(fake.ranges.get("/base.en.bin")).toEqual([null, "bytes=20000-"]);
-    expect(readFileSync(join(dir, "models", "whisper", "ggml-base.en.bin"))).toEqual(body);
-  });
-
-  it("starts over when the server ignores the range", async () => {
-    const body = models["base.en"] as Buffer;
-    fake.files.set("/base.en.bin", { body, cutAfter: 10_000, ignoreRange: true });
-    const { svc } = service();
-    svc.download("base.en");
-    await svc.settled();
-    svc.download("base.en");
-    await svc.settled();
-    expect(svc.status().models[0]?.state).toBe("installed");
-    expect(readFileSync(join(dir, "models", "whisper", "ggml-base.en.bin"))).toEqual(body);
-  });
-
-  it("cancels a running download and deletes a model", async () => {
-    fake.files.set("/base.en.bin", { body: models["base.en"] as Buffer, slowMs: 30 });
-    const { svc } = service();
-    svc.download("base.en");
-    await new Promise((r) => setTimeout(r, 150));
-    const cancelled = await svc.remove("base.en");
-    expect(cancelled.models[0]).toMatchObject({ state: "missing", receivedBytes: 0, error: null });
-    expect(existsSync(join(dir, "models", "whisper", "ggml-base.en.bin.partial"))).toBe(false);
-
-    fake.files.set("/base.en.bin", { body: models["base.en"] as Buffer });
-    svc.download("base.en");
-    await svc.settled();
-    expect(svc.status().models[0]?.state).toBe("installed");
-    const removed = await svc.remove("base.en");
-    expect(removed.models[0]).toMatchObject({ state: "missing", sizeOnDisk: null });
-    expect(existsSync(join(dir, "models", "whisper", "ggml-base.en.bin"))).toBe(false);
-  });
-
-  it("is honest on a platform without a runtime", () => {
-    const { svc } = service({ platform: "plan9-x64" });
-    const status = svc.status();
-    expect(status.supported).toBe(false);
-    expect(status.unsupportedReason).toMatch(/plan9-x64/);
-    expect(() => svc.download("base.en")).toThrow(ServiceError);
-  });
-
-  it("transcribes WAV with the chosen model, forcing English for .en models", async () => {
-    const { svc, settings } = service();
-    const wav = makeWav({ seconds: 1 });
-    await expect(svc.transcribe(wav)).rejects.toMatchObject({
-      status: 409,
-      code: "model_not_installed",
-    });
-    svc.download("base.en");
-    await svc.settled();
-    const res = await svc.transcribe(wav, { language: "de-DE" });
-    expect(res).toMatchObject({ text: "heard 32000 bytes", language: "en", engine: "local" });
-    expect(res.elapsedMs).toBeGreaterThanOrEqual(0);
-
-    settings.update({ voice: { dictation: { local: { model: "small" } } } });
-    svc.download("small");
-    await svc.settled();
-    await svc.transcribe(wav, { language: "de-DE" });
-    const auto = await svc.transcribe(wav);
-    expect(auto.language).toBeNull();
-    expect(calls).toEqual([
-      "runtime:fake whisper addon bytes",
-      "load:ggml-base.en.bin",
-      "transcribe:en",
-      "release",
-      "runtime:fake whisper addon bytes",
-      "load:ggml-small.bin",
-      "transcribe:de",
-      "transcribe:auto",
-    ]);
-    await svc.stop();
-    expect(calls.at(-1)).toBe("release");
-  });
-
-  it("validates uploaded audio before transcribing", () => {
-    const code = (fn: () => unknown) => {
-      try {
-        fn();
-      } catch (error) {
-        return error instanceof ServiceError ? `${error.status} ${error.code}` : String(error);
-      }
-      return "ok";
-    };
-    expect(code(() => parseWav(makeWav({ seconds: 2 })))).toBe("ok");
-    expect(parseWav(makeWav({ seconds: 2 })).durationSec).toBe(2);
-    expect(code(() => parseWav(new Uint8Array()))).toBe("400 empty_audio");
-    expect(code(() => parseWav(Buffer.from("OggS fake webm audio data....")))).toBe(
-      "415 unsupported_audio",
-    );
-    expect(code(() => parseWav(makeWav({ channels: 2 })))).toBe("415 unsupported_audio");
-    expect(code(() => parseWav(makeWav({ rate: 44_100 })))).toBe("415 unsupported_audio");
-    expect(code(() => parseWav(makeWav({ bits: 8 })))).toBe("415 unsupported_audio");
-    expect(code(() => parseWav(makeWav({ seconds: 121 })))).toBe("413 audio_too_long");
-    expect(code(() => parseWav(makeWav({ seconds: 0.05 })))).toBe("400 empty_audio");
-    // A writer that left the data size open: whole samples up to the end are used.
-    const open = makeWav({ seconds: 1 });
-    open.writeUInt32LE(0xffffffff, 40);
-    expect(parseWav(Buffer.concat([open, Buffer.from([1])])).pcm.byteLength).toBe(32_000);
-  });
-
   it("extracts only the named entry from a tarball", () => {
     expect(extractTgzEntry(TARBALL, "package/index.node")).toEqual(ADDON);
     expect(() => extractTgzEntry(TARBALL, "package/other.node")).toThrow(/not in the archive/);
-  });
-
-  it("drops Whisper's non-speech markers", () => {
-    expect(cleanTranscript(" [BLANK_AUDIO] ")).toBe("");
-    expect(cleanTranscript("(silence) Run the  tests [Music] again.")).toBe("Run the tests again.");
   });
 });

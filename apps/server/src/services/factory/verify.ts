@@ -6,6 +6,7 @@ import {
   type ReviewVerdict,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
+import { decideReview } from "./agent-review";
 import { settleApproval, verdictHead } from "./approval";
 import { codeFiles, evaluateChecks, hasTestResults, sameChecks } from "./checks";
 import { CI_KICK_NUDGE, kickCi } from "./ci-kick";
@@ -125,7 +126,8 @@ export async function advanceVerifying(
   // An exact revert's automated check stands in for the agent review (`revert.ts`).
   const checked = await checkRevert(ctx, project, item, pr);
   if (!checked) return loop;
-  item = checked;
+  // Reviewed or not is decided once, as it reaches review, from the settings (`agent-review.ts`).
+  item = decideReview(ctx, checked, loop.tuning);
   // CI gets its time from when this head first appeared, not from when verification began. An
   // approval covers one head: a new head keeps it only with the same change (`approval.ts`).
   const at = now.toISOString();
@@ -145,6 +147,7 @@ export async function advanceVerifying(
     recheck: recheckCause(settled),
     reviewer: item.reviewerProvider,
     type: item.type,
+    reviewOff: item.agentReview === false,
     evidence: evidence.screenshots,
     testOutput: evidence.testOutput,
     audit: auditCache.get(headKey) ?? null,

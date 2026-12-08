@@ -5,6 +5,7 @@ import {
   type FactoryFileFollowUpRequest,
   type FactoryItem,
   FactoryItemResponse,
+  FactoryItemStepTimes,
   type FactoryLesson,
   FactoryLessonResponse,
   FactoryLoop,
@@ -15,12 +16,14 @@ import {
   type FactorySpotCheckRequestInit,
   FactorySpotCheckResponse,
   FactoryStatus,
+  FactoryStepTimes,
   type KillSwitchMode,
   type KillSwitchRequestInit,
   KillSwitchResponse,
   type ScorecardDays,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
+  type StepTimeRange,
   VisionResponse,
 } from "@codeden/contracts";
 import type { Fetcher } from "./http";
@@ -39,6 +42,10 @@ export interface FactoryApi {
    * and reviewer (provider and model) over the work that finished in the last `days`.
    */
   scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard>;
+  /** Time per step of each pipeline (elapsed and agent time) over the last 7 or 30 days or all time. */
+  stepTimes(projectId: string, range: StepTimeRange): Promise<FactoryStepTimes>;
+  /** Where one item's time went, step by step, all time. */
+  itemStepTimes(projectId: string, itemId: string): Promise<FactoryItemStepTimes>;
   /**
    * Switch mode (and save limits). Factory modes need a GitHub project (409
    * `not_a_github_project`), a vision file (409 `vision_required`) and limits with a daily
@@ -139,6 +146,10 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
       get(`${p(id)}/factory/items/${enc(itemId)}`, (v) => FactoryItemResponse.parse(v)),
     scorecard: (id, days) =>
       get(`${p(id)}/factory/scorecard?days=${days}`, (v) => FactoryScorecard.parse(v)),
+    stepTimes: (id, range) =>
+      get(`${p(id)}/factory/step-times?range=${range}`, (v) => FactoryStepTimes.parse(v)),
+    itemStepTimes: (id, itemId) =>
+      get(`${p(id)}/factory/items/${enc(itemId)}/step-times`, (v) => FactoryItemStepTimes.parse(v)),
     setMode: (id, req) =>
       call("PUT", `${p(id)}/autonomy`, req, (v) => SetAutonomyModeResponse.parse(v)),
     vision: (id) => get(`${p(id)}/vision`, (v) => VisionResponse.parse(v)),

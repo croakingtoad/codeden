@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   CODEDEN_VERSION,
   RUNNER_PROTOCOL_VERSION,
@@ -37,6 +37,7 @@ import { ProcessSupervisor } from "./process/supervisor";
 import { TerminalHost } from "./pty/terminal-host";
 import { SessionHost } from "./session-host";
 import { CheckRunner } from "./workspace/checks";
+import { type DockerCli, removeComposeLeftovers, systemDocker } from "./workspace/compose";
 import { WorkspaceFsHost } from "./workspace/fs";
 import { emptyTrash } from "./workspace/trash";
 
@@ -76,6 +77,12 @@ export interface StartRunnerOptions {
   lockCheckMs?: number;
   /** How long `close()` waits for sessions to close before ending their processes. Default 10 s. */
   closeGraceMs?: number;
+  /**
+   * The docker CLI, to take down Compose projects agents started in worktrees (#704): when a
+   * worktree is removed, and at start for worktrees already gone. Default: the one on PATH for a
+   * `local` runner, none in a sandbox; null for none.
+   */
+  docker?: DockerCli | null;
   log?: (message: string) => void;
 }
 
@@ -92,6 +99,8 @@ const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const DEFAULT_DRAIN_TIMEOUT = 5 * 60_000;
 const LOCK_CHECK_MS = 5_000;
 const CLOSE_GRACE_MS = 10_000;
+/** A runner told to shut down by the server exits after this long, whatever still hangs (#703). */
+const SHUTDOWN_BACKSTOP_MS = 60_000;
 /**
  * A server attaching refreshes provider model lists confirmed longer ago than this (or by an
  * executable that has changed since). Each refresh starts a provider CLI, so not on every
@@ -198,6 +207,12 @@ export async function startRunner(opts: StartRunnerOptions): Promise<RunningRunn
   const browserManager = opts.browser ?? new BrowserManager({ stream, log });
   const browser = createBrowserCommandHandlers({ manager: browserManager });
   const files = new WorkspaceFsHost(opts.home);
+  let exited = false;
+  const exit = (exitCode: number) => {
+    if (exited) return;
+    exited = true;
+    opts.onShutdown?.(exitCode);
+  };
   const finish = async (exitCode = 0) => {
     try {
       await close();
@@ -205,7 +220,7 @@ export async function startRunner(opts: StartRunnerOptions): Promise<RunningRunn
       log(`runner shutdown failed: ${String(error)}`);
       exitCode = 1;
     }
-    opts.onShutdown?.(exitCode);
+    exit(exitCode);
   };
   /**
    * Another runner took this home over (#588, #615). Its journal files and worktrees are that
@@ -232,6 +247,12 @@ export async function startRunner(opts: StartRunnerOptions): Promise<RunningRunn
     browser,
     files,
     checks: new CheckRunner(supervisor),
+    docker:
+      opts.docker !== undefined
+        ? opts.docker
+        : (opts.backend ?? "local") === "local"
+          ? systemDocker
+          : null,
     startedAt: new Date().toISOString(),
     emit,
     log,
@@ -259,6 +280,14 @@ export async function startRunner(opts: StartRunnerOptions): Promise<RunningRunn
     mcpResponse: (from, frame) => mcpLink.receive(from, frame),
     shutdown: () => {
       setTimeout(() => void finish(), 50);
+      // Like a signal (#588): the server asks a runner whose commands hang to restart (#703), and
+      // closing may hang there too. Its lock is gone by then, so a new runner can start.
+      const backstop = setTimeout(() => {
+        if (exited) return;
+        log(`runner still closing after ${SHUTDOWN_BACKSTOP_MS / 1000} s; exiting`);
+        exit(1);
+      }, SHUTDOWN_BACKSTOP_MS);
+      backstop.unref();
     },
   };
 
@@ -337,6 +366,10 @@ export async function startRunner(opts: StartRunnerOptions): Promise<RunningRunn
   void registry.refreshModels();
   // Finish deleting worktrees a previous run moved to the trash; it never throws.
   void emptyTrash(opts.home, { log });
+  // Compose projects agents started in worktrees that are gone by now (#704); never throws.
+  if (core.docker && existsSync(join(opts.home, "wt"))) {
+    void removeComposeLeftovers({ home: resolve(opts.home), docker: core.docker, log });
+  }
 
   const removeLock = () => removeOwnLock(lockFile);
   process.once("exit", removeLock);

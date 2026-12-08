@@ -6,6 +6,7 @@ import {
   factoryLoops,
 } from "../../db/schema-factory";
 import type { Tx } from "../../events/projection-db";
+import { applyStepSpan } from "./step-spans";
 
 type FactoryEvent = EventOf<
   | "factory.loop.updated"
@@ -41,6 +42,7 @@ export function applyFactoryProjection(tx: Tx, e: FactoryEvent): void {
         .values(row)
         .onConflictDoUpdate({ target: factoryItems.id, set: row })
         .run();
+      applyStepSpan(tx, item, e.ts);
       return;
     }
     case "factory.digest.created": {

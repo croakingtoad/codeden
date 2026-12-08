@@ -1,5 +1,5 @@
 import { CODEDEN_VERSION } from "@codeden/contracts";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindow,
   Bell,
@@ -95,13 +95,20 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon; render: () => Rea
   { id: "about", label: "About", icon: Info, render: () => <About /> },
 ];
 
-/** Settings with a left section nav. */
+/**
+ * Settings with a left section nav. Switching sections replaces the history entry, so Settings
+ * stays one step in the history and ← (or the browser's Back) returns to the page it was opened
+ * from, or to the start page when it was opened directly (#694).
+ */
 export function SettingsPage({ section }: { section: string }) {
   const active = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
   const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const back = () => (canGoBack ? router.history.back() : void navigate({ to: "/" }));
   return (
     <>
-      <PageHeader icon={<Settings2 />} title="Settings" meta={active?.label} />
+      <PageHeader icon={<Settings2 />} title="Settings" meta={active?.label} onBack={back} />
       {/* Phones: a section picker instead of the side nav. */}
       <div className="shrink-0 border-b border-border px-4 py-2 md:hidden">
         <select
@@ -109,7 +116,11 @@ export function SettingsPage({ section }: { section: string }) {
           className="h-10 w-full rounded-lg border border-border bg-background px-3 text-[13px]"
           value={active?.id}
           onChange={(e) =>
-            void navigate({ to: "/settings/$section", params: { section: e.target.value } })
+            void navigate({
+              to: "/settings/$section",
+              params: { section: e.target.value },
+              replace: true,
+            })
           }
           data-testid="settings-section-picker"
         >
@@ -127,6 +138,7 @@ export function SettingsPage({ section }: { section: string }) {
               key={s.id}
               to="/settings/$section"
               params={{ section: s.id }}
+              replace
               className={cn(
                 "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground pointer-coarse:h-10",
                 s.id === active?.id && "bg-accent text-foreground",

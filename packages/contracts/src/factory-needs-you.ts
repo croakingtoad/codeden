@@ -12,7 +12,7 @@ import type { FactoryFailureKind } from "./factory-prs";
  * What a person has to do:
  * - `merge`: review and merge its pull request (escalated, or every check passed and the
  *   factory doesn't merge it);
- * - `retry`: it stopped with its pull request still open (out of review rounds, or stuck);
+ * - `retry`: it stopped with its pull request still open (out of revise rounds, or stuck);
  * - `retry_or_dismiss`: it stopped without a pull request;
  * - `answer`: its agent asked a question or for an approval;
  * - `approve_spec`: its feature spec waits for a person to approve it or ask for changes
@@ -83,7 +83,7 @@ export function factoryNeed(
   return null;
 }
 
-/** The need in a few words, e.g. "Review and merge PR #12" or "Retry: stopped after 3 review rounds". */
+/** The need in a few words, e.g. "Review and merge PR #12" or "Retry: stopped after 3 revise rounds". */
 export function factoryNeedLabel(
   kind: FactoryNeedKind,
   item: Pick<FactoryNeedItem, "attempts"> & { prNumber: number | null },
@@ -94,7 +94,7 @@ export function factoryNeedLabel(
       return `Review and merge ${pr}`;
     case "retry":
       return item.attempts > 0
-        ? `Retry: stopped after ${item.attempts} review round${item.attempts === 1 ? "" : "s"}`
+        ? `Retry: stopped after ${item.attempts} revise round${item.attempts === 1 ? "" : "s"}`
         : `Retry: stopped with ${pr} open`;
     case "retry_or_dismiss":
       return "Retry or dismiss: stopped without a pull request";

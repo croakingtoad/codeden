@@ -1,8 +1,9 @@
 name: CI
 
-# One Linux job: typecheck, lint, the fast test suites, a build, and the published package
-# installed and started the way a user would. That is the bar for every pull request and push
-# to main: the code builds, the core logic holds, and the app installs and runs.
+# Typecheck and lint, the fast test suites (split over a few machines), and a build with the
+# published package installed and started the way a user would, as parallel Linux jobs. That
+# is the bar for every pull request and push to main: the code builds, the core logic holds,
+# and the app installs and runs. The whole run should take under two minutes.
 #
 # Deliberately not here: the real-browser and real-process suites (`pnpm test:slow`), the
 # Playwright e2e suite (`pnpm e2e`) and the desktop smoke test (`pnpm e2e:desktop`). They were
@@ -53,24 +54,45 @@ jobs:
             echo "::notice::Documentation-only change: skipping the checks."
           fi
 
-  check:
-    name: Build, test and install
+  # The checks run as parallel jobs, so CI takes about as long as its slowest job (about a
+  # minute and a half) instead of the sum of every step.
+  static:
+    name: Typecheck and lint
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # About 4 minutes: fail a hang in minutes instead of waiting for GitHub.
-    timeout-minutes: 15
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+
+  # `pnpm test` split by test file over a few machines (Vitest's `--shard`). A failed shard
+  # cancels the others: the run has failed anyway, and they stop using runner time.
+  test:
+    name: Test (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  package:
+    name: Build and install
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
       - run: pnpm build
       - name: Self-update against a local fake registry
         run: pnpm exec vitest run apps/cli/test/self-update.integration.test.ts
@@ -132,26 +154,31 @@ jobs:
           npx codeden stop --home "$CODEDEN_HOME" || true
           cat server.log
 
-  # The one check to require in branch protection: green when the check passed, or was skipped
-  # because the change only touches documentation.
+  # The one check to require in branch protection: green when every check passed, or when they
+  # were skipped because the change only touches documentation.
   result:
     name: CI result
-    needs: [changes, check]
+    needs: [changes, static, test, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: The check passed or was skipped by change detection
+      - name: The checks passed or were skipped by change detection
         shell: bash
         env:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
-          CHECK: ${{ needs.check.result }}
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+          PACKAGE: ${{ needs.package.result }}
         run: |
-          echo "changes: $CHANGES (code: $CODE), check: $CHECK"
+          echo "changes: $CHANGES (code: $CODE), static: $STATIC, test: $TEST, package: $PACKAGE"
           if [ "$CHANGES" != "success" ]; then
             echo "::error::Change detection did not succeed"; exit 1
           fi
-          if [ "$CHECK" = "success" ]; then exit 0; fi
-          if [ "$CHECK" = "skipped" ] && [ "$CODE" = "false" ]; then exit 0; fi
-          echo "::error::The check did not pass ($CHECK)"; exit 1
+          if [ "$CODE" = "false" ]; then
+            if [ "$STATIC$TEST$PACKAGE" = "skippedskippedskipped" ]; then exit 0; fi
+            echo "::error::The checks ran for a documentation-only change"; exit 1
+          fi
+          if [ "$STATIC$TEST$PACKAGE" = "successsuccesssuccess" ]; then exit 0; fi
+          echo "::error::A check did not pass"; exit 1

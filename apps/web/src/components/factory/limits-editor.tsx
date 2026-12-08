@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { type AgentsDraft, AgentsTuning } from "./agents-tuning";
 import { BudgetFields } from "./budget-fields";
 import { WIP_HELP } from "./meta";
+import { type ReviewDraft, ReviewTuning } from "./review-tuning";
 import { type ScoutDraft, ScoutTuning } from "./scout-tuning";
 import { SpotCheckField } from "./spot-check-tuning";
 
@@ -17,13 +18,13 @@ import { SpotCheckField } from "./spot-check-tuning";
  */
 export type TuningDraft = AgentsDraft &
   ScoutDraft &
+  ReviewDraft &
   Pick<
     FactoryTuning,
     | "requireCi"
     | "maxChangedLines"
     | "maxChangedFiles"
     | "auditCommand"
-    | "maxFixAttempts"
     | "watchTimeoutMin"
     | "maxOpenPrs"
     | "learnFromReviews"
@@ -39,6 +40,8 @@ export function tuningDraft(t: FactoryTuning): TuningDraft {
     maxChangedLines: t.maxChangedLines,
     maxChangedFiles: t.maxChangedFiles,
     auditCommand: t.auditCommand,
+    reviews: t.reviews,
+    maxReviewRounds: t.maxReviewRounds,
     maxFixAttempts: t.maxFixAttempts,
     watchTimeoutMin: t.watchTimeoutMin,
     learnFromReviews: t.learnFromReviews,
@@ -338,20 +341,8 @@ export function LimitsEditor({
             Over the limit, the project manager splits the work or allows it as one change (an
             initial scaffold, say). Nothing waits on you.
           </p>
+          <ReviewTuning value={tuning} onChange={(r) => onTuningChange({ ...tuning, ...r })} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Revise rounds"
-              htmlFor={`${id}-fixes`}
-              hint="How many times the builder may revise a pull request after the reviewer asks for changes or a merge check fails. After that the item fails, and you can run it again from its page."
-            >
-              <NumberField
-                id={`${id}-fixes`}
-                min={0}
-                value={tuning.maxFixAttempts}
-                onChange={(maxFixAttempts) => onTuningChange({ ...tuning, maxFixAttempts })}
-                className="text-[13px]"
-              />
-            </Field>
             <Field
               label="Watch main CI (minutes)"
               htmlFor={`${id}-watch`}

@@ -88,7 +88,8 @@ Every pull request carries its test results, and screenshots when UI files chang
 
 - **The independent reviewer** is a separate agent session, on a different provider from the builder when one is available (see [Reviewers and providers](#reviewers-and-providers)). It checks the pull request against the issue, the spec and the vision. A docs change that touches only documentation (prose and images) skips it; one that also touches config, manifests, lock files, workflows, tests or code does not.
 - **The merge checks** run beside it: protected areas, size, CI, review, tests, test results, security and screenshots. CI on the pull request is the authority for the full test suite.
-- **Revise rounds.** A review that asks for changes, or a failed check, sends the work back to the same builder to fix in the same branch: up to **2 revise rounds**. After that the item stops (see [When things go wrong](#when-things-go-wrong)).
+- **Revise rounds.** A review that asks for changes, or a failed check, sends the work back to the same builder to fix in the same branch. The reviewer may review up to **3 times** (**Review rounds**), and a failed check gets up to **2 revise rounds** (**Fix rounds**). After that the item stops (see [When things go wrong](#when-things-go-wrong)).
+- **Reviews are optional.** With **Review pull requests** off in the settings, or **Review rounds** at 0, pull requests go to the merge checks without an agent review. CI and the automatic checks still apply, fix rounds still run, and work from an untrusted author still waits for you. Work already in review finishes its review. The diagram greys out the review steps: "Reviews have been disabled in the settings." (see [Turning reviews off](software-factory.md#turning-reviews-off)).
 - **Lessons.** With its verdict, a reviewer can record up to three general rules for the repository (a convention, a recurring mistake, a test to run or avoid). New builders and reviewers get the 20 most recent in their briefs, so a finding that keeps coming back stops costing a revise round. The panel lists them under **Lessons**, where **Forget** removes one for good. Only reviews of trusted work that nobody outside the trusted set commented on teach the factory, each new lesson is listed in the daily digest and waits a day before it goes into briefs, and **Learn from reviews** in the settings turns it off (see [Lessons](software-factory.md#lessons-the-factory-learns-from-its-reviews)).
 - **An approval covers one head commit.** The reviewer approves the commit it was asked to review, and only that commit merges on the approval. If new commits land on the pull request after it (from the builder, a conflict resolution or anyone else), the review check goes back to waiting and the reviewer reviews only what changed since the approved commit. The item says why: "New commits since the approval (abc1234 → def5678): re-review running". Merging the default branch in, or a rebase that brings only its commits in, leaves the pull request's own changes as they were, so the approval stands.
 - **Blocking findings and follow-ups.** A security concern the reviewer lists **blocks** the merge, so an approval can't list one: the reviewer asks for changes, or, when it can wait, makes it a **follow-up**. Follow-ups (up to 5 per review, each a title with an optional severity and area) never hold up the merge and never send the work back to the builder. Once the pull request merges:
@@ -213,7 +214,7 @@ With no provider available at all, the review waits, and the item says until whe
 
 ### Revise rounds and stopped work
 
-- **After 2 revise rounds** the item stops with its pull request still open, and counts toward the [pause](#what-the-header-says).
+- **Out of revise rounds** (a third request for changes, or a check failing after 2 revise rounds, by default) the item stops with its pull request still open, and counts toward the [pause](#what-the-header-says).
 - **Too large** is different: a revise round can't shrink work without cutting scope, so it skips revise rounds and doesn't count toward the pause. The project manager (PM) splits it into smaller issues, or allows it when it can't be split.
 - **A reviewer whose checkout can't run the tests** says so instead of blaming the code. It gets the CI result and reviews again; if it happens a second time, a fresh reviewer takes over in a clean worktree.
 
@@ -251,7 +252,7 @@ The daily budget only stops new work: work in flight carries on even while the l
 The **Needs you** lane in the Factory view, and the header's **need you** count, list only what a person has to move:
 
 - **Review and merge PR #n**: a pull request that passed every check and that the factory doesn't merge itself (auto-merge off, an untrusted author), or an **escalation** because it touches a protected area.
-- **Retry: stopped after N review rounds**: stopped work whose pull request is still open.
+- **Retry: stopped after N revise rounds**: stopped work whose pull request is still open.
 - **Retry or dismiss: stopped without a pull request**: work that stopped in the last day without one.
 - **Answer the agent's question**: an agent asked you something or wants an approval.
 - **Approve the spec**: with [Approve specs before building](software-factory.md#approve-specs-before-building) on, a feature's spec waits for you after Analyze. Approve it and the agent builds it, or ask for changes and it revises the spec. While it waits it holds no agent and no room under **PRs open at most**.
@@ -317,7 +318,8 @@ The limits that shape the loop:
 | PRs open at most | Same as Agents at once |
 | Auto-merges per day | 5 |
 | Pause after failures | 3 in a row |
-| Revise rounds | 2 |
+| Review pull requests | On |
+| Review rounds / Fix rounds | 3 / 2 |
 | Watch main CI | 120 minutes |
 | Scout: Review when fewer than / Every | 2 waiting / 6 hours |
 | Scout: Review areas / Issues per round | 2 / 3 |

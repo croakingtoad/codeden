@@ -24,6 +24,7 @@ import {
   WorkType,
 } from "./factory-pipeline";
 import { FactoryFailureKind, FactoryPrEntry } from "./factory-prs";
+import { DEFAULT_FIX_ROUNDS, DEFAULT_REVIEW_ROUNDS, withReviewRounds } from "./factory-reviews";
 import {
   DigestSpotChecks,
   FactorySpotChecks,
@@ -238,6 +239,16 @@ export const FactoryItem = z.object({
   reviewerNote: z.string().nullable(),
   review: ReviewVerdict.nullable(),
   /**
+   * Whether this attempt has an agent review, decided from the settings (`reviewsEnabled`) when
+   * it reaches review (its first verification pass): `true` waits for the independent reviewer's
+   * approval, `false` goes to the merge checks without one (the `review` check is skipped with
+   * `REVIEW_OFF_DETAIL`). Null until it reaches review, and on items saved before reviews could
+   * be turned off (one with a reviewer or a verdict then counts as reviewed). Kept for the
+   * attempt, so a change to the setting only applies to work that hasn't reached review yet;
+   * Retry, a rebuild and a fresh review decide again.
+   */
+  agentReview: z.boolean().nullable().default(null),
+  /**
    * Why its review's lessons weren't kept: someone the project doesn't trust commented on its
    * issue or pull request, or GitHub couldn't be read to tell. Null when they were kept, or when
    * there were none.
@@ -342,8 +353,8 @@ export const LEGACY_SIZE_LIMITS = { maxChangedLines: 800, maxChangedFiles: 40 } 
 export const ReviewerFallback = z.enum(["builder", "any", "wait"]);
 export type ReviewerFallback = z.infer<typeof ReviewerFallback>;
 
-/** Knobs of the loop beyond the required limits; all have safe defaults. */
-export const FactoryTuning = z.object({
+/** The knobs of `FactoryTuning`, as stored today. */
+const FactoryTuningFields = z.object({
   /**
    * Largest change merged automatically: added + deleted lines, not counting lockfiles and
    * generated or vendored files. `null`: no limit.
@@ -355,8 +366,27 @@ export const FactoryTuning = z.object({
   requireCi: z.boolean().default(true),
   /** Security/dependency scan run in the builder's worktree (e.g. `pnpm audit --prod`). */
   auditCommand: z.string().min(1).nullable().default(null),
-  /** Revise rounds (failed review or merge checks) before an item fails. */
-  maxFixAttempts: z.int().nonnegative().default(2),
+  /**
+   * "Review pull requests" (`factory-reviews.ts`): an independent reviewer agent reviews each pull
+   * request, and its approval is a merge check. Off, or with `maxReviewRounds` at 0 (the same,
+   * see `reviewsEnabled`): pull requests go to the merge checks without an agent review; CI and
+   * the automatic checks still apply, and work by an untrusted author still waits for a person.
+   * Work already in review when reviews are turned off finishes its review, and turning them
+   * back on applies to work that hasn't reached review yet (`FactoryItem.agentReview`).
+   */
+  reviews: z.boolean().default(true),
+  /**
+   * Review rounds: how many times the reviewer may review a pull request before a request for
+   * changes fails the item (the first review, then one after each revise round), so 1 reviews it
+   * once. 0 turns reviews off, like `reviews`. Tuning saved before review rounds existed reads as
+   * `maxFixAttempts + 1` (`withReviewRounds`), which reviews exactly as before.
+   */
+  maxReviewRounds: z.int().nonnegative().default(DEFAULT_REVIEW_ROUNDS),
+  /**
+   * Fix rounds: revise rounds before a failed CI run or merge check fails an item. Every revise
+   * round counts, those after a review asking for changes too; review rounds don't limit these.
+   */
+  maxFixAttempts: z.int().nonnegative().default(DEFAULT_FIX_ROUNDS),
   /**
    * The work-in-progress limit: most open, unmerged factory pull requests (being built on,
    * checked, reviewed, revised or rebased, rebuilt, or waiting to be merged) before the factory
@@ -452,6 +482,15 @@ export const FactoryTuning = z.object({
    */
   spotCheckPercent: SpotCheckPercent.nullable().default(null),
 });
+
+/**
+ * Knobs of the loop beyond the required limits; all have safe defaults. Tuning saved before
+ * review rounds existed gets them from its revise-round limit (`withReviewRounds`).
+ */
+export const FactoryTuning = z.preprocess(
+  (raw: z.input<typeof FactoryTuningFields>) => withReviewRounds(raw),
+  FactoryTuningFields,
+);
 export type FactoryTuning = z.infer<typeof FactoryTuning>;
 
 /**
@@ -460,7 +499,7 @@ export type FactoryTuning = z.infer<typeof FactoryTuning>;
  */
 export const FactoryTuningPatch = z.object(
   Object.fromEntries(
-    Object.entries(FactoryTuning.shape).map(([key, schema]) => {
+    Object.entries(FactoryTuningFields.shape).map(([key, schema]) => {
       const kind = (schema as z.ZodType)._zod.def.type;
       const inner =
         kind === "default" || kind === "prefault"
@@ -789,6 +828,11 @@ export const FactoryWorkItem = z.object({
   specApproval: SpecApprovalState.nullable().default(null),
   /** Revise rounds so far. */
   attempts: z.int().nonnegative().default(0),
+  /**
+   * Whether it has an agent review (`FactoryItem.agentReview`): false when it went on to the
+   * merge checks without one because reviews are off; null until it reaches review.
+   */
+  agentReview: z.boolean().nullable().default(null),
   reason: z.string().nullable(),
   note: z.string().nullable(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */

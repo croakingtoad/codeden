@@ -31,6 +31,24 @@ interface TurnState {
 }
 
 /** A scripted, deterministic session. Ids are counters scoped to the session. */
+/** The most deltas one reply streams in (see `textDeltas`). */
+export const MAX_TEXT_DELTAS = 32;
+
+/**
+ * A reply's text deltas: a word each, or runs of words in at most `MAX_TEXT_DELTAS` pieces for a
+ * longer reply. The reply echoes the prompt, and each delta waits the provider's `delayMs`: a
+ * delta per word made a factory or project manager prompt of a few thousand words take seconds
+ * to stream, in every turn of every test that starts one.
+ */
+export function textDeltas(text: string): string[] {
+  const words = text.split(/(?<= )/);
+  if (words.length <= MAX_TEXT_DELTAS) return words;
+  const size = Math.ceil(words.length / MAX_TEXT_DELTAS);
+  const pieces: string[] = [];
+  for (let i = 0; i < words.length; i += size) pieces.push(words.slice(i, i + size).join(""));
+  return pieces;
+}
+
 export class FakeSession implements ProviderSession {
   readonly events: AsyncQueue<AgentEvent> = new AsyncQueue<AgentEvent>();
   private readonly rootThreadId: string;
@@ -267,15 +285,14 @@ export class FakeSession implements ProviderSession {
     const id = this.nextId("item");
     const started: Item = { id, kind: "assistant_message", status: "in_progress", text: "" };
     this.emit({ type: "item.started", threadId, turnId, item: started });
-    const words = text.split(/(?<= )/);
-    for (const word of words) {
+    for (const piece of textDeltas(text)) {
       await this.step(turn);
       this.emit({
         type: "item.delta",
         threadId,
         turnId,
         itemId: id,
-        delta: { type: "text", text: word },
+        delta: { type: "text", text: piece },
       });
     }
     const done: Item = { id, kind: "assistant_message", status: "completed", text };

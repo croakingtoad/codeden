@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useClient } from "@/lib/api";
+import { settledNote } from "@/lib/inbox";
 import { platform } from "@/lib/platform";
+import { RestoreButton } from "./inbox-actions";
 
 /** "Should I take this on? #12 Fix the login" -> the issue title part. */
 function questionOf(item: InboxItem): string {
@@ -31,6 +33,21 @@ export function TriageCard({ item }: { item: InboxItem }) {
 
   const onAccepted = (res: TriageDecisionResponse) => {
     const start = res.start;
+    if (start?.status === "conflict" && res.item.status !== "open") {
+      // The issue's work was already running: the decision closed, nothing new started.
+      const running = start.existing.find((w) => w.sessionId)?.sessionId ?? null;
+      toast.info("Already being worked on", {
+        description: "No new session started.",
+        action: running
+          ? {
+              label: "Open session",
+              onClick: () =>
+                void navigate({ to: "/sessions/$sessionId", params: { sessionId: running } }),
+            }
+          : undefined,
+      });
+      return;
+    }
     if (start?.status === "conflict") {
       void queryClient.invalidateQueries({ queryKey: ["conflicts"] });
       toast.warning("Matching work is already running", {
@@ -102,9 +119,12 @@ export function TriageCard({ item }: { item: InboxItem }) {
           </div>
         )}
         {!open ? (
-          <p className="text-2xs text-muted-foreground">
-            {item.status === "resolved" ? "Accepted" : "Declined"}
-          </p>
+          <div className="flex items-center gap-2">
+            <p className="text-2xs text-muted-foreground">
+              {settledNote(item) ?? (item.status === "resolved" ? "Accepted" : "Declined")}
+            </p>
+            <RestoreButton item={item} />
+          </div>
         ) : declining ? (
           <div className="flex items-center gap-2">
             <Input
