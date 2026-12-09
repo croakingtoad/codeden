@@ -10,6 +10,7 @@ import { ImageEngineRegistry } from "@codeden/providers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureHome } from "../src/paths";
 import { automationRoutes } from "../src/routes/automations";
+import { errorResponse } from "../src/routes/validate";
 import { type AppServices, createServices } from "../src/services/container";
 import type { Exec } from "../src/services/exec";
 import type { RunnerPort } from "../src/services/runner-port";
@@ -53,16 +54,19 @@ let services: AppServices;
 let project: Project;
 let tt: TestTracker;
 
-function setup(): void {
-  tt = new TestTracker();
+const ITSAPLAN_TRACKER: Project["tracker"] = {
+  kind: "itsaplan",
+  baseUrl: "https://plan.test",
+  projectKey: "TT",
+  identity: { itsaplanUserId: "u1", username: "codeden", actsAs: "pm" },
+  missingLabels: "create",
+};
+
+/** By default the GitHub project's tracker is itsaplan; pass `github` for GitHub Issues. */
+function setup(trackerKind: "itsaplan" | "github" = "itsaplan"): void {
+  tt = new TestTracker({ kind: trackerKind });
   env = createGithubEnv({
-    tracker: {
-      kind: "itsaplan",
-      baseUrl: "https://plan.test",
-      projectKey: "TT",
-      identity: { itsaplanUserId: "u1", username: "codeden", actsAs: "pm" },
-      missingLabels: "create",
-    },
+    tracker: trackerKind === "github" ? { kind: "github" } : ITSAPLAN_TRACKER,
   });
   project = env.githubProject;
   const paths = ensureHome(join(env.dir, "home"));
@@ -132,6 +136,25 @@ describe("issue tools for agent sessions", () => {
     expect(listed(session)).toEqual(expect.arrayContaining(ISSUE_TOOLS));
   });
 
+  it("lists them for an agent in a project whose tracker is GitHub Issues", () => {
+    setup("github");
+    expect(project.tracker?.kind).toBe("github");
+    const session = agentSession(project.id);
+    expect(listed(session)).toEqual(expect.arrayContaining(ISSUE_TOOLS));
+  });
+
+  it("lists the tracker's issues when an agent calls list_issues", async () => {
+    setup();
+    const session = agentSession(project.id);
+    tt.seed(project, { title: "Crash on empty input", body: "Steps: ..." });
+    tt.seed(project, { title: "Slow startup", body: "Takes 10s" });
+    await services.github.trackerSync.syncProject(project.id);
+    const res = await call("list_issues", {}, session);
+    expect(res.isError).toBe(false);
+    expect(res.text).toContain("Crash on empty input");
+    expect(res.text).toContain("Slow startup");
+  });
+
   it("gives agents only these: triage stays the PM's, and the orchestrator gets none", async () => {
     setup();
     const session = agentSession(project.id);
@@ -139,6 +162,7 @@ describe("issue tools for agent sessions", () => {
       expect(listed(session)).not.toContain(name);
       const res = await call(name, { number: 1 }, session);
       expect(res.isError).toBe(true);
+      expect(res.text).toBe(`Unknown tool: ${name}`);
     }
     // No caller context: only the role filters, so a tracker check can't hide a role mistake.
     const pmOnly = services.tools.list("pm").map((t) => t.name);
@@ -218,6 +242,23 @@ describe("templates a project can't run", () => {
         enabled: false,
       } as CreateAutomationRequest).templateId,
     ).toBe("issue-triage");
+  });
+
+  it("answers POST /api/automations for such a template with a 400 template_unavailable", async () => {
+    setup();
+    const app = automationRoutes(services).onError((e, c) => errorResponse(e, c));
+    const res = await app.request("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        templateId: "issue-triage",
+        projectId: env.localProject.id,
+        enabled: false,
+      }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("template_unavailable");
   });
 });
 
