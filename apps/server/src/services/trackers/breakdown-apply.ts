@@ -13,7 +13,15 @@ import type { IssueTracker, TrackerLink, TrackerRef } from "./types";
 
 export type BreakdownServices = Pick<
   AppServices,
-  "db" | "store" | "inbox" | "trackers" | "projects" | "orchestration" | "factory" | "github"
+  | "db"
+  | "store"
+  | "inbox"
+  | "trackers"
+  | "projects"
+  | "orchestration"
+  | "factory"
+  | "github"
+  | "statusMoves"
 >;
 
 /**
@@ -151,7 +159,7 @@ async function existingChildren(
  * is then split (`leaf-split.ts`), and the project syncs soon after.
  */
 export async function applyRevision(
-  s: Pick<BreakdownServices, "store" | "github" | "factory">,
+  s: Pick<BreakdownServices, "store" | "github" | "factory" | "statusMoves">,
   project: Project,
   tracker: IssueTracker,
   proposal: BreakdownProposal,

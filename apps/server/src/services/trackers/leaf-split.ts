@@ -51,7 +51,7 @@ async function inheritLinks(
  * the applied breakdown: it is noted on the item, for a person to finish in the tracker.
  */
 export async function finishLeafSplit(
-  s: Pick<BreakdownServices, "factory">,
+  s: Pick<BreakdownServices, "factory" | "statusMoves">,
   project: Project,
   tracker: IssueTracker,
   proposal: Pick<BreakdownProposal, "issueKey" | "issueNumber">,
@@ -67,8 +67,11 @@ export async function finishLeafSplit(
     const children = childKeys.map((k) => byKey.get(k) ?? refOf(k));
     await inheritLinks(project, tracker, original.links ?? [], children);
     // An epic in progress: its work goes on in its children. A finished or canceled one stays put.
+    // In the issue's status-move chain, like every other move of it (CDEN-154).
     if (tracker.capabilities.statusColumns) {
-      await tracker.setStatus(project, ref, "started", { onlyFrom: ["backlog", "unstarted"] });
+      await s.statusMoves.serialize(project.id, ref.number, () =>
+        tracker.setStatus(project, ref, "started", { onlyFrom: ["backlog", "unstarted"] }),
+      );
     }
   } catch (error) {
     s.factory.noteSplit(

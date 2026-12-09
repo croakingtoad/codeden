@@ -291,6 +291,38 @@ describe("splitting an oversized leaf (CDEN-51)", () => {
     });
   });
 
+  it("moves the split original to started in its status-move chain (CDEN-315)", async () => {
+    await setup("dark_factory");
+    const { leaf } = await leafWithLinks();
+    await failOnSize(leaf.sequenceNumber);
+    const tracker = services.trackers.forProject(project);
+    if (!tracker) throw new Error("no tracker");
+    const order: string[] = [];
+    const setStatus = tracker.setStatus.bind(tracker);
+    vi.spyOn(tracker, "setStatus").mockImplementation((p, ref, status, opts) => {
+      if (ref.number === leaf.sequenceNumber && status === "started") order.push("split move");
+      return setStatus(p, ref, status, opts);
+    });
+    // A move of the same issue already in its chain, held until released.
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const held = services.statusMoves.serialize(project.id, leaf.sequenceNumber, async () => {
+      await gate;
+      order.push("held move");
+    });
+
+    const planned = planEpic(leaf.sequenceNumber);
+    await vi.waitFor(() => expect(itemFor(leaf.sequenceNumber)?.stage).toBe("split"));
+    await flush();
+    // The split got as far as its move, which waits behind the held one.
+    expect(order).toEqual([]);
+    release();
+    await Promise.all([held, planned]);
+    expect(order).toEqual(["held move", "split move"]);
+  });
+
   it("keeps today's size failure on a GitHub Issues project", async () => {
     await setup("software_factory", "github");
     // An issue taken in from GitHub Issues: on the code host, no children possible.
