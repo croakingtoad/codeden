@@ -6,7 +6,6 @@ import {
   type Project,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
-import type { LinkedDocument } from "../trackers/types";
 import { builderWanted, chooseAgent } from "./agent-choice";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, closedIssueReason, settleClosedIssues } from "./closed-issues";
@@ -22,6 +21,7 @@ import { openPrFiles, scheduleOrder } from "./overlap";
 import { advanceOwned } from "./owned";
 import { budgetExceeded, localDay, mayBuild, rankedQueueOrder } from "./policy";
 import { advanceBuilding, advanceWatching, inMergeOrder } from "./progress";
+import { type BriefDocuments, DOCUMENTS_UNREAD_NOTE } from "./prompts-documents";
 import { advanceQueue } from "./queue-pass";
 import { closeReplacedPrs } from "./rebuild";
 import { recoverInfraFailures } from "./recover";
@@ -360,15 +360,16 @@ async function assignAgents(
 /**
  * The issue's and its ancestors' linked documents for the brief (FR-L10), read here when the brief
  * is built, never in the sync loop (NFR-2). Empty for a tracker without documents (GitHub). A
- * failed read is logged and the builder starts without them: the issue and the vision still stand.
+ * failed read is logged and the builder starts without them (the issue and the vision still
+ * stand), with its brief and the item's note saying they are missing (CDEN-176).
  */
-async function briefDocuments(ctx: FactoryContext, item: FactoryItem): Promise<LinkedDocument[]> {
+async function briefDocuments(ctx: FactoryContext, item: FactoryItem): Promise<BriefDocuments> {
   if (!item.issue || !ctx.issues.linkedDocuments) return [];
   try {
     return await ctx.issues.linkedDocuments(item.projectId, item.issue.number);
   } catch (error) {
     ctx.log?.(`factory: linked documents of ${item.issue.key}: ${errorMessage(error)}`);
-    return [];
+    return { unread: true };
   }
 }
 
@@ -409,7 +410,7 @@ async function startBuilder(
       stage: "building",
       builderSessionId: res.sessionId,
       builderProvider: session?.provider ?? (provider === "auto" ? null : provider),
-      note: null,
+      note: "unread" in documents ? DOCUMENTS_UNREAD_NOTE : null,
     }));
     return true;
   } catch (error) {

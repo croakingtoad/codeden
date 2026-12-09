@@ -14,7 +14,6 @@ import { errorMessage, ServiceError } from "../errors";
 import type { RunnerPort } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import type { SessionService } from "../sessions/session-service";
-import type { LinkedDocument } from "../trackers/types";
 import type { AgentChoice } from "./agent-choice";
 import type {
   ProviderAvailability,
@@ -23,6 +22,7 @@ import type {
   Unavailable,
 } from "./availability";
 import { type BriefLessons, builderPrompt, NO_LESSONS, reviewerPrompt } from "./prompts";
+import type { BriefDocuments } from "./prompts-documents";
 import { revertPrompt } from "./prompts-revert";
 import { FACTORY_STARTER, isFactorySession } from "./starter";
 
@@ -272,8 +272,8 @@ export class FactorySessions {
     model: string | null = null,
     /** The project's lessons for its brief (`lessons.ts`). */
     lessons: BriefLessons = NO_LESSONS,
-    /** The issue's and its ancestors' linked documents (FR-L10). */
-    documents: readonly LinkedDocument[] = [],
+    /** The issue's and its ancestors' linked documents (FR-L10), or that they could not be read. */
+    documents: BriefDocuments = [],
   ): Promise<StartSessionResponse> {
     const step = item.type ? ` (${item.type})` : "";
     return this.start({

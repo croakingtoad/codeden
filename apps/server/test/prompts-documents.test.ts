@@ -1,7 +1,11 @@
 import type { FactoryItem } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { builderPrompt } from "../src/services/factory/prompts";
-import { BRIEF_DOCUMENTS_CAP, documentsBlock } from "../src/services/factory/prompts-documents";
+import {
+  BRIEF_DOCUMENTS_CAP,
+  DOCUMENTS_UNREAD_LINE,
+  documentsBlock,
+} from "../src/services/factory/prompts-documents";
 import type { LinkedDocument } from "../src/services/trackers/types";
 
 /** CDEN-45 (FR-L10): the documents block of a builder's brief and its size cap. */
@@ -14,6 +18,10 @@ const doc = (title: string, content: string, issueKey = "CDEN-1"): LinkedDocumen
 });
 
 describe("documentsBlock", () => {
+  it("says the documents are missing when they could not be read (CDEN-176)", () => {
+    expect(documentsBlock({ unread: true })).toBe(DOCUMENTS_UNREAD_LINE);
+  });
+
   it("is empty without documents", () => {
     expect(documentsBlock([])).toBe("");
   });

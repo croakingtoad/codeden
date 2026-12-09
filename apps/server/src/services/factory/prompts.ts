@@ -7,9 +7,8 @@ import {
   type WorkType,
 } from "@codeden/contracts";
 import { CODEDEN_HOME_RULE } from "../orchestration/prompts";
-import type { LinkedDocument } from "../trackers/types";
 import { commentersText, type UntrustedCommenter } from "./comment-trust";
-import { documentsBlock } from "./prompts-documents";
+import { type BriefDocuments, documentsBlock } from "./prompts-documents";
 import { SPEC_PENDING_STEP, specFeedback, specResumeStep } from "./prompts-spec";
 
 /**
@@ -214,7 +213,7 @@ export function builderPrompt(
   item: FactoryItem,
   vision: string,
   lessons: BriefLessons = NO_LESSONS,
-  documents: readonly LinkedDocument[] = [],
+  documents: BriefDocuments = [],
 ): string {
   const type = item.type ?? "feature";
   // Items accepted before the pipelines existed have no type: build them to their criteria.
