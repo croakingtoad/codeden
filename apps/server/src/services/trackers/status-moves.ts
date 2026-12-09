@@ -90,6 +90,11 @@ export class TrackerStatusMoves {
     this.unsubscribe = null;
   }
 
+  /** For tests and diagnostics: how many issues still have a move queued or running. */
+  pendingIssues(): number {
+    return this.queues.size;
+  }
+
   /** The project's tracker when it moves issues through status columns; null otherwise. */
   columnsTracker(project: Project): IssueTracker | null {
     const tracker = this.deps.trackers.forProject(project);
