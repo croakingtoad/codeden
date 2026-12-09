@@ -314,6 +314,34 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     }
   });
 
+  it("skips an issue whose document link list does not parse and still returns the others (CDEN-321)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const parent = fake.addIssue({ title: "Story" });
+    const leaf = fake.addIssue({ title: "Leaf" });
+    fake.touch(leaf.id, (i) => (i.parentId = parent.id));
+    const good = fake.addDocument("PRD", "The plan", [leaf.id]);
+    const bad = fake.addDocument("Broken", "x", [parent.id]);
+    (bad as { title?: string }).title = undefined;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const docs = await tracker.linkedDocuments(project, {
+        number: leaf.sequenceNumber,
+        key: `${fake.projectKey}-${leaf.sequenceNumber}`,
+      });
+
+      expect(docs.map((d) => d.title)).toEqual(["PRD"]);
+      expect(docs[0]?.url).toContain(`/docs/${good.id}`);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`links for issue ${fake.projectKey}-${parent.sequenceNumber}`),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("is a capability of itsaplan, not of GitHub (NFR-3)", () => {
     expect(ITSAPLAN_CAPABILITIES.documents).toBe(true);
     expect(GITHUB_CAPABILITIES.documents).toBeUndefined();
