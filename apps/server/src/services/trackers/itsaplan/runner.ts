@@ -1,5 +1,5 @@
 import type { ItsaplanRunnerStatus, Project } from "@codeden/contracts";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../../../db/client";
 import { itsaplanRuns } from "../../../db/schema";
@@ -67,7 +67,8 @@ const MAX_BACKOFF_MS = 15 * 60_000;
  * hands a run out once per lease, so the run is stored before anything else happens to it, and a
  * run handed out again (its lease ran out) updates the same row. A 409 means the agent has an
  * endpoint URL, so itsaplan sends its runs there: claiming stops until `settingsChanged()`.
- * Stored runs wait as `pending` for dispatch (CDEN-58, `pending()`).
+ * Stored runs wait as `pending`; dispatch reads those rows itself (`ItsaplanRunDispatch.tick`,
+ * CDEN-172).
  */
 export class ItsaplanRunner {
   private readonly agents = new Map<string, AgentState>();
@@ -116,16 +117,6 @@ export class ItsaplanRunner {
       detail: states.find((s) => s.lastError)?.lastError ?? null,
       since: states.map((s) => s.since).sort()[0] ?? null,
     };
-  }
-
-  /** Claimed runs not dispatched yet, oldest first: the seam CDEN-58 dispatches from. */
-  pending(): ItsaplanClaimedRun[] {
-    return this.deps.db
-      .select()
-      .from(itsaplanRuns)
-      .where(eq(itsaplanRuns.status, "pending"))
-      .orderBy(asc(itsaplanRuns.claimedAt), asc(itsaplanRuns.runId))
-      .all();
   }
 
   /** Claim once for `project`'s agent now (the tick calls this when the agent is due). */

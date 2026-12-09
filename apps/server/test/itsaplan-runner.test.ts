@@ -2,8 +2,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultSettings, type Project } from "@codeden/contracts";
+import { asc, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/client";
+import { itsaplanRuns } from "../src/db/schema";
 import { EventStore } from "../src/events/store";
 import { MemorySecretStore } from "../src/services/secrets";
 import { GithubIssuesTracker } from "../src/services/trackers/github/tracker";
@@ -44,6 +46,15 @@ function runnerOn(db: Database): ItsaplanRunner {
     log: (m) => logs.push(m),
   });
 }
+
+/** The stored runs dispatch has not taken yet, oldest first. */
+const pending = () =>
+  database.db
+    .select()
+    .from(itsaplanRuns)
+    .where(eq(itsaplanRuns.status, "pending"))
+    .orderBy(asc(itsaplanRuns.claimedAt), asc(itsaplanRuns.runId))
+    .all();
 
 const claims = () => fake.requests.filter((r) => r === "POST /agent-runs/claim").length;
 
@@ -123,7 +134,7 @@ describe("ItsaplanRunner", () => {
     const run = fake.queueRun({ trigger: "delegation", issueId: 7, issueIdentifier: "CDEN-7" });
     const runner = runnerOn(database);
     await tick(runner);
-    expect(runner.pending()).toMatchObject([
+    expect(pending()).toMatchObject([
       {
         baseUrl: FAKE_ITSAPLAN_URL,
         runId: run.id,
@@ -146,11 +157,7 @@ describe("ItsaplanRunner", () => {
     await tick(runnerOn(database));
     database.close();
     database = openDatabase(join(dir, "codeden.db"));
-    expect(
-      runnerOn(database)
-        .pending()
-        .map((r) => r.runId),
-    ).toEqual([run.id]);
+    expect(pending().map((r) => r.runId)).toEqual([run.id]);
   });
 
   it("stores a run handed out again once, with its newest attempt", async () => {
@@ -165,7 +172,7 @@ describe("ItsaplanRunner", () => {
     fake.queueRun({ id: run.id, attempts: 1, prompt: "stale" });
     clock += INTERVAL;
     await tick(runner);
-    expect(runner.pending()).toMatchObject([{ runId: run.id, attempts: 2, prompt: "retried" }]);
+    expect(pending()).toMatchObject([{ runId: run.id, attempts: 2, prompt: "retried" }]);
   });
 
   it("stops claiming on a 409 (endpoint URL) until settings change, and says so", async () => {
@@ -227,7 +234,7 @@ describe("ItsaplanRunner", () => {
       now: () => clock,
     });
     await tick(runner);
-    expect(runner.pending()).toEqual([]);
+    expect(pending()).toEqual([]);
     expect(runner.status().detail).toBe("itsaplan's /agent-runs/claim answer was not understood");
   });
 });
@@ -295,7 +302,7 @@ describe("stop (CDEN-255)", () => {
     release();
     await new Promise((resolve) => setImmediate(resolve));
     // Not stored: dispatch has nothing to take, and itsaplan hands it out again after its lease.
-    expect(runner.pending()).toEqual([]);
+    expect(pending()).toEqual([]);
   });
 
   it("makes no new claims after stop", async () => {
@@ -306,6 +313,6 @@ describe("stop (CDEN-255)", () => {
     clock += INTERVAL;
     await tick(runner);
     expect(claims()).toBe(0);
-    expect(runner.pending()).toEqual([]);
+    expect(pending()).toEqual([]);
   });
 });
