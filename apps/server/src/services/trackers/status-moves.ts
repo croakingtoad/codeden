@@ -269,6 +269,12 @@ function giveUpComment(item: FactoryItem): string {
 }
 
 /**
+ * The phrase every checklist-still-open comment carries. The PR follow-up keys on it to tell that
+ * comment apart from others naming the PR's URL (CDEN-141).
+ */
+export const CHECKLIST_STILL_OPEN_MARKER = "still has open checklist items";
+
+/**
  * The tracker would not complete the issue while its checklist has open items (FR-W2): it stays
  * where it is (started). Comment once and raise one inbox item per issue; an item still open
  * means both were done already.
@@ -283,7 +289,7 @@ export async function checklistStillOpen(
   const id = `inbox:tracker-checklist:${project.id}:${ref.key}`;
   if (inbox.find(id)?.status === "open") return;
   const why = reason ? `${reason}, but ` : "";
-  const text = `${why}${ref.key} still has open checklist items, so CodeDen left it in progress rather than completing it. Tick the items that are done, then complete it.`;
+  const text = `${why}${ref.key} ${CHECKLIST_STILL_OPEN_MARKER}, so CodeDen left it in progress rather than completing it. Tick the items that are done, then complete it.`;
   await tracker.comment(project, ref, text);
   const now = new Date().toISOString();
   inbox.put({

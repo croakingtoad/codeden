@@ -75,8 +75,8 @@ const mergedPr: GithubPr = {
 };
 
 /** A tracker without native PR linking that reads closing refs as itsaplan does. */
-function itsaplanLike(nativePrLinking = false): TestTracker {
-  const tracker = new TestTracker({ capabilities: { nativePrLinking } });
+function itsaplanLike(nativePrLinking = false, refuseOpenChecklist = false): TestTracker {
+  const tracker = new TestTracker({ capabilities: { nativePrLinking }, refuseOpenChecklist });
   tracker.parseClosingRefs = (text) => parseClosingRefs(text);
   return tracker;
 }
@@ -103,12 +103,17 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
   // Running, so the merge closes no process: only the link back is under test.
   const current: Session = { ...sampleSession, id: "s1", status: "running", ...session };
   const logs: string[] = [];
+  const inbox = new Map<string, unknown>();
   const followUp = new PrFollowUp({
     repo: {
       find: () => ({ session: current }),
       update: (_id: string, fn: (s: Session) => Session) => fn(current),
     },
-    inbox: { dismissRequestsForSession: () => undefined },
+    inbox: {
+      dismissRequestsForSession: () => undefined,
+      find: (id: string) => inbox.get(id),
+      put: (item: { id: string }) => inbox.set(item.id, item),
+    },
     issuesOf: () => ({ project, tracker }),
     store: {
       issue: (_p: string, n: number) => (keys.has(n) ? { key: keys.get(n) ?? "" } : undefined),
@@ -209,6 +214,44 @@ describe("merged PR follow-up through the tracker (CDEN-35)", () => {
     expect(await env.comments(tt1)).toEqual([expect.stringContaining("Resolved by #40")]);
     expect(await env.comments(tt2)).toEqual([expect.stringContaining("Resolved by #40")]);
     expect(await env.comments(tt3)).toEqual([]);
+  });
+
+  it("says Resolved by once the checklist closes, after a checklist-still-open comment (CDEN-141)", async () => {
+    const env = followUpEnv(itsaplanLike(false, true));
+    const ref = env.tracker.seed(project, {
+      title: "Export",
+      stateType: "started",
+      checklist: ["works"],
+    });
+    const pr = { ...mergedPr, closingLines: [`Fixes ${ref.key}`] };
+    const resolved = `Resolved by [#40](${pr.url})`;
+
+    await env.followUp.handle("pr.merged", pr);
+    expect((await env.tracker.getIssue(project, ref)).state).not.toBe("closed");
+    let said = await env.comments(ref);
+    expect(said).toEqual([expect.stringContaining("still has open checklist items")]);
+    expect(said[0]).toContain(pr.url);
+
+    await env.tracker.setChecklistItem(project, ref, "1", true);
+    await env.followUp.handle("pr.merged", pr);
+    expect((await env.tracker.getIssue(project, ref)).state).toBe("closed");
+    said = await env.comments(ref);
+    expect(said.filter((c) => c.includes(resolved))).toHaveLength(1);
+
+    await env.followUp.handle("pr.merged", pr);
+    expect((await env.comments(ref)).filter((c) => c.includes(resolved))).toHaveLength(1);
+  });
+
+  it("stays silent when another comment already names the PR's URL (CDEN-141)", async () => {
+    const env = followUpEnv();
+    const tt1 = env.refs[0] as TrackerRef;
+    const pr = { ...mergedPr, closingLines: ["Fixes TT-1"] };
+    // The factory's merge comment (CDEN-295) names the PR without saying "Resolved by".
+    await env.tracker.comment(project, tt1, `Merged [#40](${pr.url}) into main.`);
+
+    await env.followUp.handle("pr.merged", pr);
+    expect((await env.tracker.getIssue(project, tt1)).state).toBe("closed");
+    expect(await env.comments(tt1)).toEqual([`Merged [#40](${pr.url}) into main.`]);
   });
 });
 
