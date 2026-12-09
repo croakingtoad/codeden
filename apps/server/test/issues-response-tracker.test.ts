@@ -1,4 +1,4 @@
-import { defaultSettings, type Project, type Settings } from "@codeden/contracts";
+import { defaultSettings, type GithubIssue, type Project, type Settings } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GithubStore } from "../src/services/github/store";
 import { ProjectService } from "../src/services/projects/project-service";
@@ -236,5 +236,53 @@ describe("issues response and sync now for a tracker off the code host (CDEN-121
     });
     const res = await env.service.issuesResponse(env.localProject.id, "open", 100);
     expect(res).toMatchObject({ connection: { connected: false }, sync: null, issues: [] });
+  });
+});
+
+describe("the issues response names only open blockers (CDEN-175)", () => {
+  function issue(number: number, state: "open" | "closed", blockedBy?: string[]): GithubIssue {
+    const id = env.githubProject.id;
+    return {
+      projectId: id,
+      tracker: "github",
+      number,
+      key: `#${number}`,
+      title: `Issue ${number}`,
+      state,
+      url: `https://github.com/acme/widgets/issues/${number}`,
+      labels: [],
+      author: "ann",
+      body: "",
+      comments: 0,
+      createdAt: ts,
+      updatedAt: ts,
+      closedAt: state === "closed" ? ts : null,
+      sessionIds: [],
+      blockedBy,
+    };
+  }
+
+  it("drops closed blockers from the served list and keeps open and unknown ones", async () => {
+    const id = env.githubProject.id;
+    const issues = [
+      issue(1, "closed"),
+      issue(2, "open"),
+      issue(3, "open", ["#1"]),
+      issue(4, "open", ["#1", "#2"]),
+      issue(5, "open", ["#99"]),
+    ];
+    env.store.append(
+      issues.map((i) => ({
+        type: "issue.opened" as const,
+        sessionId: null,
+        payload: { issue: i },
+      })),
+    );
+
+    const res = await env.service.issuesResponse(id, "all", 100);
+    const blockers = Object.fromEntries(res.issues.map((i) => [i.key, i.blockedBy ?? null]));
+    expect(blockers).toMatchObject({ "#3": [], "#4": ["#2"], "#5": ["#99"] });
+    // The store keeps the full list for the scheduler and lifecycle events.
+    expect(env.service.data.issue(id, 4)?.blockedBy).toEqual(["#1", "#2"]);
   });
 });

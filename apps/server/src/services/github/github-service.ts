@@ -483,11 +483,16 @@ export class GithubService {
     const availability: TrackerAvailability = (await this.deps.trackerAvailability?.(project)) ?? {
       state: "ready",
     };
+    // The tab's "Blocked by" badge names open blockers only (CDEN-175).
+    const issues = this.data.withOpenBlockers(
+      projectId,
+      this.data.issues(projectId, state, limit, initiative),
+    );
     if (trackerOnCodeHost(project.tracker)) {
       return {
         connection: await this.connection(),
         sync: this.sync.status(projectId),
-        issues: this.data.issues(projectId, state, limit, initiative),
+        issues,
         availability,
       };
     }
@@ -495,7 +500,7 @@ export class GithubService {
     return {
       connection: trackerConnection(availability),
       sync: this.trackerSync.status(projectId),
-      issues: this.data.issues(projectId, state, limit, initiative),
+      issues,
       availability,
     };
   }

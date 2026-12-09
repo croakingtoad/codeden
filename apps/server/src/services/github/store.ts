@@ -66,6 +66,36 @@ export class GithubStore {
     return rows.map((r) => withPhase(rowToIssue(r, bySession.get(r.number) ?? []), phases));
   }
 
+  /**
+   * `issues` with each `blockedBy` cut to the blockers still open, for the Issues tab's badge
+   * (CDEN-175): a `blocks` link outlives its closed blocker. A key the store lacks counts as open.
+   * Only the served list is cut; the projection and every other reader keep the full list.
+   */
+  withOpenBlockers(projectId: string, issues: GithubIssue[]): GithubIssue[] {
+    const keys = [...new Set(issues.flatMap((i) => i.blockedBy ?? []))];
+    if (keys.length === 0) return issues;
+    const closed = new Set(
+      this.db
+        .select({ key: trackerIssues.key })
+        .from(trackerIssues)
+        .where(
+          and(
+            eq(trackerIssues.projectId, projectId),
+            eq(trackerIssues.state, "closed"),
+            inArray(trackerIssues.key, keys),
+          ),
+        )
+        .all()
+        .map((r) => r.key),
+    );
+    if (closed.size === 0) return issues;
+    return issues.map((i) =>
+      i.blockedBy?.some((k) => closed.has(k))
+        ? { ...i, blockedBy: i.blockedBy.filter((k) => !closed.has(k)) }
+        : i,
+    );
+  }
+
   issue(projectId: string, number: number): GithubIssue | undefined {
     const row = this.db
       .select()
