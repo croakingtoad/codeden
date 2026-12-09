@@ -295,18 +295,37 @@ export class ItsaplanTracker implements IssueTracker {
     };
   }
 
-  /** Drop each kept project key that no live itsaplan project on that URL uses (CDEN-270). */
-  private forgetUnused(): void {
+  /**
+   * Drop what is kept for itsaplan projects no live project syncs any more (CDEN-270, CDEN-272,
+   * CDEN-274): each project key no live project on that URL uses, each team ref no live project
+   * uses, and the client of a URL no live project uses (with the writers over it). Runs at the
+   * start of each sync and on every `TrackerSync` tick; no requests.
+   *
+   * An in-flight sync of a project just made not live can still store its relist after this
+   * runs; the next sweep drops it. A dropped client still serves the calls that hold it.
+   */
+  forgetUnused(): void {
     const projects = this.deps.projects?.();
     if (!projects) return;
     const live = new Set<string>();
+    const liveUrls = new Set<string>();
+    const liveKeys = new Set<string>();
+    const liveIds = new Set<string>();
     for (const p of projects) {
       if (p.archivedAt || p.tracker?.kind !== "itsaplan") continue;
       live.add(`${p.tracker.baseUrl}\n${pathKeyOf(p)}`);
+      liveUrls.add(p.tracker.baseUrl);
+      liveKeys.add(pathKeyOf(p));
+      liveIds.add(p.id);
     }
     for (const [baseUrl, { sync }] of this.clients) {
       for (const key of sync.keys()) if (!live.has(`${baseUrl}\n${key}`)) sync.forget(key);
+      if (!liveUrls.has(baseUrl)) this.clients.delete(baseUrl);
     }
+    for (const key of this.teamRefs.keys()) if (!liveKeys.has(key)) this.teamRefs.delete(key);
+    // A writer holds its client: keeping one for a dead project would keep a client
+    // `invalidateKey` no longer reaches once that URL gets a new one.
+    for (const id of this.writers.keys()) if (!liveIds.has(id)) this.writers.delete(id);
   }
 
   private entry(project: Project) {

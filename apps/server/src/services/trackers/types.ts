@@ -221,4 +221,10 @@ export interface IssueTracker {
   closingKeywordFor(ref: TrackerRef): string;
   /** Keys of the issues a PR body or commit message closes. */
   parseClosingRefs(text: string): string[];
+
+  /**
+   * Drop what the tracker keeps for projects no live project syncs any more (untracked,
+   * switched, archived). Called on every scheduler tick, so cheap: no requests.
+   */
+  forgetUnused?(): void;
 }
