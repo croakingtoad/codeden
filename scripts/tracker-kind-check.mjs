@@ -280,7 +280,11 @@ export function githubConstants(text) {
   return names;
 }
 
-/** Local names `text` imports one of `consts` under: `import { GITHUB_KIND as G }` gives `G`. */
+/**
+ * Local names `text` imports one of `consts` under (CDEN-310): `import { GITHUB_KIND as G }`
+ * gives `G`, `import { KINDS as K }` gives `K.GITHUB` for the const `KINDS.GITHUB`, and
+ * `import * as ns` (or `import type * as ns`) gives `ns.GITHUB_KIND` and `ns.KINDS.GITHUB`.
+ */
 function importAliases(text, consts) {
   const aliases = [];
   for (const [, specifiers] of text.matchAll(/\bimport\s*(?:type\s+)?\{([^}]*)\}/g)) {
@@ -288,7 +292,15 @@ function importAliases(text, consts) {
       /([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)/g,
     )) {
       if (consts.includes(name)) aliases.push(alias);
+      for (const c of consts) {
+        if (c.startsWith(`${name}.`)) aliases.push(`${alias}${c.slice(name.length)}`);
+      }
     }
+  }
+  for (const [, ns] of text.matchAll(
+    /\bimport\s+(?:type\s+)?\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\b/g,
+  )) {
+    for (const c of consts) aliases.push(`${ns}.${c}`);
   }
   return aliases;
 }
