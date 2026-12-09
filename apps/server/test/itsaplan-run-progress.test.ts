@@ -167,6 +167,16 @@ describe("reporting a worked-on itsaplan run (CDEN-59)", () => {
     expect(env.fake.requests).toHaveLength(calls);
   });
 
+  it("reports nothing more for a run whose project was archived after dispatch (CDEN-203)", async () => {
+    await delegate(34);
+    env.projects = [{ ...project(), archivedAt: at() } as Project];
+    const calls = env.fake.requests.length;
+    await env.dispatch.tick();
+    expect(env.fake.requests).toHaveLength(calls);
+    expect(env.fake.heartbeats).toEqual([]);
+    expect(row(34)?.status).toBe("dispatched");
+  });
+
   it("loses no run while CodeDen is closed: unclaimed ones wait, a re-claimed one goes on under its new attempt", async () => {
     const waiting = env.fake.addIssue({ title: "Later" });
     const key = await delegate(34);

@@ -114,25 +114,30 @@ export function clearFailures(db: Db, run: ItsaplanClaimedRun): void {
   db.update(itsaplanRuns).set({ failures: 0, lastError: null }).where(same(run)).run();
 }
 
-/** A project that maps the run's agent: its key reports for the run. */
-export function agentProject(projects: Project[], run: ItsaplanClaimedRun): Project | undefined {
-  return projects.find(
+/**
+ * The projects that map the run's agent. An archived one maps nothing (CDEN-203): dispatching and
+ * reporting share this rule, so archiving a project stops its tracker traffic.
+ */
+export function agentProjects(projects: Project[], run: ItsaplanClaimedRun): Project[] {
+  return projects.filter(
     (p) =>
+      p.archivedAt === null &&
       p.tracker?.kind === "itsaplan" &&
       p.tracker.baseUrl === run.baseUrl &&
       p.tracker.identity.itsaplanUserId === run.agentUserId,
   );
 }
 
+/** A project that maps the run's agent: its key reports for the run. */
+export function agentProject(projects: Project[], run: ItsaplanClaimedRun): Project | undefined {
+  return agentProjects(projects, run)[0];
+}
+
 /** The agent's project mapped to the run's issue's itsaplan project, if any. */
 export function issueProject(projects: Project[], run: ItsaplanClaimedRun): Project | undefined {
   const key = run.issueIdentifier ? issueOf(run.issueIdentifier)?.projectKey : undefined;
-  return projects.find(
-    (p) =>
-      p.tracker?.kind === "itsaplan" &&
-      p.tracker.baseUrl === run.baseUrl &&
-      p.tracker.identity.itsaplanUserId === run.agentUserId &&
-      p.tracker.projectKey === key,
+  return agentProjects(projects, run).find(
+    (p) => p.tracker?.kind === "itsaplan" && p.tracker.projectKey === key,
   );
 }
 
