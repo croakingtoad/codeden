@@ -25,7 +25,7 @@ export const SPOT_CHECK_REASON: Record<SpotCheckReason, { label: string; title: 
   },
   untrusted_author: {
     label: "Untrusted author",
-    title: "Its issue came from an untrusted author and was let in by hand: always checked",
+    title: "Its issue came from an untrusted author and was let in or delegated: always checked",
   },
   large_change: {
     label: "Large change",
