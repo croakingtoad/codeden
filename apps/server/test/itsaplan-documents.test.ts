@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemorySecretStore } from "../src/services/secrets";
 import { GITHUB_CAPABILITIES } from "../src/services/trackers/github/tracker";
 import { ITSAPLAN_CAPABILITIES, ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
@@ -288,6 +288,30 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     fake.touch(leaf.id);
     await tracker.sync(project, first.cursor);
     expect(fake.requests.filter((r) => r.includes("/documents"))).toEqual([]);
+  });
+
+  it("skips a document whose response does not parse and still returns the others (CDEN-178)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const good = fake.addDocument("PRD", "The plan", [leaf.id]);
+    const bad = fake.addDocument("Broken", "x", [leaf.id]);
+    (bad as { content?: string }).content = undefined;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const docs = await tracker.linkedDocuments(project, {
+        number: leaf.sequenceNumber,
+        key: `${fake.projectKey}-${leaf.sequenceNumber}`,
+      });
+
+      expect(docs.map((d) => d.title)).toEqual(["PRD"]);
+      expect(docs[0]?.url).toContain(`/docs/${good.id}`);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`document ${bad.id}`));
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("is a capability of itsaplan, not of GitHub (NFR-3)", () => {

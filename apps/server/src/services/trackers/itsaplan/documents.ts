@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ServiceError } from "../../errors";
 import type { LinkedDocument, TrackerDocument } from "../types";
 import type { ItsaplanClient } from "./client";
@@ -27,10 +28,23 @@ export interface IssueWithAncestors {
 }
 
 /** `GET /projects/:key/documents/for-issue/:issueId`: the documents the key can see. */
-interface IssueDocumentLink {
-  documentId: number;
-  title: string;
-  archived: boolean;
+const IssueDocumentLink = z.object({
+  documentId: z.int(),
+  title: z.string(),
+  archived: z.boolean(),
+});
+type IssueDocumentLink = z.infer<typeof IssueDocumentLink>;
+const IssueDocumentLinks = z.array(IssueDocumentLink);
+
+/** `GET /projects/:key/documents/:id`, as far as a brief reads it. */
+const BriefDocument = z.object({
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  title: z.string(),
+  content: z.string(),
+});
+
+function warn(message: string): void {
+  console.warn(`[codeden] ${new Date().toISOString()} ${message}`);
 }
 
 /** The documents linked to the issue, then to its parent, up to the top; each once. */
@@ -40,8 +54,17 @@ export async function linkedDocuments(
 ): Promise<LinkedDocument[]> {
   const base = `/projects/${encodeURIComponent(t.pathKey)}/documents`;
   const issues = [issue, ...(issue.ancestors ?? []).slice().reverse()];
+  // A response that does not parse is skipped with a warning, so the other documents still reach
+  // the brief (CDEN-178).
   const lists = await Promise.all(
-    issues.map((i) => t.client.get<IssueDocumentLink[]>(`${base}/for-issue/${i.id}`)),
+    issues.map(async (i) => {
+      const res = IssueDocumentLinks.safeParse(
+        await t.client.get<unknown>(`${base}/for-issue/${i.id}`),
+      );
+      if (res.success) return res.data;
+      warn(`itsaplan document links for issue ${i.identifier} did not parse; skipped`);
+      return [];
+    }),
   );
   const seen = new Map<number, { title: string; issueKey: string }>();
   lists.forEach((links, at) => {
@@ -52,20 +75,24 @@ export async function linkedDocuments(
   });
   const docs = await Promise.all(
     [...seen].map(async ([id, { title, issueKey }]) => {
-      const doc = await t.client.get<DocumentState & { title: string; content: string }>(
-        `${base}/${id}`,
-      );
+      const res = BriefDocument.safeParse(await t.client.get<unknown>(`${base}/${id}`));
+      if (!res.success) {
+        warn(`itsaplan document ${id} did not parse; skipped from the brief`);
+        return null;
+      }
+      const doc = res.data;
       const linked = { title: doc.title || title, url: documentUrl(t, id), content: doc.content };
       return { id, spec: specKey(doc), doc: { ...linked, issueKey } };
     }),
   );
   // An issue whose spec Doc could not be revised has a newer one (CDEN-197): only the newest
   // spec Doc of each issue reaches a brief, so a superseded spec never does.
+  const read = docs.filter((d) => d !== null);
   const newest = new Map<string, number>();
-  for (const { id, spec } of docs) {
+  for (const { id, spec } of read) {
     if (spec && id > (newest.get(spec) ?? 0)) newest.set(spec, id);
   }
-  return docs.filter(({ id, spec }) => !spec || newest.get(spec) === id).map(({ doc }) => doc);
+  return read.filter(({ id, spec }) => !spec || newest.get(spec) === id).map(({ doc }) => doc);
 }
 
 /** What `GET /projects/:key/documents/:id` says about a Doc that decides how it is updated. */
@@ -76,7 +103,7 @@ interface DocumentState {
 }
 
 /** The issue key a factory spec Doc is marked with, or null for any other Doc. */
-function specKey(doc: DocumentState): string | null {
+function specKey(doc: Pick<DocumentState, "metadata">): string | null {
   const key = doc.metadata?.[SPEC_MARK];
   return typeof key === "string" ? key : null;
 }
