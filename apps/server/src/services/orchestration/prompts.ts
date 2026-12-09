@@ -102,6 +102,7 @@ const TRACKER_NAMES: Record<TrackerKind, string> = {
 /**
  * The PM prompt for its project's issue tracker (CDEN-37): GitHub Issues keep the wording PMs
  * always had; another tracker is named ("its issues in itsaplan"); without one there is no triage.
+ * itsaplan, the tracker that nests issues, also gets `plan_epic` and when to call it (CDEN-188).
  */
 function pmPrompt(tracker: Project["tracker"]): string {
   const ISSUE_TOOLS = "`list_issues`, `get_issue`, `triage_issue`, `report_triage`, `create_issue`";
@@ -114,6 +115,10 @@ function pmPrompt(tracker: Project["tracker"]): string {
     const name = TRACKER_NAMES[tracker.kind];
     triage = `You triage its issues in ${name}, `;
     issueTools = `- Issues (${name}): ${ISSUE_TOOLS}. Pull requests: \`get_pr_status\`.`;
+    if (tracker.kind === "itsaplan") {
+      issueTools = `- Issues (${name}): ${ISSUE_TOOLS}, \`plan_epic\`. Pull requests: \`get_pr_status\`.
+- Breakdowns: for an epic with no children, or a leaf too big to build in one go, call \`plan_epic\` without \`children\` to read the issue first, then with the children you propose. When the inbox asks for changes, read it again and propose the revised children. A proposal waits in the inbox for the user's approval (a dark factory approves it at once); nothing is created in ${name} before that.`;
+    }
   } else {
     triage = "You ";
     issueTools = "- Pull requests: `get_pr_status`. The project has no issue tracker.";
