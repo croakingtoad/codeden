@@ -52,6 +52,8 @@ export function takenIn(loop: FactoryLoop, issue: GithubIssue): boolean {
   return issue.labels.includes(FACTORY_LABEL) || opened >= since;
 }
 
+const DELEGATED_NOTE = "Delegated to CodeDen by an author who isn't trusted";
+
 /**
  * Whether someone delegated the issue to the account CodeDen uses on the tracker (FR-F1). Only
  * trackers with delegates set it; a GitHub issue never is.
@@ -111,6 +113,8 @@ export async function intakeIssues(
       source: "issue",
       stage: ok || delegated ? "candidate" : "ignored",
       trust: ok ? "trusted" : delegated ? "admitted" : "untrusted",
+      admittedBy: !ok && delegated ? "delegation" : null,
+      note: !ok && delegated ? DELEGATED_NOTE : null,
       author: issue.author,
       issue: {
         number: issue.number,
@@ -141,7 +145,7 @@ export async function intakeIssues(
     const letIn = isTrustedAuthor(item.author, trusted)
       ? { trust: "trusted" as const, note: `@${item.author} is now a trusted author` }
       : delegatedTo(current, viewer)
-        ? { trust: "admitted" as const, note: "Delegated to CodeDen" }
+        ? { trust: "admitted" as const, note: DELEGATED_NOTE }
         : null;
     if (!letIn) continue;
     if (current && isEpic(current)) {
@@ -152,6 +156,7 @@ export async function intakeIssues(
       ...i,
       stage: "candidate",
       trust: letIn.trust,
+      admittedBy: letIn.trust === "admitted" ? "delegation" : null,
       reason: null,
       note: letIn.note,
     }));
@@ -239,10 +244,18 @@ export async function announceType(
       [
         `**CodeDen software factory**: classified as a **${type}** (${why[classification.by]}). ${classification.rationale}`,
         "",
-        `Next: ${NEXT_STEPS[type]}.${item.trust === "admitted" ? " This issue was let in by hand, so a person merges the result." : ""}`,
+        `Next: ${NEXT_STEPS[type]}.${admittedLine(item)}`,
       ].join("\n"),
     )
     .catch((error: unknown) => ctx.log?.(`factory: comment: ${errorMessage(error)}`));
+}
+
+/** Why a person merges an admitted item's result, for the comment on its issue. */
+function admittedLine(item: FactoryItem): string {
+  if (item.trust !== "admitted") return "";
+  return item.admittedBy === "delegation"
+    ? " It was delegated to CodeDen by an author who isn't trusted, so a person merges the result."
+    : " This issue was let in by hand, so a person merges the result.";
 }
 
 /** Items without an issue (from before 0.6) get one, so all work is traceable in the tracker. */

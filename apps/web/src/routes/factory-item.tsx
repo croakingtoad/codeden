@@ -179,7 +179,9 @@ export function FactoryItemPage({ projectId, itemId }: { projectId: string; item
                 <span>
                   {item.trust === "untrusted"
                     ? `@${item.author ?? "unknown"} is not a trusted author, so the factory ignores this issue. Let it in only if you want it done; a person then merges the result.`
-                    : `Let in by ${item.admittedBy === "pm" ? "the PM" : "you"} from an untrusted author: it is never merged automatically.`}
+                    : item.admittedBy === "delegation"
+                      ? "Delegated to CodeDen by an author who isn't trusted: it is never merged automatically."
+                      : `Let in by ${item.admittedBy === "pm" ? "the PM" : "you"} from an untrusted author: it is never merged automatically.`}
                 </span>
               </div>
             )}

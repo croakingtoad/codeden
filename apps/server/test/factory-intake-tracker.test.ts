@@ -95,9 +95,13 @@ describe("factory intake on an itsaplan project (CDEN-48)", () => {
     );
     await enable();
     await tick();
-    expect(byIssue(old.number)).toMatchObject({ trust: "admitted" });
+    expect(byIssue(old.number)).toMatchObject({ trust: "admitted", admittedBy: "delegation" });
     expect(byIssue(old.number).stage).not.toBe("ignored");
     expect(byIssue(elsewhere.number)).toBeUndefined();
+    // CDEN-278: it was delegated, not let in by hand.
+    const said = env.gh.comments.map((c) => c.body).join("\n");
+    expect(said).toContain("delegated to CodeDen by an author who isn't trusted");
+    expect(said).not.toContain("let in by hand");
   });
 
   it("lets in an ignored issue once it is delegated to CodeDen", async () => {
@@ -108,7 +112,13 @@ describe("factory intake on an itsaplan project (CDEN-48)", () => {
     expect(byIssue(issue.number).stage).toBe("ignored");
     issue.delegate = "CodeDen";
     await tick();
-    expect(byIssue(issue.number)).toMatchObject({ trust: "admitted", reason: null });
+    expect(byIssue(issue.number)).toMatchObject({
+      trust: "admitted",
+      admittedBy: "delegation",
+      reason: null,
+    });
+    const said = env.gh.comments.map((c) => c.body).join("\n");
+    expect(said).toContain("delegated to CodeDen by an author who isn't trusted");
     expect(byIssue(issue.number).stage).not.toBe("ignored");
   });
 });

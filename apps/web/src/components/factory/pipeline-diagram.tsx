@@ -67,7 +67,7 @@ function Chip({
   const hint = [
     w.title,
     held ? `Held back: ${held}` : queued ? "Waiting for a free agent" : null,
-    w.trust === "admitted" ? "Let in by hand: a person merges it" : null,
+    w.trust === "admitted" ? "From an untrusted author: a person merges it" : null,
     w.attempts > 0 ? `Revise round ${w.attempts}` : null,
     w.note,
     sessionId ? "Click to open the agent's session" : "Click to open the item",

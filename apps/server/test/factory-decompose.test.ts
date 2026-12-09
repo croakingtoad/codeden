@@ -246,7 +246,7 @@ describe("the trust gate on epics (CDEN-291)", () => {
     expect(listed[0]).toMatchObject({
       stage: "split",
       trust: "admitted",
-      note: "Delegated to CodeDen",
+      note: "Delegated to CodeDen by an author who isn't trusted",
       type: null,
       classification: null,
     });

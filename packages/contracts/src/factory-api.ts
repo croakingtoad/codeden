@@ -233,8 +233,11 @@ export const FactoryItem = z.object({
   trust: WorkTrust.default("trusted"),
   /** GitHub login of the issue's author, when it came from an issue. */
   author: z.string().nullable().default(null),
-  /** Who let an untrusted issue in. */
-  admittedBy: z.enum(["user", "pm"]).nullable().default(null),
+  /**
+   * Who let an untrusted issue in: a person (`user`), the PM (`pm`), or nobody by hand, because
+   * the issue was delegated to CodeDen on the tracker (`delegation`, FR-F1).
+   */
+  admittedBy: z.enum(["user", "pm", "delegation"]).nullable().default(null),
   /** The bug's reproduction or the feature's analysis, once the builder reported it. */
   investigation: Investigation.nullable().default(null),
   /**
