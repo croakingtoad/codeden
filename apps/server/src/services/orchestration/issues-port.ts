@@ -7,7 +7,7 @@ import {
   type TriageIssueResult,
   trackerOptions,
 } from "@codeden/contracts";
-import { conflict } from "../errors";
+import { badRequest, conflict } from "../errors";
 import type { GithubStore } from "../github/store";
 import { issueRef } from "../trackers/refs";
 import type { TrackerRegistry } from "../trackers/registry";
@@ -58,6 +58,13 @@ export class TrackerIssuesPort implements IssuesPort {
   ): Promise<TriageIssueResult> {
     const req = TriageIssueRequest.parse(triage);
     const tracker = this.tracker(project);
+    // A tracker that links issues needs the original, or the duplicate is canceled unlinked.
+    if (req.decision === "duplicate" && !req.duplicateOf && tracker.link) {
+      throw badRequest(
+        "A duplicate needs duplicateOf: the number of the issue it repeats",
+        "duplicate_without_original",
+      );
+    }
     const ref = this.ref(project, number);
     if (tracker.capabilities.labels && (req.labels.length > 0 || req.removeLabels.length > 0)) {
       // A project set to skip missing labels (FR-F1) gets none created, as in the factory port.

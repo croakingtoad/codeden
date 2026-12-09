@@ -172,6 +172,23 @@ describe("triage moves (FR-W1)", () => {
     });
   });
 
+  it("duplicate with no duplicateOf is refused and leaves the issue untouched", async () => {
+    const env = setup();
+    const copy = env.seed("Copy", "backlog");
+    await expect(
+      env.port.triageIssue(project, copy.number, {
+        decision: "duplicate",
+        labels: ["duplicate"],
+        comment: "Same as another one",
+      }),
+    ).rejects.toMatchObject({ status: 400, code: "duplicate_without_original" });
+    const issue = await env.tracker.getIssue(project, copy);
+    expect(env.state(copy)).toBe("backlog");
+    expect(issue.recentComments).toEqual([]);
+    expect(issue.labels).toEqual([]);
+    expect(issue.links ?? []).toEqual([]);
+  });
+
   it("GitHub Issues keeps today's behaviour: only `close` closes, by the decision", async () => {
     const env = setup({ columns: false });
     const ready = env.seed("Ready");
