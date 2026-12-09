@@ -19,6 +19,7 @@ import { ItsaplanRateLimitError } from "./client";
 import { endedAnswer, milestones, type RunWork, requestSeen, runMarker, runWork } from "./progress";
 import {
   agentProject,
+  agentProjects,
   clearFailures,
   countFailure,
   failureWeight,
@@ -235,18 +236,10 @@ export class ItsaplanRunDispatch {
   }
 
   private async dispatch(run: ItsaplanClaimedRun): Promise<void> {
-    const agentProjects = this.deps
-      .projects()
-      .filter(
-        (p) =>
-          p.archivedAt === null &&
-          p.tracker?.kind === "itsaplan" &&
-          p.tracker.baseUrl === run.baseUrl &&
-          p.tracker.identity.itsaplanUserId === run.agentUserId,
-      );
+    const mapped = agentProjects(this.deps.projects(), run);
     // No project maps this agent any more: nothing can report for it until one does.
-    if (agentProjects.length === 0) return;
-    const route = this.route(run, agentProjects);
+    if (mapped.length === 0) return;
+    const route = this.route(run, mapped);
     if (typeof route === "string") return this.unplaced(run, route);
     const issue = run.issueIdentifier ? issueOf(run.issueIdentifier) : null;
     if (!route.project || !issue) return this.request(run, route, null);
