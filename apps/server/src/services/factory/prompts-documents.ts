@@ -8,10 +8,26 @@ import type { LinkedDocument } from "../trackers/types";
 export const BRIEF_DOCUMENTS_CAP = 24_000;
 
 /**
- * The documents linked to the issue and its ancestors (PRD, spec, ADRs), beside the vision.
- * Empty when there are none, so a tracker without documents (GitHub) keeps its brief.
+ * A brief's linked documents, or `{ unread: true }` when reading them failed (tracker down, Docs
+ * off, a key without document read access): the builder still starts, and its brief says so.
  */
-export function documentsBlock(docs: readonly LinkedDocument[]): string {
+export type BriefDocuments = readonly LinkedDocument[] | { readonly unread: true };
+
+/** The item's note while it builds without them, where people watching the factory look. */
+export const DOCUMENTS_UNREAD_NOTE =
+  "Building without its linked documents: they could not be read";
+
+/** The brief's line when the linked documents could not be read, so the gap reaches a person. */
+export const DOCUMENTS_UNREAD_LINE =
+  "**Linked documents**: the documents linked to this issue (PRD, spec) could not be read, so none are included here. Build from the issue and the vision, and say in your pull request that the linked documents were missing so a person can check the work against them.";
+
+/**
+ * The documents linked to the issue and its ancestors (PRD, spec, ADRs), beside the vision.
+ * Empty when there are none, so a tracker without documents (GitHub) keeps its brief; a line
+ * saying they are missing when they could not be read.
+ */
+export function documentsBlock(docs: BriefDocuments): string {
+  if ("unread" in docs) return DOCUMENTS_UNREAD_LINE;
   if (docs.length === 0) return "";
   let left = BRIEF_DOCUMENTS_CAP;
   const parts = docs.map((doc) => {

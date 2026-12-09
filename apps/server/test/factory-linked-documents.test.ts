@@ -1,5 +1,9 @@
 import type { FactoryItem } from "@codeden/contracts";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  DOCUMENTS_UNREAD_LINE,
+  DOCUMENTS_UNREAD_NOTE,
+} from "../src/services/factory/prompts-documents";
 import { MemorySecretStore } from "../src/services/secrets";
 import { ItsaplanTracker } from "../src/services/trackers/itsaplan/tracker";
 import type { LinkedDocument, TrackerDocument } from "../src/services/trackers/types";
@@ -117,6 +121,9 @@ describe("linked documents in builder briefs (CDEN-45)", () => {
     const item = byIssue(feat.number);
     expect(item.stage).toBe("building");
     expect(brief(item)).not.toContain("<documents>");
+    // CDEN-176: the gap is said where people look, not only in the server log.
+    expect(brief(item)).toContain(DOCUMENTS_UNREAD_LINE);
+    expect(item.note).toBe(DOCUMENTS_UNREAD_NOTE);
   });
 
   it("posts the spec as a linked document and links it from the comment", async () => {
