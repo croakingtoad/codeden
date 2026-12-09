@@ -132,7 +132,7 @@ export function issueInitiatives(issues: readonly GithubIssue[]): { id: string; 
     );
 }
 
-/** Blocked while any blocker is listed; the keys are the tracker's own. */
+/** Blocked while any blocker is listed (the server lists only open ones); the tracker's keys. */
 export function blockedBy(issue: GithubIssue): string[] {
   return issue.blockedBy ?? [];
 }
