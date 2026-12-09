@@ -108,7 +108,7 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     ]);
   });
 
-  it("fails the update of a locked spec Doc without posting another (CDEN-180)", async () => {
+  it("leaves a locked spec Doc as it is and posts the revision as a new spec Doc (CDEN-197)", async () => {
     const fake = new FakeItsaplan();
     const tracker = adapter(fake);
     const project = itsaplanProject(fake);
@@ -119,10 +119,89 @@ describe("itsaplan linked documents (CDEN-45)", () => {
     old.metadata = { codedenSpec: ref.key };
     old.locked = true;
 
+    const posted = await tracker.attachDocument(project, ref, { title, content: "v2", spec: true });
+
+    expect(old).toMatchObject({ content: "v1", version: 1 });
+    const created = fake.documents.at(-1);
+    expect(created).toMatchObject({
+      content: "v2",
+      issueIds: [leaf.id],
+      metadata: { codedenSpec: ref.key },
+    });
+    expect(posted.url).toMatch(new RegExp(`/docs/${created?.id}$`));
+    // The superseded spec no longer reaches a brief.
+    expect(await tracker.linkedDocuments(project, ref)).toEqual([
+      expect.objectContaining({ content: "v2" }),
+    ]);
+
+    // The next revision updates the new spec Doc, not the locked one, and posts no third.
+    await tracker.attachDocument(project, ref, { title, content: "v3", spec: true });
+    expect(fake.documents).toHaveLength(2);
+    expect(created).toMatchObject({ content: "v3", version: 2 });
+    expect(old).toMatchObject({ content: "v1", version: 1 });
+  });
+
+  it("re-reads a spec Doc edited between its read and its update, and updates it (CDEN-197)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const title = `Spec: ${ref.key} Leaf`;
+    const spec = fake.addDocument(title, "v1", [leaf.id]);
+    spec.metadata = { codedenSpec: ref.key };
+    let edits = 0;
+    fake.beforeDocumentPatch = (d) => {
+      if (edits++ === 0) d.version += 1; // A person saves it first, once.
+    };
+
+    const posted = await tracker.attachDocument(project, ref, { title, content: "v2", spec: true });
+
+    expect(edits).toBe(2);
+    expect(fake.documents).toEqual([spec]);
+    expect(spec).toMatchObject({ content: "v2", version: 3 });
+    expect(posted.url).toMatch(new RegExp(`/docs/${spec.id}$`));
+  });
+
+  it("posts a new spec Doc when the old one changes under every update (CDEN-197)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const title = `Spec: ${ref.key} Leaf`;
+    const old = fake.addDocument(title, "v1", [leaf.id]);
+    old.metadata = { codedenSpec: ref.key };
+    fake.beforeDocumentPatch = (d) => {
+      if (d.id === old.id) d.version += 1;
+    };
+
+    await tracker.attachDocument(project, ref, { title, content: "v2", spec: true });
+
+    expect(old.content).toBe("v1");
+    expect(fake.documents).toHaveLength(2);
+    expect(await tracker.linkedDocuments(project, ref)).toEqual([
+      expect.objectContaining({ content: "v2" }),
+    ]);
+  });
+
+  it("still fails on a Doc error other than a conflict (CDEN-197)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const leaf = fake.addIssue({ title: "Leaf" });
+    const ref = { number: leaf.sequenceNumber, key: `${fake.projectKey}-${leaf.sequenceNumber}` };
+    const title = `Spec: ${ref.key} Leaf`;
+    const old = fake.addDocument(title, "v1", [leaf.id]);
+    old.metadata = { codedenSpec: ref.key };
+    fake.beforeDocumentPatch = () => {
+      throw new Error("network down");
+    };
+
     await expect(
       tracker.attachDocument(project, ref, { title, content: "v2", spec: true }),
     ).rejects.toThrow();
-    expect(fake.documents).toEqual([expect.objectContaining({ content: "v1", version: 1 })]);
+    expect(fake.documents).toEqual([old]);
   });
 
   it("leaves a person's Doc with a spec-like title alone and attaches its own (CDEN-195)", async () => {
