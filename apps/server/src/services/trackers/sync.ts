@@ -1,10 +1,10 @@
-import type {
-  GithubIssue,
-  GithubNewComment,
-  GithubSyncStatus,
-  NewEvent,
-  Project,
-  TrackerIssue,
+import {
+  type GithubIssue,
+  type GithubNewComment,
+  type GithubSyncStatus,
+  type NewEvent,
+  type Project,
+  type TrackerIssue,
   TrackerKind,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
@@ -190,6 +190,8 @@ export class TrackerSync {
 
   private tick(): void {
     if (!this.timer) return; // stopped (the database may be closed)
+    // The last project on a tracker may have stopped syncing (CDEN-272): no sync drops its state.
+    for (const kind of TrackerKind.options) this.deps.trackers.get(kind)?.forgetUnused?.();
     const now = this.now();
     for (const project of this.own()) {
       const schedule = this.schedule(project.id);
