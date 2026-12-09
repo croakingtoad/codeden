@@ -303,8 +303,7 @@ describe("one issue's event moves run in order (NFR-5, CDEN-138)", () => {
     return open;
   }
 
-  const queued = (env: ReturnType<typeof setup>) =>
-    (env.moves as unknown as { queues: Map<string, unknown> }).queues.size;
+  const queued = (env: ReturnType<typeof setup>) => env.moves.pendingIssues();
 
   it("a start and a give-up arriving back to back end given up, with the give-up comment", async () => {
     const env = setup();
@@ -364,7 +363,7 @@ describe("one issue's event moves run in order (NFR-5, CDEN-138)", () => {
     await settle();
     expect(logged).toEqual(["tracker status move (factory.item.updated): tracker down"]);
     expect(env.state(ref)).toBe("started");
-    expect((moves as unknown as { queues: Map<string, unknown> }).queues.size).toBe(0);
+    expect(moves.pendingIssues()).toBe(0);
   });
 });
 
