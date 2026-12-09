@@ -347,6 +347,57 @@ describe("ItsaplanRunDispatch", () => {
       expect(status(22)).toBe("finished");
     });
 
+    describe("when the project is unmapped after the hand-over (CDEN-183)", () => {
+      /** The agent still serves the project, but it is mapped to another itsaplan project now. */
+      const remap = () => {
+        const base = projects[0] as Project & { tracker: { kind: "itsaplan" } };
+        projects = [{ ...base, tracker: { ...base.tracker, projectKey: "OTHER" } } as Project];
+      };
+
+      it("does not fail a handed run, and reports it as worked on", async () => {
+        failNext.move = 1;
+        const issue = fake.addIssue({ title: "Fix the login" });
+        await claimAndDispatch({
+          id: 24,
+          trigger: "delegation",
+          issueIdentifier: `${fake.projectKey}-${issue.sequenceNumber}`,
+        });
+        expect(status(24)).toBe("handed");
+
+        remap();
+        await dispatch.tick();
+        expect(fake.runResults).toEqual([]);
+        expect(status(24)).toBe("dispatched");
+        expect(starts).toHaveLength(1);
+        // The move needs the mapping: it is skipped, not tried against another project.
+        expect(columnState(issue.sequenceNumber)).toBe("backlog");
+      });
+
+      it("reports a replied epic's answer, not a mapping failure", async () => {
+        failNext.finishRun = 1;
+        const parent = fake.addIssue({ title: "Epic" });
+        const child = fake.addIssue({ title: "Part" });
+        fake.touch(child.id, (i) => {
+          i.parentId = parent.id;
+        });
+        await claimAndDispatch({
+          id: 25,
+          trigger: "delegation",
+          issueIdentifier: `${fake.projectKey}-${parent.sequenceNumber}`,
+        });
+        expect(status(25)).toBe("replied");
+
+        remap();
+        await dispatch.tick();
+        expect(fake.runResults).toEqual([
+          expect.objectContaining({ runId: 25, status: "success" }),
+        ]);
+        expect(String(fake.runResults[0]?.output)).toContain("can't decompose an epic yet");
+        expect(comments(parent.id)).toHaveLength(1);
+        expect(status(25)).toBe("finished");
+      });
+    });
+
     it("reports an unmapped project's failure later, with nothing else done", async () => {
       failNext.finishRun = 1;
       await claimAndDispatch({ id: 23, trigger: "delegation", issueIdentifier: "OTHER-3" });

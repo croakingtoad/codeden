@@ -240,7 +240,7 @@ export class ItsaplanRunDispatch {
     // No project maps this agent any more: nothing can report for it until one does.
     if (mapped.length === 0) return;
     const route = this.route(run, mapped);
-    if (typeof route === "string") return this.finish(run, failed(route));
+    if (typeof route === "string") return this.unplaced(run, route);
     const issue = run.issueIdentifier ? issueOf(run.issueIdentifier) : null;
     if (!route.project || !issue) return this.request(run, route, null);
     const project = route.project;
@@ -248,7 +248,7 @@ export class ItsaplanRunDispatch {
     if (run.trigger === "mention") return this.request(run, route, ref.key, MENTION);
     if (!WORK_TRIGGERS.has(run.trigger)) return this.request(run, route, ref.key);
 
-    const epicReply = `${ref.key} has subtasks, so it is an epic. CodeDen can't decompose an epic yet: delegate its subtasks one by one instead.`;
+    const epicReply = epicReplyFor(ref.key);
     if (run.status === "replied") return this.finish(run, { status: "success", output: epicReply });
     if (run.status === "pending") await this.handOver(run, project, ref, epicReply);
     // `replied` now if it was an epic; else handed over, so only the move is left.
@@ -259,6 +259,23 @@ export class ItsaplanRunDispatch {
       onlyFrom: ["backlog", "unstarted"],
     });
     this.setStatus(run, "dispatched");
+  }
+
+  /**
+   * A run CodeDen can't place. Before its hand-over that is its result, as failed. After it, its
+   * project was unmapped between ticks (CDEN-183) while its work is done or under way, so it is
+   * not failed: an epic's reply is reported; a handed run skips the move to started (which needs
+   * the mapping) and is worked on, kept leased and finished by its work, or reported lost.
+   */
+  private async unplaced(run: ItsaplanClaimedRun, why: string): Promise<void> {
+    if (run.status === "replied" && run.issueIdentifier) {
+      return this.finish(run, { status: "success", output: epicReplyFor(run.issueIdentifier) });
+    }
+    if (run.status === "handed") {
+      this.deps.log?.(`itsaplan: run ${run.runId}: not moved to started: ${why}`);
+      return this.setStatus(run, "dispatched");
+    }
+    return this.finish(run, failed(why));
   }
 
   /** The one side effect of a delegated issue: the epic reply, or a session / factory item. */
@@ -387,6 +404,9 @@ const REQUEST = (key: string) =>
   `This run is about ${key}: answer there with comment_on_issue when there is something to say.`;
 const MENTION = (key: string) =>
   `You were mentioned on ${key}: answer in a comment on it (comment_on_issue; as the orchestrator, have the project's PM post it), and act on it if it asks for work.`;
+
+const epicReplyFor = (key: string) =>
+  `${key} has subtasks, so it is an epic. CodeDen can't decompose an epic yet: delegate its subtasks one by one instead.`;
 
 /** The run's instructions and task, as itsaplan framed them, for the actor's message. */
 function framed(run: ItsaplanClaimedRun): { text: string } {
