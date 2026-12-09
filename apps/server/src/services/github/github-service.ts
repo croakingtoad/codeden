@@ -135,9 +135,7 @@ export class GithubService {
           projects: () => deps.projects.list(),
           storedIssue: (projectId, number) => this.data.issue(projectId, number),
           storedIssueById: (projectId, externalId) =>
-            this.data
-              .issues(projectId, "open", Number.MAX_SAFE_INTEGER)
-              .find((issue) => issue.externalId === externalId),
+            this.data.openIssueByExternalId(projectId, externalId),
           openIssues: (projectId) => this.data.issues(projectId, "open", Number.MAX_SAFE_INTEGER),
           timeZone: deps.itsaplanTimeZone,
           log: deps.log,

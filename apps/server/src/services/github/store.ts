@@ -113,6 +113,25 @@ export class GithubStore {
       : { ...issue, issueLinks: this.links(projectId, row.key) };
   }
 
+  /**
+   * The open issue with this tracker id, read as `issue` reads it, links included, so a deletion
+   * found by id diffs only its state (CDEN-282).
+   */
+  openIssueByExternalId(projectId: string, externalId: string): GithubIssue | undefined {
+    const row = this.db
+      .select({ number: trackerIssues.number })
+      .from(trackerIssues)
+      .where(
+        and(
+          eq(trackerIssues.projectId, projectId),
+          eq(trackerIssues.externalId, externalId),
+          eq(trackerIssues.state, "open"),
+        ),
+      )
+      .get();
+    return row ? this.issue(projectId, row.number) : undefined;
+  }
+
   /** The links that touch an issue (`tracker_links`), in stored order. */
   links(projectId: string, key: string): NonNullable<GithubIssue["issueLinks"]> {
     return this.db
