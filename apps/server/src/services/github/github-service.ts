@@ -10,6 +10,7 @@ import {
   type GithubPrDetails,
   type GithubPrDiff,
   type GithubPrsResponse,
+  type GithubSyncStatus,
   type MergePrRequest,
   type MergePrResponse,
   PrMergeState,
@@ -538,6 +539,14 @@ export class GithubService {
     ]);
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) throw failed.reason;
+  }
+
+  /** The sync status `syncNow` answers: the tracker's own for one off the code host (CDEN-146, CDEN-121). */
+  syncStatus(projectId: string): GithubSyncStatus {
+    const project = this.deps.projects.get(projectId);
+    return project.tracker !== null && !trackerOnCodeHost(project.tracker)
+      ? this.trackerSync.status(projectId)
+      : this.sync.status(projectId);
   }
 
   // ------------------------------------------------------------ helpers

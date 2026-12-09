@@ -160,6 +160,19 @@ describe("issues response and sync now for a tracker off the code host (CDEN-121
     expect(res.availability).toEqual({ state: "ready" });
   });
 
+  it("sync now answers the tracker's own sync status for an itsaplan project (CDEN-146)", async () => {
+    signOutOfGithub();
+    fake.addIssue({ title: "Plan issue", author: "ann" });
+    const id = onItsaplan(env.localProject);
+    await env.service.syncNow(id);
+    expect(env.service.syncStatus(id)).toEqual(env.service.trackerSync.status(id));
+    expect(env.service.syncStatus(id).lastSyncAt).not.toBeNull();
+    expect(env.service.sync.status(id).lastSyncAt).toBeNull();
+    // A GitHub project without an itsaplan tracker keeps GitHub's sync status.
+    const gh = env.githubProject.id;
+    expect(env.service.syncStatus(gh)).toEqual(env.service.sync.status(gh));
+  });
+
   it("carries each issue's initiative and filters by it (CDEN-68)", async () => {
     const plan = fake.addIssue({ title: "Plan issue", author: "ann" });
     fake.addIssue({ title: "Loose issue", author: "ann" });
