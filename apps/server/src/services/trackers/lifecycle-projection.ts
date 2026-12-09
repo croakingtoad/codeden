@@ -2,6 +2,7 @@ import type { NewEvent, TrackerIssue, TrackerIssueLink } from "@codeden/contract
 import { and, eq, isNotNull, ne, or } from "drizzle-orm";
 import { trackerIssues, trackerLinks } from "../../db/schema";
 import type { Tx } from "../../events/projection-db";
+import { phaseMap, withPhase } from "../github/phases";
 import { rowToIssue } from "../github/rows";
 
 /**
@@ -170,7 +171,7 @@ export function watchLifecycle(tx: Tx, issue: TrackerIssue): () => NewEvent[] {
         out.push({
           type: "issue.unblocked",
           sessionId: null,
-          payload: { issue: rowToIssue(target), by: key },
+          payload: { issue: current(tx, target), by: key },
         });
       }
     }
@@ -181,12 +182,17 @@ export function watchLifecycle(tx: Tx, issue: TrackerIssue): () => NewEvent[] {
         out.push({
           type: "issue.children_completed",
           sessionId: null,
-          payload: { issue: rowToIssue(parent), by: key },
+          payload: { issue: current(tx, parent), by: key },
         });
       }
     }
     return out;
   };
+}
+
+/** A partner's row as an issue, with its phase as `tracker_phases` lists it now (as `GithubStore` reads it). */
+function current(tx: Tx, r: NonNullable<ReturnType<typeof row>>) {
+  return withPhase(rowToIssue(r), phaseMap(tx, r.projectId, [r]));
 }
 
 function row(tx: Tx, projectId: string, key: string) {

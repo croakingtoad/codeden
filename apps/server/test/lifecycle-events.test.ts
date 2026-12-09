@@ -177,6 +177,62 @@ describe("lifecycle events (CDEN-40)", () => {
     expect(derived()).toEqual(before);
   });
 
+  // CDEN-186: like a read through `GithubStore` (CDEN-158), the derived events carry the cycle's
+  // current name and dates from `tracker_phases`, not the copy stored with the issue's row.
+  it("unblocked and children_completed carry the cycle's current phase", async () => {
+    const cycle = fake.addCycle("Cycle 1", "2026-12-01", "2026-12-14");
+    const gone = fake.addCycle("Cycle 2", "2026-12-15", "2026-12-28");
+    const epic = fake.addIssue({ title: "Epic" });
+    const blocker = fake.addIssue({ title: "Blocker" });
+    const child = fake.addIssue({ title: "Child" });
+    const other = fake.addIssue({ title: "Other epic" });
+    const otherChild = fake.addIssue({ title: "Other child" });
+    fake.touch(epic.id, (i) => (i.cycleId = cycle));
+    fake.touch(child.id, (i) => {
+      i.parentId = epic.id;
+      i.cycleId = cycle;
+    });
+    fake.touch(other.id, (i) => (i.cycleId = gone));
+    fake.touch(otherChild.id, (i) => (i.parentId = other.id));
+    fake.linkIssues(blocker.id, child.id, "blocks");
+    await syncNow();
+    const store = new GithubStore(database.db);
+    const copy = store.phases(projectId()).find((p) => p.id === String(gone));
+    expect(copy?.name).toBe("Cycle 2");
+
+    // The cycle is renamed and re-dated after the issues were stored; Cycle 2 is no longer listed.
+    const renamed = {
+      id: String(cycle),
+      name: "Cycle 1, renamed",
+      startsAt: "2026-12-02T00:00:00.000Z",
+      endsAt: "2026-12-20T00:00:00.000Z",
+    };
+    store.savePhases(projectId(), [renamed]);
+
+    const payload = (type: string, k: string) =>
+      events
+        .listAfter(0, 100_000)
+        .find((e) => e.type === type && (e.payload as { issue: GithubIssue }).issue.key === k)
+        ?.payload as { issue: GithubIssue } | undefined;
+
+    close(blocker.id);
+    await syncNow();
+    expect(payload("issue.unblocked", key(child.sequenceNumber))?.issue.phase).toEqual(renamed);
+
+    close(child.id);
+    await syncNow();
+    expect(payload("issue.children_completed", key(epic.sequenceNumber))?.issue.phase).toEqual(
+      renamed,
+    );
+
+    // A phase that `tracker_phases` doesn't list keeps the row's copy.
+    close(otherChild.id);
+    await syncNow();
+    expect(payload("issue.children_completed", key(other.sequenceNumber))?.issue.phase).toEqual(
+      copy,
+    );
+  });
+
   it("a replay of the log derives the same events, and none twice", async () => {
     const epic = fake.addIssue({ title: "Epic" });
     const blocker = fake.addIssue({ title: "Blocker" });
