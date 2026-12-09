@@ -48,6 +48,8 @@ Node 24+ and pnpm 10 (`corepack enable`).
 | `pnpm db:generate` | Generate a Drizzle migration after editing a table file `apps/server/src/db/schema-*.ts` (`schema.ts` is the barrel that re-exports them). The snapshots must stay one chain (`apps/server/test/migration-chain.test.ts` checks it): if `main` gained a migration since you generated yours, delete your migration's folder after rebasing and run `pnpm db:generate` again so yours sits on top. Don't use `--ignore-conflicts`, which writes a merge snapshot with two parents. To repair a fork that already reached `main`, change only the newer snapshots (their `prevIds`, and add the other branch's entities to `ddl`), never a shipped `migration.sql`, then check that `pnpm db:generate` reports no changes and `pnpm --filter @codeden/server exec drizzle-kit check` passes |
 | `node apps/cli/dist/cli.js --home <dir>` | Run the built CLI (`doctor`, `update`, `stop`, `--port`, `--no-open`). A repository build never switches versions; self-update is tested with the fake registry in `apps/cli/test/support/` |
 
+Agents: run `pnpm typecheck`, `pnpm build`, `pnpm test` and the other commands above in a plain shell (Bash), not inside a memory-capped sandbox such as context-mode's `ctx_execute`. They need more than 2 GiB: `tsc --noEmit` alone peaks near 2.4 GB in `apps/web` and 2.1 GB in `apps/server`, and `pnpm typecheck` runs several packages at once. A command killed for memory (exit 137, SIGKILL) is not a code failure; rerun it in a plain shell before reporting it.
+
 ## Conventions
 
 - **Contracts first.** Any new message, event, entity or setting is added to `packages/contracts` (with JSDoc and a round-trip test) before it is used. Validate at boundaries with the shared schemas.
