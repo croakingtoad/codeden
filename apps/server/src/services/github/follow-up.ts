@@ -120,7 +120,7 @@ export class PrFollowUp {
    * title, commit headlines and the body's closing lines). The code host's own `Fixes #N` links
    * are not this tracker's and are never acted on. An issue already completed (the tracker's own
    * git integration may have linked the PR too) is not completed again, and the comment is
-   * posted once per PR: a recent comment carrying the PR's URL is left alone.
+   * posted once per PR: a recent comment already saying `Resolved by [#N](url)` is left alone.
    */
   private async resolveThroughTracker(
     { project, tracker }: PrIssueTracker,
@@ -164,11 +164,13 @@ export class PrFollowUp {
         return;
       }
     }
-    if (current.recentComments.some((c) => c.body.includes(pr.url))) return;
+    // The marker itself, not the URL: a checklist-still-open comment carries the URL too (CDEN-141).
+    const marker = `Resolved by [#${pr.number}](${pr.url})`;
+    if (current.recentComments.some((c) => c.body.includes(marker))) return;
     await tracker.comment(
       project,
       ref,
-      `Resolved by [#${pr.number}](${pr.url}), merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
+      `${marker}, merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
     );
   }
 
