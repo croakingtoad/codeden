@@ -284,4 +284,29 @@ describe("all-projects automations in a project their template can't run (CDEN-1
     expect((await run(forGithub.id, project.id)).status).toBe("joined");
     expect(start).toHaveBeenCalledTimes(2);
   });
+
+  it("runs a project-specific template automation after its project loses what the template needs (CDEN-152)", async () => {
+    setup();
+    const start = stubStarts();
+    const triage = services.automations.definitions.create({
+      templateId: "issue-triage",
+      projectId: project.id,
+      action: PROMPT,
+      enabled: true,
+    } as CreateAutomationRequest);
+
+    // The project drops its tracker after the automation was made for it.
+    env.store.append([
+      {
+        type: "project.updated",
+        sessionId: null,
+        payload: { project: { ...project, tracker: null } },
+      },
+    ]);
+    expect(services.projects.get(project.id)?.tracker).toBeNull();
+
+    expect((await run(triage.id, project.id)).status).toBe("joined");
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(runsIn(triage.id, project.id).map((r) => r.skipReason)).toEqual([null]);
+  });
 });
