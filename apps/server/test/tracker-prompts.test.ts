@@ -122,4 +122,13 @@ describe("PM prompt per tracker", () => {
     expect(text).not.toContain("triage its");
     expect(text).not.toContain("{{");
   });
+
+  it("tells only the itsaplan PM when to break an issue down with plan_epic (CDEN-188)", () => {
+    const text = codedenSystemPrompt(pm, { kind: "github", tracker: ITSAPLAN });
+    expect(text).toContain("`create_issue`, `plan_epic`.");
+    expect(text).toContain("- Breakdowns: for an epic with no children");
+    expect(text).toContain("waits in the inbox for the user's approval");
+    expect(rolePrompt("pm")).not.toContain("plan_epic");
+    expect(rolePrompt("pm", { tracker: null })).not.toContain("plan_epic");
+  });
 });
