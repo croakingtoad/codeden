@@ -90,4 +90,44 @@ describe("itsaplan deletion by id over a real store (CDEN-283)", () => {
     expect(rows.find((i) => i.externalId === String(keep.id))?.state).toBe("open");
     expect(restarted.data.issues(id, "open").map((i) => i.title)).toEqual(["Keep me"]);
   });
+
+  it("closes a linked issue found by id with its links, so only its state changes (CDEN-282)", async () => {
+    const id = env.localProject.id;
+    const project = { ...env.localProject, tracker: itsaplanTracker(fake), updatedAt: ts };
+    env.store.append([{ type: "project.updated", sessionId: null, payload: { project } }]);
+    const blocker = fake.addIssue({ title: "Blocker" });
+    const doomed = fake.addIssue({ title: "Deleted" });
+    fake.linkIssues(blocker.id, doomed.id, "blocks");
+
+    await env.service.trackerSync.syncProject(id);
+    const state = env.service.data.trackerState(id);
+    const { numbers: _, ...older } = JSON.parse(state.cursor ?? "");
+    env.service.data.saveTrackerState(id, {
+      ...state,
+      tracker: "itsaplan",
+      cursor: JSON.stringify(older),
+    });
+    const restarted = restartedService();
+    const before = env.store.listAfter(0).length;
+
+    fake.touch(doomed.id);
+    fake.issues.delete(doomed.id);
+    await restarted.trackerSync.syncProject(id);
+
+    const closed = env.store
+      .listAfter(0)
+      .slice(before)
+      .filter((e) => e.type === "issue.updated")
+      .map(
+        (e) =>
+          e.payload as {
+            issue: { externalId?: string; issueLinks?: unknown[] };
+            changes: string[];
+          },
+      )
+      .find((p) => p.issue.externalId === String(doomed.id));
+    expect(closed?.changes).toContain("state");
+    expect(closed?.changes).not.toContain("links");
+    expect(closed?.issue.issueLinks).toHaveLength(1);
+  });
 });
