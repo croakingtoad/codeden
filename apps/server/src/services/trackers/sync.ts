@@ -12,7 +12,7 @@ import { errorMessage } from "../errors";
 import type { GithubStore } from "../github/store";
 import { diffIssue } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
-import { blockedFirst } from "./lifecycle-projection";
+import { blockedFirst, unblockedNotClosedLater } from "./lifecycle-projection";
 import type { TrackerRegistry } from "./registry";
 import { resetWatch } from "./source";
 import type { IssueTracker } from "./types";
@@ -249,7 +249,11 @@ export class TrackerSync {
       // of an issue can slip in between.
       if (poll.stale()) return;
       if (!poll.baseline) events = silentRefresh(this.deps.store, events);
-      if (events.length > 0) this.deps.events.append(events);
+      if (events.length > 0) {
+        this.deps.events.append(events, undefined, {
+          keepDerived: unblockedNotClosedLater(events),
+        });
+      }
       poll.commit();
       schedule.failures = 0;
       schedule.nextAt = this.now() + interval;

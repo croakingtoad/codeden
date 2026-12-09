@@ -9,6 +9,12 @@ import type { ProjectionReader } from "./reducer/types";
 type Listener = (events: RawEventEnvelope[]) => void;
 
 /**
+ * Whether to store a derived event, given the index in the appended batch of the event it was
+ * derived from. Omitted: every derived event is stored.
+ */
+export type KeepDerived = (derived: NewEvent, sourceIndex: number) => boolean;
+
+/**
  * Append-only event log (§6). `append` writes events, their projections and any derived
  * domain events in one transaction, then notifies subscribers (the UI WebSocket hub) after
  * commit. Listeners must not append synchronously (defer with `queueMicrotask`), so every
@@ -30,11 +36,16 @@ export class EventStore {
 
   /**
    * Append events atomically. `extra` runs inside the same transaction (e.g. to advance a
-   * runner's acked seq), so either everything is stored or nothing is.
+   * runner's acked seq), so either everything is stored or nothing is. `keepDerived` drops
+   * derived events that need the whole batch to judge (CDEN-190).
    */
-  append(newEvents: NewEvent[], extra?: (tx: Tx) => void): RawEventEnvelope[] {
+  append(
+    newEvents: NewEvent[],
+    extra?: (tx: Tx) => void,
+    opts?: { keepDerived?: KeepDerived },
+  ): RawEventEnvelope[] {
     if (newEvents.length === 0 && !extra) return [];
-    return this.transact(() => newEvents, extra);
+    return this.transact(() => newEvents, extra, opts?.keepDerived);
   }
 
   /**
@@ -69,11 +80,17 @@ export class EventStore {
     return () => this.listeners.delete(listener);
   }
 
-  private transact(build: (tx: Tx) => NewEvent[], extra?: (tx: Tx) => void): RawEventEnvelope[] {
+  private transact(
+    build: (tx: Tx) => NewEvent[],
+    extra?: (tx: Tx) => void,
+    keep: KeepDerived = () => true,
+  ): RawEventEnvelope[] {
     const ts = new Date().toISOString();
     const stored = this.db.transaction((tx) => {
       const out: RawEventEnvelope[] = [];
-      for (const event of build(tx)) insertAndProject(tx, event, ts, out);
+      build(tx).forEach((event, i) => {
+        insertAndProject(tx, event, ts, out, (derived) => keep(derived, i));
+      });
       extra?.(tx);
       return out;
     });
@@ -82,7 +99,13 @@ export class EventStore {
   }
 }
 
-function insertAndProject(tx: Tx, event: NewEvent, ts: string, out: RawEventEnvelope[]): void {
+function insertAndProject(
+  tx: Tx,
+  event: NewEvent,
+  ts: string,
+  out: RawEventEnvelope[],
+  keep: (derived: NewEvent) => boolean,
+): void {
   const row = tx
     .insert(events)
     .values({ sessionId: event.sessionId, type: event.type, payload: event.payload, ts })
@@ -90,5 +113,7 @@ function insertAndProject(tx: Tx, event: NewEvent, ts: string, out: RawEventEnve
     .get();
   const envelope = { ...event, seq: row.seq, ts } as EventEnvelope;
   out.push(envelope);
-  for (const derived of applyProjection(tx, envelope)) insertAndProject(tx, derived, ts, out);
+  for (const derived of applyProjection(tx, envelope)) {
+    if (keep(derived)) insertAndProject(tx, derived, ts, out, keep);
+  }
 }
