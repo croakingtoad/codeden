@@ -11,6 +11,7 @@ import {
   trackerPhases,
   trackerSyncState,
 } from "../../db/schema";
+import { listPhases, phaseMap, withPhase } from "./phases";
 import { rowToIssue, rowToPr } from "./rows";
 
 export type IssueStateFilter = "open" | "closed" | "all";
@@ -62,7 +63,7 @@ export class GithubStore {
       .limit(limit)
       .all();
     const bySession = this.sessionsByIssue(projectId);
-    const phases = this.phaseMap(projectId, rows);
+    const phases = phaseMap(this.db, projectId, rows);
     return rows.map((r) => withPhase(rowToIssue(r, bySession.get(r.number) ?? []), phases));
   }
 
@@ -105,7 +106,7 @@ export class GithubStore {
     if (!row) return undefined;
     const issue = withPhase(
       rowToIssue(row, this.sessionsByIssue(projectId).get(number) ?? []),
-      this.phaseMap(projectId, [row]),
+      phaseMap(this.db, projectId, [row]),
     );
     // An issue with lifecycle fields carries its links, as its events do, so a diff sees a change.
     return row.blockedBy === null
@@ -150,19 +151,7 @@ export class GithubStore {
 
   /** The project's phases as the tracker last listed them, earliest first. */
   phases(projectId: string): TrackerPhase[] {
-    return this.db
-      .select()
-      .from(trackerPhases)
-      .where(eq(trackerPhases.projectId, projectId))
-      .orderBy(asc(trackerPhases.startsAt), asc(trackerPhases.id))
-      .all()
-      .map((r) => ({ id: r.id, name: r.name, startsAt: r.startsAt, endsAt: r.endsAt }));
-  }
-
-  /** The project's phases by id, read only when one of `rows` names a phase. */
-  private phaseMap(projectId: string, rows: Array<{ phase: TrackerPhase | null }>) {
-    if (!rows.some((r) => r.phase)) return new Map<string, TrackerPhase>();
-    return new Map(this.phases(projectId).map((p) => [p.id, p]));
+    return listPhases(this.db, projectId);
   }
 
   /** Replace the project's phases with the tracker's current list (operational, not an event). */
@@ -271,16 +260,6 @@ export class GithubStore {
     }
     return map;
   }
-}
-
-/**
- * The issue with its phase's current name and dates from `tracker_phases` (CDEN-158): the row's
- * copy is from the issue's last change, so a renamed or moved cycle would read stale. The copy
- * stands when the phase is not listed (not read yet, or no longer listed).
- */
-function withPhase(issue: GithubIssue, phases: Map<string, TrackerPhase>): GithubIssue {
-  const current = issue.phase ? phases.get(issue.phase.id) : undefined;
-  return current ? { ...issue, phase: current } : issue;
 }
 
 /** The rows of the initiative `key` names (`initiativeKey`): its id, or a title for rows without one. */
