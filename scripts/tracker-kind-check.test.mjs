@@ -71,6 +71,29 @@ describe("tracker kind check (FR-S10)", () => {
     expect(siteLines(aliased, ["GITHUB_KIND"]).map((s) => s.line)).toEqual([2]);
   });
 
+  it("follows aliased object imports and namespace imports (CDEN-310)", () => {
+    const aliasedObject = [
+      'import { KINDS as K } from "./k";',
+      "if (t.kind === K.GITHUB) a();",
+      "if (t.kind === K.OTHER) a();",
+    ].join("\n");
+    expect(siteLines(aliasedObject, ["KINDS.GITHUB"]).map((s) => s.line)).toEqual([2]);
+
+    const namespace = [
+      'import * as k from "./k";',
+      "if (t.kind === k.GITHUB_KIND) a();",
+      "if (t.kind === k.OTHER) a();",
+    ].join("\n");
+    expect(siteLines(namespace, ["GITHUB_KIND"]).map((s) => s.line)).toEqual([2]);
+
+    const typeNamespace = [
+      'import type * as k from "./k";',
+      "if (t.kind === k.KINDS.GITHUB) a();",
+      "if (t.kind === k.KINDS.OTHER) a();",
+    ].join("\n");
+    expect(siteLines(typeNamespace, ["KINDS.GITHUB"]).map((s) => s.line)).toEqual([2]);
+  });
+
   it("does not flag github used for anything but a kind", () => {
     const text = [
       'if (repo.includes("github")) a();',
