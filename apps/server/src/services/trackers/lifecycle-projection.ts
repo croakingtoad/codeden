@@ -217,16 +217,16 @@ function openBlockers(tx: Tx, projectId: string, key: string): number {
  * One sync's events in the order to append them (CDEN-165): an issue's events before those of
  * the issues that block it, by the links stored and the links the events carry. `issue.unblocked`
  * reads the blocked issue's row when its blocker's event is projected, so a blocker and its
- * target that both close in one sync now always find the target closed and derive nothing,
- * whatever order the tracker listed them in. The rest keeps its order; a cycle of blocks links
- * keeps the first-listed issue's events after its blockers'. Without blocks links nothing moves.
+ * target that both close in one sync find the target closed and derive nothing, whatever order
+ * the tracker listed them in. The rest keeps its order. A cycle of blocks links can't be put in
+ * that order (the first-listed issue's events stay after its blockers'), so one of its issues
+ * is still open when its blocker closes: `unblockedNotClosedLater` drops that `issue.unblocked`
+ * when the sync appends the batch (CDEN-190). Without blocks links nothing moves.
  */
 export function blockedFirst(
   events: NewEvent[],
   storedLinks: (projectId: string, key: string) => TrackerIssueLink[],
 ): NewEvent[] {
-  const issueOf = (e: NewEvent) =>
-    e.type.startsWith("issue.") ? (e.payload as { issue?: TrackerIssue }).issue : undefined;
   const byKey = new Map<string, NewEvent[]>();
   for (const e of events) {
     const issue = issueOf(e);
@@ -249,6 +249,32 @@ export function blockedFirst(
     else out.push(e);
   }
   return out;
+}
+
+/**
+ * For `EventStore.append` of one sync's batch (CDEN-190): drop an `issue.unblocked` whose target
+ * a later event of the batch closes (it leaves the issue closed). Only a cycle of blocks links
+ * gets there, as `blockedFirst` puts every other target's events first; the rest is kept. A
+ * replay of the log projects the same tables, but re-deriving a cycle's events one at a time
+ * (without the batch) would find the dropped `issue.unblocked` again.
+ */
+export function unblockedNotClosedLater(
+  batch: NewEvent[],
+): (derived: NewEvent, sourceIndex: number) => boolean {
+  const closedAt = new Map<string, number>();
+  batch.forEach((e, i) => {
+    const issue = issueOf(e);
+    if (!issue) return;
+    if (issue.state === "closed") closedAt.set(issue.key, i);
+    else closedAt.delete(issue.key);
+  });
+  return (derived, sourceIndex) =>
+    derived.type !== "issue.unblocked" ||
+    (closedAt.get(issueOf(derived)?.key ?? "") ?? -1) <= sourceIndex;
+}
+
+function issueOf(e: NewEvent): TrackerIssue | undefined {
+  return e.type.startsWith("issue.") ? (e.payload as { issue?: TrackerIssue }).issue : undefined;
 }
 
 /** Issue keys in a stable order (`CDEN-9` before `CDEN-10`). */

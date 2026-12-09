@@ -232,6 +232,57 @@ describe("lifecycle events (CDEN-40)", () => {
     expectReplay();
   });
 
+  // CDEN-190: a ring of blocks links can't be ordered target-first, so the sync drops the
+  // unblocked of an issue a later event of the same batch closes. (The fake refuses a two-issue
+  // cycle, so the ring has three.)
+  const ring = async () => {
+    const a = fake.addIssue({ title: "A" });
+    const b = fake.addIssue({ title: "B" });
+    const c = fake.addIssue({ title: "C" });
+    fake.linkIssues(a.id, b.id, "blocks");
+    fake.linkIssues(b.id, c.id, "blocks");
+    fake.linkIssues(c.id, a.id, "blocks");
+    await syncNow();
+    return [a, b, c] as const;
+  };
+
+  it("derives no unblocked when a blocks cycle closes in one sync", async () => {
+    const [a, b, c] = await ring();
+    close(a.id);
+    close(b.id);
+    close(c.id);
+    await syncNow();
+    expect(derived().sort()).toEqual(
+      [a, b, c].map((i) => ["issue.status_changed", key(i.sequenceNumber), "Done"]).sort(),
+    );
+    // A replay projects the same tables; re-deriving each event alone can't see the batch, so it
+    // finds the dropped unblocked again (production never re-derives: the store keeps the log).
+    const log = events.listAfter(0, 100_000);
+    rebuilt = openDatabase(join(dir, "rebuilt-ring.db"));
+    const replayed = replayDb().transaction((tx) =>
+      log.flatMap((raw) => applyProjection(tx, EventEnvelope.parse(raw))),
+    );
+    expect(replayed.filter((e) => e.type === "issue.unblocked")).toHaveLength(1);
+    for (const i of [a, b, c]) {
+      expect(new GithubStore(replayDb()).issue(projectId(), i.sequenceNumber)).toEqual(
+        new GithubStore(database.db).issue(projectId(), i.sequenceNumber),
+      );
+    }
+  });
+
+  it("still unblocks an open issue of a blocks cycle when part of it closes", async () => {
+    const [a, b, c] = await ring();
+    close(a.id);
+    close(b.id);
+    await syncNow();
+    // C stays open and B, its only blocker, closed: unblocked. B closes in this sync too: not.
+    expect(derived().filter(([t]) => t === "issue.unblocked")).toEqual([
+      ["issue.unblocked", key(c.sequenceNumber), key(b.sequenceNumber)],
+    ]);
+    expect(derived().filter(([t]) => t === "issue.status_changed")).toHaveLength(2);
+    expectReplay();
+  });
+
   // CDEN-191: the blocker's event drops the link, so only the stored links put the target first.
   it("derives no unblocked when a blocker drops its link as the target closes", async () => {
     const a = fake.addIssue({ title: "Blocker" });
