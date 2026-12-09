@@ -75,8 +75,8 @@ const SESSION_MARKER = "<!-- codeden:session=";
 
 /**
  * The PR body: the agent's text, the tracker's closing line (`Fixes #N`) unless the text already
- * closes the issue, `Part of <epic>` for a leaf with a parent (never a closing keyword), and a
- * footer naming the CodeDen session.
+ * closes the issue, `Part of <epic>` for a leaf with a parent (never a closing keyword) unless the
+ * text already says `Part of <epic>`, and a footer naming the CodeDen session.
  */
 export function pullRequestBody(text: string, closing: PrClosing | null, session: Session): string {
   const parts = [text.trim()];
@@ -84,8 +84,9 @@ export function pullRequestBody(text: string, closing: PrClosing | null, session
     const key = closing.ref.key.toUpperCase();
     const closed = closing.tracker.parseClosingRefs(text).some((k) => k.toUpperCase() === key);
     if (!closed) parts.push(closing.tracker.closingKeywordFor(closing.ref));
-    if (closing.parentKey && closing.tracker.capabilities.hierarchy > 0) {
-      parts.push(`Part of ${closing.parentKey}`);
+    const parent = closing.parentKey;
+    if (parent && closing.tracker.capabilities.hierarchy > 0 && !mentionsPartOf(text, parent)) {
+      parts.push(`Part of ${parent}`);
     }
   }
   const label = session.title ? `${session.title} (\`${session.id}\`)` : `\`${session.id}\``;
@@ -93,6 +94,12 @@ export function pullRequestBody(text: string, closing: PrClosing | null, session
     `---\n<sub>Opened by CodeDen session ${label}</sub>\n${SESSION_MARKER}${session.id} -->`,
   );
   return parts.filter(Boolean).join("\n\n");
+}
+
+/** Whether `text` already says `Part of <key>`: any case, any whitespace, the key as a whole word. */
+function mentionsPartOf(text: string, key: string): boolean {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\bpart\\s+of\\s+${escaped}(?![\\w-])`, "i").test(text);
 }
 
 /** git's answer when a push would rewrite the remote branch's history. */

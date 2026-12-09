@@ -128,6 +128,26 @@ describe("create pull request", () => {
       pullRequestBody("Done.", gh, session),
     );
   });
+
+  it("does not repeat 'Part of <epic>' the body already has", () => {
+    const session = { id: "s1", title: null } as never;
+    const closing = { ref: { number: 6, key: "CDEN-6" }, tracker: new TestTracker() };
+    const withParent = { ...closing, parentKey: "CDEN-5" };
+    const own = pullRequestBody("Done.\n\nPart of CDEN-5", withParent, session);
+    expect(own.match(/Part of CDEN-5/g)).toHaveLength(1);
+    const lower = pullRequestBody("Done.\n\npart of cden-5", withParent, session);
+    expect(lower).not.toMatch(/Part of CDEN-5/);
+    // A different epic whose key starts with the parent's does not count.
+    const other = pullRequestBody("Done.\n\nPart of CDEN-50", withParent, session);
+    expect(other).toMatch(/Part of CDEN-5(?!\d)/);
+    const longer = pullRequestBody(
+      "Done.\n\nPart of CDEN-5",
+      { ...closing, parentKey: "CDEN-50" },
+      session,
+    );
+    expect(longer).toContain("Part of CDEN-50");
+    expect(pullRequestBody("Done.", withParent, session)).toContain("Part of CDEN-5");
+  });
 });
 
 describe("attach evidence", () => {
