@@ -119,6 +119,8 @@ export class FakeItsaplan {
     /** A locked Doc refuses edits with 409, as itsaplan does. */
     locked?: boolean;
   }> = [];
+  /** Runs before each Doc PATCH is checked: a test edits the Doc here as a person would (CDEN-197). */
+  beforeDocumentPatch: ((doc: FakeItsaplan["documents"][number]) => void) | null = null;
   /** Every request, `METHOD /path?query`, for tests that count calls. */
   readonly requests: string[] = [];
   private readonly users = new Map<string, FakeUser>();
@@ -397,10 +399,11 @@ export class FakeItsaplan {
       case `GET /projects/${this.projectKey}/documents/:n`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
         const { id, title, content, metadata, version } = d;
-        return { body: { id, title, content, metadata, version } };
+        return { body: { id, title, content, metadata, version, isLocked: d.locked === true } };
       }
       case `PATCH /projects/${this.projectKey}/documents/:n`: {
         const d = this.documents.find((x) => x.id === n) ?? notFound("Document");
+        this.beforeDocumentPatch?.(d);
         if (d.locked || body.version !== d.version) throw new HttpError(409, "Document changed");
         d.title = String(body.title ?? d.title);
         d.content = String(body.content ?? d.content);

@@ -235,18 +235,40 @@ describe("one current spec Doc per issue (CDEN-180)", () => {
     expect(docs.map((d) => d.content).join("\n")).not.toContain("downloads CSV");
   });
 
-  it("logs a failed update and still records the revised analysis", async () => {
+  it("posts a revision of a locked spec Doc as a new Doc, and the next brief carries only it (CDEN-197)", async () => {
     env = createFactoryEnv();
-    const { fake, specs } = withItsaplan();
-    const lock = fake.addDocument.bind(fake);
-    // The spec Doc is locked once posted: the revision's PATCH gets itsaplan's 409.
-    fake.addDocument = (title, content, issueIds, archived) =>
-      Object.assign(lock(title, content, issueIds, archived), {
-        locked: title.startsWith("Spec:"),
-      });
+    const { fake, specs, docs: read } = withItsaplan();
+    const add = fake.addDocument.bind(fake);
+    // A person locks the first spec Doc once it is posted: the revision's PATCH would get a 409.
+    fake.addDocument = (title, content, issueIds, archived) => {
+      const first = title.startsWith("Spec:") && specs().length === 0;
+      return Object.assign(add(title, content, issueIds, archived), { locked: first });
+    };
+    const { res } = await twoRounds();
+    expect(res.recorded).toBe(true);
+    expect(specs()).toEqual([
+      expect.objectContaining({ locked: true, version: 1 }),
+      expect.objectContaining({ content: expect.stringContaining("Export as CSV or JSON") }),
+    ]);
+    const docs = await read();
+    expect(docs.map((d) => d.content).join("\n")).toContain("Export as CSV or JSON");
+    expect(docs.map((d) => d.content).join("\n")).not.toContain("downloads CSV");
+  });
+
+  it("logs a failed spec Doc and still records the revised analysis", async () => {
+    env = createFactoryEnv();
+    const { fake } = withItsaplan();
+    const add = fake.addDocument.bind(fake);
+    // The first spec Doc is locked once posted, and posting another fails.
+    fake.addDocument = (title, content, issueIds, archived) => {
+      const spec = title.startsWith("Spec:");
+      if (spec && fake.documents.some((d) => d.title.startsWith("Spec:"))) {
+        throw new Error("itsaplan unreachable");
+      }
+      return Object.assign(add(title, content, issueIds, archived), { locked: spec });
+    };
     const { res, feat } = await twoRounds();
     expect(res.recorded).toBe(true);
-    expect(specs()).toEqual([expect.objectContaining({ version: 1 })]);
     expect(env.logs.some((l) => l.startsWith("factory: spec document:"))).toBe(true);
     const comment = env.gh.comments.filter((c) => c.number === feat.number).at(-1)?.body ?? "";
     expect(comment).toContain("<details><summary>Spec</summary>\n\nExport as CSV or JSON");
