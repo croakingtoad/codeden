@@ -241,6 +241,18 @@ describe("merged PR follow-up through the tracker (CDEN-35)", () => {
     await env.followUp.handle("pr.merged", pr);
     expect((await env.comments(ref)).filter((c) => c.includes(resolved))).toHaveLength(1);
   });
+
+  it("stays silent when another comment already names the PR's URL (CDEN-141)", async () => {
+    const env = followUpEnv();
+    const tt1 = env.refs[0] as TrackerRef;
+    const pr = { ...mergedPr, closingLines: ["Fixes TT-1"] };
+    // The factory's merge comment (CDEN-295) names the PR without saying "Resolved by".
+    await env.tracker.comment(project, tt1, `Merged [#40](${pr.url}) into main.`);
+
+    await env.followUp.handle("pr.merged", pr);
+    expect((await env.tracker.getIssue(project, tt1)).state).toBe("closed");
+    expect(await env.comments(tt1)).toEqual([`Merged [#40](${pr.url}) into main.`]);
+  });
 });
 
 describe("merged PR follow-up by the tracker's <team>.<key> ref (CDEN-120)", () => {

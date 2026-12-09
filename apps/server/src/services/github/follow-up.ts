@@ -4,7 +4,11 @@ import type { InboxService } from "../inbox-service";
 import { type RunnerDeps, runnerErrorCode, runnerForSession } from "../runner-port";
 import type { SessionRepo } from "../sessions/repo";
 import { type IssueKeys, issueRef } from "../trackers/refs";
-import { checklistStillOpen, type IssueSerializer } from "../trackers/status-moves";
+import {
+  CHECKLIST_STILL_OPEN_MARKER,
+  checklistStillOpen,
+  type IssueSerializer,
+} from "../trackers/status-moves";
 import type { TrackerRef } from "../trackers/types";
 import { TrackerChecklistOpenError } from "../trackers/types";
 import { prClosingText } from "./graphql";
@@ -120,7 +124,9 @@ export class PrFollowUp {
    * title, commit headlines and the body's closing lines). The code host's own `Fixes #N` links
    * are not this tracker's and are never acted on. An issue already completed (the tracker's own
    * git integration may have linked the PR too) is not completed again, and the comment is
-   * posted once per PR: a recent comment already saying `Resolved by [#N](url)` is left alone.
+   * posted once per PR: a recent comment carrying the PR's URL (the factory's merge comment, or an
+   * earlier "Resolved by") is left alone. The checklist-still-open notice names the URL too but does
+   * not count, so "Resolved by" still follows once the checklist is closed (CDEN-141).
    */
   private async resolveThroughTracker(
     { project, tracker }: PrIssueTracker,
@@ -164,13 +170,14 @@ export class PrFollowUp {
         return;
       }
     }
-    // The marker itself, not the URL: a checklist-still-open comment carries the URL too (CDEN-141).
-    const marker = `Resolved by [#${pr.number}](${pr.url})`;
-    if (current.recentComments.some((c) => c.body.includes(marker))) return;
+    // Any comment naming the URL counts, except the checklist-still-open notice (CDEN-141).
+    const named = (body: string) =>
+      body.includes(pr.url) && !body.includes(CHECKLIST_STILL_OPEN_MARKER);
+    if (current.recentComments.some((c) => named(c.body))) return;
     await tracker.comment(
       project,
       ref,
-      `${marker}, merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
+      `Resolved by [#${pr.number}](${pr.url}), merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
     );
   }
 
