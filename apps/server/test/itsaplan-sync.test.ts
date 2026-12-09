@@ -854,6 +854,27 @@ describe("ItsaplanSync: deleted issues (CDEN-105)", () => {
     expect((await run()).issues).toEqual([]);
   });
 
+  it("keeps a watched open issue the full listing leaves out while its read still finds it (CDEN-281)", async () => {
+    const { fake, clock, stored, run } = setupStored();
+    fake.issue(1, { updatedAt: T1 });
+    fake.issue(2, { updatedAt: T1 });
+    await run();
+    const before = stored.get(2);
+
+    // Moved to another project or a listing lag: no 404, so it is no deletion.
+    fake.unlisted.add(2);
+    fake.rev = "2";
+    clock.now += RECONCILE_INTERVAL_MS;
+    fake.calls.length = 0;
+    const result = await run();
+    expect(fake.listCalls().map((q) => q?.updatedFrom)).toContain(undefined);
+    expect(fake.calls.filter((c) => c.path === "/issues/2")).toHaveLength(1);
+    expect(result.issues).toEqual([]);
+    expect(stored.get(2)?.state).toBe("open");
+    expect(stored.get(2)).toEqual(before);
+    expect(JSON.parse(result.cursor ?? "").issueRevs).toEqual({ "1": "0", "2": "0" });
+  });
+
   it.each([
     ["a 5xx", new ServiceError(502, "itsaplan_error", "itsaplan answered 502")],
     [
