@@ -36,7 +36,8 @@ beforeEach(async () => {
   fake = new FakeItsaplan();
   realFetch = globalThis.fetch;
   globalThis.fetch = fakeFetch;
-  env = createGithubEnv({ trackerAvailability: (project) => trackers.availability(project) });
+  // As container.ts wires it (CDEN-136).
+  env = createGithubEnv({ trackerAvailability: (project) => trackers.issuesAvailability(project) });
   await env.secrets.set("itsaplan.token", fake.key);
   const projects = new ProjectService({
     db: env.db.db,
@@ -240,6 +241,15 @@ describe("issues response and sync now for a tracker off the code host (CDEN-121
     expect((await env.service.issuesResponse(id, "open", 100, "Bug")).issues).toEqual([]);
     const caps = env.service.trackers.forProject(env.githubProject)?.capabilities;
     expect(caps?.initiatives ?? false).toBe(false);
+  });
+
+  it("a project saved by a bare key answers without asking itsaplan for its projects (CDEN-136)", async () => {
+    const id = onItsaplan(env.localProject);
+    // Saved by its bare key: GET /tracker would ask itsaplan who else uses it (CDEN-117).
+    expect(itsaplanTracker(fake)).not.toHaveProperty("projectRef");
+    const res = await env.service.issuesResponse(id, "open", 100);
+    expect(res.availability).toEqual({ state: "ready" });
+    expect(fake.requests.filter((r) => /^GET \/projects(\?|$)/.test(r))).toEqual([]);
   });
 
   it("a local folder without a tracker still answers 409 not_a_github_project", async () => {

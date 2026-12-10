@@ -98,7 +98,19 @@ export class ProjectTrackerService {
    * Whether the project's tracker can be used now. Only a tracker saved by a bare itsaplan key
    * sends a request (the project list), to catch a key another team started using (CDEN-117).
    */
-  async availability(project: Project): Promise<TrackerAvailability> {
+  availability(project: Project): Promise<TrackerAvailability> {
+    return this.check(project, true);
+  }
+
+  /**
+   * `availability` for the issues list: the same local checks without the bare-key project-list
+   * request, so the list never waits on itsaplan for data CodeDen already holds (CDEN-136).
+   */
+  issuesAvailability(project: Project): Promise<TrackerAvailability> {
+    return this.check(project, false);
+  }
+
+  private async check(project: Project, sharedKeyCheck: boolean): Promise<TrackerAvailability> {
     const tracker = project.tracker;
     if (!tracker) return { state: "none" };
     if (!this.deps.trackers.get(tracker.kind)) {
@@ -121,7 +133,7 @@ export class ProjectTrackerService {
           `This project's itsaplan URL ${tracker.baseUrl} is not the one connected in Settings → Integrations (${baseUrl})`,
         );
       }
-      if (!tracker.projectRef) {
+      if (sharedKeyCheck && !tracker.projectRef) {
         const refs = await this.sharedKeyRefs(tracker.projectKey);
         if (!Array.isArray(refs)) return refs;
         if (refs.length > 1) {
