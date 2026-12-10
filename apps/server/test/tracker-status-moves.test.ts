@@ -114,6 +114,7 @@ const itemUpdated = (
   ref: TrackerRef,
   stage: string,
   extra: Record<string, unknown> = {},
+  previousStage?: string,
 ): RawEventEnvelope =>
   ({
     type: "factory.item.updated",
@@ -128,6 +129,7 @@ const itemUpdated = (
         issue: { number: ref.number, key: ref.key, url: "https://tracker.test/x" },
         ...extra,
       },
+      previousStage,
     },
   }) as never;
 
@@ -241,13 +243,37 @@ describe("work moves (FR-W1)", () => {
     env.moves.onEvents([failed]);
     await settle();
     // The same item updated again (a note changes): nothing more.
-    env.moves.onEvents([failed]);
+    env.moves.onEvents([
+      itemUpdated(ref, "failed", { reason: "CI failed 3 times", failureKind: "checks" }, "failed"),
+    ]);
     await settle();
     expect(env.state(ref)).toBe("unstarted");
     const said = await env.comments(ref);
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("gave up on this issue");
     expect(said[0]).toContain("CI failed 3 times");
+  });
+
+  it("an update that keeps a given-up stage moves nothing, even after a restart (CDEN-139)", async () => {
+    // A fresh TrackerStatusMoves, as after a restart: it remembers nothing of the item.
+    const env = setup();
+    const ref = env.seed("Failed before the restart", "started");
+    const extra = { reason: "CI failed 3 times", failureKind: "checks" };
+    env.moves.onEvents([itemUpdated(ref, "failed", extra, "failed")]);
+    env.moves.onEvents([itemUpdated(ref, "rejected", { reason: "Dismissed" }, "rejected")]);
+    await settle();
+    expect(env.state(ref)).toBe("started");
+    expect(await env.comments(ref)).toEqual([]);
+  });
+
+  it("a real stage change still gives up, on a fresh instance too (CDEN-139)", async () => {
+    const env = setup();
+    const ref = env.seed("Failing now", "started");
+    const extra = { reason: "CI failed 3 times", failureKind: "checks" };
+    env.moves.onEvents([itemUpdated(ref, "failed", extra, "building")]);
+    await settle();
+    expect(env.state(ref)).toBe("unstarted");
+    expect(await env.comments(ref)).toHaveLength(1);
   });
 
   it("a drop puts a started issue back; an infrastructure failure leaves it started", async () => {

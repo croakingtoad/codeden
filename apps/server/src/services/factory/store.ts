@@ -404,7 +404,11 @@ export class FactoryStore {
       pipelineStep(changed) === pipelineStep(current) ? changed : { ...changed, stepSince: now };
     const next = opts.touch === false ? stepped : { ...stepped, updatedAt: now };
     this.events.append([
-      { type: "factory.item.updated", sessionId: null, payload: { item: next } },
+      {
+        type: "factory.item.updated",
+        sessionId: null,
+        payload: { item: next, previousStage: current.stage },
+      },
     ]);
     this.reads.remember(next);
     return next;
