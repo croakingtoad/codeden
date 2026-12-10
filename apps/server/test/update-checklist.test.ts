@@ -250,6 +250,37 @@ describe("update_checklist (FR-L9)", () => {
       expect(out.text).toContain(`${issue.key} checklist: 1 of 1 done.`);
       expect(doneOnFake(issue)).toEqual([true]);
     });
+
+    it("refuses another issue's real item id on its own issue, and ticks neither (CDEN-166)", async () => {
+      setup();
+      const own = startedIssue(fake, ["mine", "also"]);
+      const other = startedIssue(fake, ["theirs", "too"]);
+      const session = agentSession({
+        number: own.number,
+        key: own.key,
+        url: "https://plan.test/i",
+      });
+      const otherId = firstItemId(other);
+
+      const out = await call({ number: own.number, items: [{ id: otherId }] }, session.id);
+      expect(doneOnFake(other)).toEqual([false, false]);
+      expect(doneOnFake(own)).toEqual([false, false]);
+      expect(out.error).toBe(true);
+      expect(out.text).toContain(`${own.key} has no checklist item ${otherId}`);
+    });
+
+    it("the PM is refused another issue's real item id too (CDEN-166)", async () => {
+      setup();
+      const own = startedIssue(fake, ["works"]);
+      const other = startedIssue(fake, ["theirs"]);
+      const otherId = firstItemId(other);
+
+      const out = await call({ number: own.number, items: [{ id: otherId }] }, "pm-session", "pm");
+      expect(doneOnFake(other)).toEqual([false]);
+      expect(doneOnFake(own)).toEqual([false]);
+      expect(out.error).toBe(true);
+      expect(out.text).toContain(`${own.key} has no checklist item ${otherId}`);
+    });
   });
 
   it("is not offered for a project on GitHub Issues (no checklists)", async () => {
