@@ -90,9 +90,26 @@ interface FollowUpEnv {
   comments: (ref: TrackerRef) => Promise<string[]>;
 }
 
-/** A follow-up over a scripted session and tracker, with TT-1..TT-4 in the projection. */
-function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): FollowUpEnv {
-  const refs = [1, 2, 3, 4].map((n) => tracker.seed(project, { title: `Issue ${n}` }));
+interface FollowUpOptions {
+  /** The project the follow-up and the tracker work in; the module's `project` by default. */
+  project?: Project;
+  /** How many issues to seed into the projection; 4 by default. */
+  seeded?: number;
+}
+
+/**
+ * A follow-up over a scripted session and tracker, with the first `seeded` issues of the tracker
+ * (TT-1..TT-4 by default) seeded in `opts.project` and in the projection.
+ */
+function followUpEnv(
+  tracker = itsaplanLike(),
+  session: Partial<Session> = {},
+  opts: FollowUpOptions = {},
+): FollowUpEnv {
+  const { project: on = project, seeded = 4 } = opts;
+  const refs = Array.from({ length: seeded }, (_, i) =>
+    tracker.seed(on, { title: `Issue ${i + 1}` }),
+  );
   const keys = new Map(refs.map((r) => [r.number, r.key]));
   const statusCalls: string[] = [];
   const setStatus = tracker.setStatus.bind(tracker);
@@ -114,14 +131,14 @@ function followUpEnv(tracker = itsaplanLike(), session: Partial<Session> = {}): 
       find: (id: string) => inbox.get(id),
       put: (item: { id: string }) => inbox.set(item.id, item),
     },
-    issuesOf: () => ({ project, tracker }),
+    issuesOf: () => ({ project: on, tracker }),
     store: {
       issue: (_p: string, n: number) => (keys.has(n) ? { key: keys.get(n) ?? "" } : undefined),
     },
     log: (message: string) => logs.push(message),
   } as never);
   const comments = async (ref: TrackerRef) =>
-    (await tracker.getIssue(project, ref)).recentComments.map((c) => c.body);
+    (await tracker.getIssue(on, ref)).recentComments.map((c) => c.body);
   return { tracker, followUp, refs, statusCalls, logs, comments };
 }
 
@@ -258,35 +275,16 @@ describe("merged PR follow-up through the tracker (CDEN-35)", () => {
 describe("merged PR follow-up by the tracker's <team>.<key> ref (CDEN-120)", () => {
   /**
    * The project with this `projectRef`, an itsaplan-like tracker whose keys are `WEB-n` with
-   * WEB-1 in the projection, and a follow-up over them. WEB differs from the project key (TT)
-   * and from the team, so only the ref's key part, cut at its last dot, names these issues.
+   * WEB-1 in the projection, and a follow-up over them (followUpEnv with one seeded issue).
+   * WEB differs from the project key (TT) and from the team, so only the ref's key part, cut at
+   * its last dot, names these issues.
    */
   function refEnv(projectRef: string) {
     const tracker = project.tracker as Extract<Project["tracker"], { kind: "itsaplan" }>;
     const onRef: Project = { ...project, tracker: { ...tracker, projectRef } };
     const issues = new TestTracker({ capabilities: { nativePrLinking: false }, prefix: "WEB" });
     issues.parseClosingRefs = (text) => parseClosingRefs(text);
-    const synced = issues.seed(onRef, { title: "Issue 1" });
-    const statusCalls: string[] = [];
-    const setStatus = issues.setStatus.bind(issues);
-    issues.setStatus = async (p, ref, status, opts) => {
-      statusCalls.push(`${ref.key} ${status}`);
-      return setStatus(p, ref, status, opts);
-    };
-    const current: Session = { ...sampleSession, id: "s1", status: "running" };
-    const logs: string[] = [];
-    const followUp = new PrFollowUp({
-      repo: {
-        find: () => ({ session: current }),
-        update: (_id: string, fn: (s: Session) => Session) => fn(current),
-      },
-      inbox: { dismissRequestsForSession: () => undefined },
-      issuesOf: () => ({ project: onRef, tracker: issues }),
-      store: {
-        issue: (_p: string, n: number) => (n === synced.number ? { key: synced.key } : undefined),
-      },
-      log: (message: string) => logs.push(message),
-    } as never);
+    const { followUp, statusCalls, logs } = followUpEnv(issues, {}, { project: onRef, seeded: 1 });
     return { onRef, issues, followUp, statusCalls, logs };
   }
 
