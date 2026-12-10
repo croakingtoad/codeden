@@ -7,6 +7,7 @@ import { type Database, openDatabase } from "../src/db/client";
 import { rowToProject } from "../src/db/rows";
 import { projects } from "../src/db/schema";
 import { EventStore } from "../src/events/store";
+import { ServiceError } from "../src/services/errors";
 import { GithubStore } from "../src/services/github/store";
 import { TrackerRegistry } from "../src/services/trackers/registry";
 import { schedule } from "../src/services/trackers/scheduler";
@@ -26,6 +27,7 @@ class FakeTracker implements Pick<IssueTracker, "kind" | "sync" | "newComments">
   readonly issues = new Map<number, TrackerIssue>();
   readonly cursors: TrackerCursor[] = [];
   comments: TrackerComment[] = [];
+  failWith: Error | null = null;
 
   put(number: number, fields: Partial<TrackerIssue>): void {
     this.issues.set(
@@ -54,6 +56,7 @@ class FakeTracker implements Pick<IssueTracker, "kind" | "sync" | "newComments">
 
   async sync(_project: Project, cursor: TrackerCursor) {
     this.cursors.push(cursor);
+    if (this.failWith) throw this.failWith;
     const issues = [...this.issues.values()].filter((i) => !cursor || i.updatedAt > cursor);
     const newest =
       issues
@@ -298,6 +301,48 @@ describe("TrackerSync", () => {
       log.map(({ type, sessionId, payload }) => ({ type, sessionId, payload })) as never,
     );
     expect(stored().map((i) => i.key)).toEqual(["CDEN-1"]);
+  });
+
+  it("skips a round while the itsaplan key is being changed: no lastError, no backoff (CDEN-112)", async () => {
+    let clock = Date.parse(ts);
+    const interval = 1_000;
+    const timed = new TrackerSync({
+      trackers: new TrackerRegistry([tracker as unknown as IssueTracker]),
+      store: new GithubStore(database.db),
+      events: store,
+      projects: () => database.db.select().from(projects).all().map(rowToProject),
+      intervalMs: interval,
+      now: () => clock,
+    });
+    const github = new GithubStore(database.db);
+    github.saveTrackerState("p1", {
+      ...github.trackerState("p1"),
+      tracker: "itsaplan",
+      lastSyncAt: ts,
+      lastError: "earlier failure",
+    });
+    const nextAt = () => Date.parse(timed.status("p1").nextSyncAt ?? "");
+
+    tracker.failWith = new ServiceError(503, "itsaplan_reconnecting", "itsaplan is reconnecting");
+    // Twice in a row: a backoff would double the second wait.
+    for (const _ of [1, 2]) {
+      await expect(timed.syncProject("p1")).rejects.toMatchObject({
+        code: "itsaplan_reconnecting",
+      });
+      expect(timed.status("p1")).toMatchObject({ lastError: "earlier failure", lastSyncAt: ts });
+      expect(nextAt()).toBe(clock + interval);
+      clock += interval;
+    }
+
+    // The key is saved: the next sync works normally.
+    tracker.failWith = null;
+    await timed.syncProject("p1");
+    expect(stored().map((i) => i.key)).toEqual(["CDEN-1"]);
+    expect(timed.status("p1")).toMatchObject({
+      lastError: null,
+      lastSyncAt: new Date(clock).toISOString(),
+    });
+    expect(nextAt()).toBe(clock + interval);
   });
 });
 
