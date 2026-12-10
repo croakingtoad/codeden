@@ -239,8 +239,13 @@ export class ItsaplanConnection {
         if (error instanceof Error) {
           error.message += ` (putting the previous key back failed too: ${errorMessage(restoreError)}; save the key again)`;
           error.cause ??= restoreError;
+          throw error;
         }
-        throw error;
+        // A non-Error can't carry the restore failure, so wrap it (CDEN-322).
+        throw new Error(
+          `Saving the itsaplan key failed: ${errorMessage(error)} (putting the previous key back failed too: ${errorMessage(restoreError)}; save the key again)`,
+          { cause: error },
+        );
       }
       this.deps.onKeyChanged?.();
       throw error;
