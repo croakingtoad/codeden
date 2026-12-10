@@ -8,10 +8,15 @@ import {
   type StartSessionRequestInit,
   type TrackerIssue,
 } from "@codeden/contracts";
+import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Database, openDatabase } from "../src/db/client";
 import { EventStore } from "../src/events/store";
+import { conflictRoutes } from "../src/routes/orchestration";
+import { sessionRoutes } from "../src/routes/sessions";
+import { errorResponse } from "../src/routes/validate";
 import { ArtifactService } from "../src/services/artifacts";
+import type { AppServices } from "../src/services/container";
 import { FACTORY_STARTER } from "../src/services/factory/starter";
 import { InboxService } from "../src/services/inbox-service";
 import { Outbox } from "../src/services/sessions/outbox";
@@ -142,6 +147,48 @@ describe("session starts on epics (FR-L3)", () => {
     await expect(start(9, { startedBy: FACTORY_STARTER })).resolves.toMatchObject({
       status: "started",
     });
+  });
+
+  it("refuses the factory starter from API callers, so they can't skip the epic rule (CDEN-167)", async () => {
+    issue(9, { childCount: 1 });
+    const resolve = vi.fn();
+    const services = {
+      sessions,
+      sessionRepo: repo,
+      orchestration: { conflicts: { resolve, closeReplaced: vi.fn() } },
+    } as unknown as AppServices;
+    const app = new Hono()
+      .route("/api/sessions", sessionRoutes(services, "token"))
+      .route("/api/conflicts", conflictRoutes(services))
+      .onError((error, c) => errorResponse(error, c));
+    const body = {
+      projectId: PROJECT,
+      provider: "fake",
+      purpose: "Build #9",
+      issue: { number: 9, url: "https://plan.example/CDEN-9" },
+      startedBy: FACTORY_STARTER,
+      input: { text: "go" },
+    };
+    const post = (path: string, json: unknown) =>
+      app.request(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(json),
+      });
+
+    const res = await post("/api/sessions", body);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "reserved_starter" } });
+    expect(repo.list({ projectId: PROJECT })).toHaveLength(0);
+
+    // A conflict's replacement start is the client's too.
+    const resolved = await post("/api/conflicts/c1/resolve", {
+      resolution: "force",
+      reason: "go",
+      start: body,
+    });
+    expect(resolved.status).toBe(400);
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it("lets a running session finish when its issue gains children, then treats it as an epic", async () => {

@@ -22,6 +22,7 @@ import {
 import { Hono } from "hono";
 import type { AppServices } from "../services/container";
 import { badRequest, notFound } from "../services/errors";
+import { refuseFactoryStarter } from "../services/factory/starter";
 import { clientItemRecord } from "../services/sessions/client-items";
 import { exportSessionTranscript } from "../services/sessions/transcript-export";
 import { jsonBody, queryOf } from "./validate";
@@ -37,6 +38,8 @@ export function sessionRoutes(s: AppServices, installToken: string) {
       .get("/", queryOf(ListSessionsQuery), (c) => c.json(s.sessionRepo.list(c.req.valid("query"))))
       .post("/", jsonBody(StartSessionRequest), async (c) => {
         const req = c.req.valid("json");
+        // CDEN-167: an API caller may not claim the factory's starter.
+        refuseFactoryStarter(req.startedBy);
         const result = await s.sessions.start(req);
         if (result.status !== "conflict") {
           // A new version of a request that had an open conflict: that conflict is done.

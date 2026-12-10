@@ -10,6 +10,7 @@ import {
 } from "@codeden/contracts";
 import { Hono } from "hono";
 import type { AppServices } from "../services/container";
+import { refuseFactoryStarter } from "../services/factory/starter";
 import { jsonBody, queryOf } from "./validate";
 
 /**
@@ -78,7 +79,10 @@ export function conflictRoutes(s: AppServices) {
   return new Hono()
     .get("/", queryOf(ListConflictsQuery), (c) => c.json(conflicts.list(c.req.valid("query"))))
     .get("/:id", (c) => c.json(conflicts.get(c.req.param("id"))))
-    .post("/:id/resolve", jsonBody(ResolveConflictRequest), async (c) =>
-      c.json(await conflicts.resolve(c.req.param("id"), c.req.valid("json"))),
-    );
+    .post("/:id/resolve", jsonBody(ResolveConflictRequest), async (c) => {
+      const req = c.req.valid("json");
+      // CDEN-167: the replacement start is the client's, like POST /api/sessions.
+      if (req.start) refuseFactoryStarter(req.start.startedBy);
+      return c.json(await conflicts.resolve(c.req.param("id"), req));
+    });
 }
