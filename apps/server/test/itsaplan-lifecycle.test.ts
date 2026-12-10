@@ -167,6 +167,38 @@ describe("itsaplan lifecycle sync (CDEN-39)", () => {
     expect(reason(original.sequenceNumber)).toBeNull();
   });
 
+  it("sees a link or checklist change on an issue closed before it (CDEN-157)", async () => {
+    const fake = new FakeItsaplan();
+    const tracker = adapter(fake);
+    const project = itsaplanProject(fake);
+    const original = fake.addIssue({ title: "Original" });
+    const dupe = fake.addIssue({ title: "Dupe" });
+    const done = fake.addIssue({ title: "Done", columnId: fake.column("completed") });
+    const quiet = fake.addIssue({ title: "Quiet", columnId: fake.column("completed") });
+    fake.touch(dupe.id, (i) => (i.columnId = fake.column("canceled")));
+    const first = await tracker.sync(project, null);
+    const key = (n: number) => `${fake.projectKey}-${n}`;
+    expect(byKey(first.issues, key(dupe.sequenceNumber)).stateReason).toBe("not_planned");
+
+    // Linked and given a checklist after closing: neither moves an `updatedAt`.
+    fake.linkIssues(dupe.id, original.id, "duplicates");
+    fake.addChecklist(done.id, ["one"]);
+    fake.requests.length = 0;
+    const next = await tracker.sync(project, first.cursor);
+    const details = fake.requests.filter((r) => /^GET \/issues\/\d+$/.test(r));
+    expect(details.sort()).toEqual([`GET /issues/${dupe.id}`, `GET /issues/${done.id}`].sort());
+    expect(byKey(next.issues, key(dupe.sequenceNumber)).stateReason).toBe("duplicate");
+    expect(byKey(next.issues, key(done.sequenceNumber)).checklist).toEqual({ done: 0, total: 1 });
+    expect(next.issues.some((i) => i.number === quiet.sequenceNumber)).toBe(false);
+
+    // Seen once: the next board change reads neither again.
+    fake.addChecklist(original.id, ["two"]);
+    fake.requests.length = 0;
+    await tracker.sync(project, next.cursor);
+    const again = fake.requests.filter((r) => /^GET \/issues\/\d+$/.test(r));
+    expect(again).toEqual([`GET /issues/${original.id}`]);
+  });
+
   it("ends a cycle finished early when it was finished, not on its planned end date (CDEN-301)", async () => {
     const fake = new FakeItsaplan();
     const tracker = adapter(fake);

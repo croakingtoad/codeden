@@ -29,8 +29,9 @@ import { Relist } from "./relist";
  * The read half of the itsaplan adapter (FR-I3, plan §5.4), for `TrackerSync`: `sync` and
  * `newComments`. Steady state costs one `GET /sync/rev` per tick (NFR-2); only when the board
  * marker moved does it list the issues updated since the cursor, and read the board once for the
- * open issues' links and checklists: a change to those moves the board marker but not the issue's
- * `updatedAt` (CDEN-39), and one board read costs the same whatever the backlog (CDEN-160). Every
+ * issues' links and checklists, closed ones too (CDEN-157): a change to those moves the board marker
+ * but not the issue's `updatedAt` (CDEN-39), and one board read costs the same whatever the backlog
+ * (CDEN-160). Every
  * changed issue is read whole (`GET /issues/:id`) for its lifecycle fields (FR-L1).
  */
 
@@ -61,6 +62,11 @@ const ItsaplanCursor = z.object({
    * hold `issue:<id>` markers, compared one last time with the markers read now.
    */
   issueRevsFrom: z.literal("board").optional(),
+  /**
+   * Each closed issue still on the board with links or checklists, by id, with its board signature
+   * (CDEN-157); one absent reads "0". Absent in cursors written before: the board's is adopted.
+   */
+  closedRevs: z.record(z.string(), z.string()).optional(),
   /** The number of each watched open issue, by id, to report it once deleted (CDEN-105). */
   numbers: z.record(z.string(), z.number().int()).optional(),
   /** When the open issues were last checked against a full listing (CDEN-105). */
@@ -186,6 +192,14 @@ export class ItsaplanSync {
     const moved = Object.keys(known)
       .map(Number)
       .filter((id) => !seen.has(id) && (markers ?? revs)[id] !== known[id]);
+    // A closed issue's link or checklist change leaves its `updatedAt` alone too (CDEN-157).
+    const closedKnown = prev?.closedRevs;
+    if (closedKnown) {
+      for (const [id, sig] of Object.entries(sigs)) {
+        if (id in known || seen.has(Number(id))) continue;
+        if (sig !== (closedKnown[id] ?? "0")) moved.push(Number(id));
+      }
+    }
     const listed = (
       await Promise.all([
         ...rows.map((raw) =>
@@ -209,7 +223,7 @@ export class ItsaplanSync {
       phases: await this.cyclesOf(project).byId(listed.map((raw) => raw.cycle?.id ?? raw.cycleId)),
     };
     const issues = listed.map((raw, i) => TrackerIssue.parse(toTrackerIssue(raw, ctx, extras[i])));
-    // Only open issues are watched for link and checklist changes.
+    // Open issues are watched in `revs`, closed ones on the board in `closedRevs`.
     for (const raw of listed) if (!isOpen(map, raw)) delete revs[raw.id];
     // A moved open issue whose read answered 404 was deleted (CDEN-105).
     const gone = moved.filter((id) => !listed.some((raw) => raw.id === id));
@@ -240,6 +254,9 @@ export class ItsaplanSync {
       return this.deps.storedIssue?.(project.id, number);
     });
     issues.push(...deleted);
+    const closedRevs: Record<string, string> = {};
+    for (const [id, sig] of Object.entries(sigs))
+      if (sig !== "0" && !(id in revs)) closedRevs[id] = sig;
     const next: ItsaplanCursor = {
       rev: relist?.rev ?? rev,
       updatedAt,
@@ -247,6 +264,7 @@ export class ItsaplanSync {
       archived: archive.ids,
       issueRevs: revs,
       issueRevsFrom: "board",
+      closedRevs,
       numbers,
       reconciledAt: reconcile ? at : prev?.reconciledAt,
       stateTypes: true,
