@@ -328,6 +328,22 @@ describe("a key save that fails in the keychain (CDEN-111)", () => {
     expect(held()).toBe(true);
   });
 
+  it("keeps both failures when a step throws a non-Error and putting the key back fails too (CDEN-322)", async () => {
+    const held = holdClosed();
+    vi.spyOn(server.services.store, "append").mockImplementation(() => {
+      throw "disk full";
+    });
+    vi.spyOn(server.services.secrets, "delete").mockRejectedValue(new Error("keychain locked"));
+    const error = await save().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/disk full.*keychain locked/);
+    expect((error as Error).cause).toBe("disk full");
+    expect(held()).toBe(true);
+  });
+
   it("rejects with the keychain read's error and holds nothing when the key can't be read", async () => {
     const held = holdClosed();
     vi.spyOn(server.services.secrets, "get").mockRejectedValue(new Error("keychain locked"));
