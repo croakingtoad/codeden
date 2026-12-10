@@ -382,6 +382,8 @@ describe("sameUrl (CDEN-109)", () => {
       ["https://plan.example.com/api", "http://plan.example.com/api"],
       ["https://plan.example.com/api", "https://plan.example.com/other"],
       ["not a url", "not a url"],
+      // Every non-http(s) URL has the origin "null" (CDEN-111).
+      ["foo://a/x", "bar://b/x"],
     ];
     for (const [a, b] of different) {
       expect(sameUrl(a, b)).toBe(false);

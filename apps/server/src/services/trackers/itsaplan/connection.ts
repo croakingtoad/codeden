@@ -15,7 +15,7 @@ import type {
 import { z } from "zod";
 import type { EventStore } from "../../../events/store";
 import type { SettingsStore } from "../../../settings-store";
-import { ServiceError } from "../../errors";
+import { errorMessage, ServiceError } from "../../errors";
 import { MemorySecretStore, type SecretStore } from "../../secrets";
 import { ItsaplanClient, ItsaplanNotConnectedError } from "./client";
 import { sameUrl } from "./tracker";
@@ -161,9 +161,6 @@ export class ItsaplanConnection {
           `This key belongs to ${account.username ? `@${account.username}` : account.name}, not to the agent you picked`,
         );
       }
-      // Project trackers hold their requests until the key and the URL are both the new ones, so
-      // neither key ever reaches the other URL (CDEN-108).
-      this.deps.onKeyChanging?.();
       await this.replace(req.key, req.baseUrl, identityOf(account));
       this.deps.onKeyChanged?.();
       return { ...(await this.status()), account };
@@ -205,15 +202,20 @@ export class ItsaplanConnection {
    * Write the key, then the URL and the projects' URL and identity in one append. If a step fails,
    * the previous key (and URL) go back before the hold ends, so the new key never goes to the old
    * URL and no project names the new account with the old key, or the reverse. If putting them
-   * back fails too, the hold stays: trackers send nothing until the next save or disconnect.
+   * back fails too, the hold stays: trackers send nothing until the next save or disconnect, and
+   * the save still fails with the first error, the restore failure added to it.
    */
   private async replace(
     key: string,
     baseUrl: string,
     identity: Omit<ItsaplanIdentity, "actsAs">,
   ): Promise<void> {
+    // Read before the hold: if the keychain can't be read, nothing changed and nothing is held.
     const previousKey = await this.deps.secrets.get("itsaplan.token");
     const previousUrl = this.deps.settings.get().integrations.itsaplan.baseUrl;
+    // Project trackers hold their requests until the key and the URL are both the new ones, so
+    // neither key ever reaches the other URL (CDEN-108).
+    this.deps.onKeyChanging?.();
     try {
       await this.deps.secrets.set("itsaplan.token", key);
       const events: NewEvent[] = [];
@@ -224,11 +226,21 @@ export class ItsaplanConnection {
       events.push(...this.follow(baseUrl, identity));
       if (events.length > 0) this.deps.store.append(events);
     } catch (error) {
-      if (previousKey === null) await this.deps.secrets.delete("itsaplan.token");
-      else await this.deps.secrets.set("itsaplan.token", previousKey);
-      // No event was appended (that is the last step), so the log already names the old URL.
-      if (this.deps.settings.get().integrations.itsaplan.baseUrl !== previousUrl) {
-        this.deps.settings.update({ integrations: { itsaplan: { baseUrl: previousUrl } } });
+      try {
+        if (previousKey === null) await this.deps.secrets.delete("itsaplan.token");
+        else await this.deps.secrets.set("itsaplan.token", previousKey);
+        // No event was appended (that is the last step), so the log already names the old URL.
+        if (this.deps.settings.get().integrations.itsaplan.baseUrl !== previousUrl) {
+          this.deps.settings.update({ integrations: { itsaplan: { baseUrl: previousUrl } } });
+        }
+      } catch (restoreError) {
+        // Keep the first error's class, status and code (routes answer with them); say in its
+        // message that a save is needed, and keep the restore failure as its cause.
+        if (error instanceof Error) {
+          error.message += ` (putting the previous key back failed too: ${errorMessage(restoreError)}; save the key again)`;
+          error.cause ??= restoreError;
+        }
+        throw error;
       }
       this.deps.onKeyChanged?.();
       throw error;
