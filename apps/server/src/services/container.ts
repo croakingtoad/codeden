@@ -203,7 +203,7 @@ export interface AppServices {
   trackers: TrackerRegistry;
   /** Settings → Integrations → itsaplan: connection test, agent list, saving the key (FR-ID1). */
   itsaplan: ItsaplanConnection;
-  /** The itsaplan runner claim loop (FR-R1): claimed runs wait in `pending()` for dispatch. */
+  /** The itsaplan runner claim loop (FR-R1): claimed runs wait as pending rows in the itsaplan runs table, which ItsaplanRunDispatch reads on each tick and dispatches. */
   itsaplanRunner: ItsaplanRunner;
   /** Claimed itsaplan runs dispatched to the mapped actor (FR-R2). */
   itsaplanDispatch: ItsaplanRunDispatch;
