@@ -54,6 +54,8 @@ const RATE_LIMIT_WAIT_MS = 60_000;
  */
 export class ItsaplanClient {
   private key: string | null = null;
+  /** Bumped whenever the cached key is cleared, so a read that started earlier isn't cached (CDEN-323). */
+  private keyGeneration = 0;
 
   constructor(private readonly deps: ItsaplanClientDeps) {
     if (!ItsaplanBaseUrl.safeParse(deps.baseUrl).success) {
@@ -83,7 +85,7 @@ export class ItsaplanClient {
 
   /** Forget the cached key (after the user disconnects or replaces it). */
   invalidate(): void {
-    this.key = null;
+    this.forgetKey();
   }
 
   /** A JSON request; resolves to the parsed body, or `undefined` for an empty one (204). */
@@ -97,12 +99,12 @@ export class ItsaplanClient {
     let res = await this.send(method, path, opts, key);
     if (res.status === 401) {
       // The key was revoked or replaced in the keychain: read it again once.
-      this.key = null;
+      this.forgetKey();
       const fresh = await this.loadKey();
       if (!fresh || fresh === key) throw rejected();
       res = await this.send(method, path, opts, fresh);
       if (res.status === 401) {
-        this.key = null;
+        this.forgetKey();
         throw rejected();
       }
     }
@@ -120,9 +122,20 @@ export class ItsaplanClient {
     }
   }
 
+  private forgetKey(): void {
+    this.key = null;
+    this.keyGeneration++;
+  }
+
   private async loadKey(): Promise<string | null> {
     this.deps.guard?.();
-    this.key ??= (await this.deps.secrets.get("itsaplan.token"))?.trim() || null;
+    if (this.key) return this.key;
+    const generation = this.keyGeneration;
+    const key = (await this.deps.secrets.get("itsaplan.token"))?.trim() || null;
+    // CDEN-323: the key was cleared while this read was pending, so it may predate a newer save.
+    // Use it for this call only (a stale key just meets the 401 retry) but don't cache it.
+    if (generation !== this.keyGeneration) return key;
+    this.key ??= key;
     return this.key;
   }
 

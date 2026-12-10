@@ -91,6 +91,25 @@ describe("ItsaplanClient", () => {
     expect(calls.map((c) => c.headers.get("x-api-key"))).toEqual(["old", "old", "new"]);
   });
 
+  it("doesn't cache a keychain read that an invalidate overtook (CDEN-323)", async () => {
+    const { secrets, calls, client } = setup([
+      { status: 200, body: {} },
+      { status: 200, body: {} },
+    ]);
+    let release!: (key: string) => void;
+    vi.spyOn(secrets, "get").mockImplementationOnce(
+      () => new Promise<string>((resolve) => (release = resolve)),
+    );
+    const pending = client.get("/me"); // its keychain read is held open
+    client.invalidate();
+    await secrets.set("itsaplan.token", "new");
+    release("old"); // the held read resolves with the key from before the save
+    await pending;
+
+    await client.get("/me");
+    expect(calls.map((c) => c.headers.get("x-api-key"))).toEqual(["old", "new"]);
+  });
+
   it("on 401 with the same key raises a reconnect notice", async () => {
     const { secrets, calls, client } = setup([{ status: 401, body: { error: "Unauthorized" } }]);
     await secrets.set("itsaplan.token", "revoked");
