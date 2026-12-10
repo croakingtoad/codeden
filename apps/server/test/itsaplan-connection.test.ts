@@ -302,3 +302,36 @@ describe("itsaplan integration errors", () => {
     expect([r.status, errorCode(r)]).toEqual([400, "itsaplan_invalid_url"]);
   });
 });
+
+describe("a key save that fails in the keychain (CDEN-111)", () => {
+  /** Whether a tracker that was told the key is changing still holds its requests. */
+  function holdClosed(): () => boolean {
+    const changing = vi.spyOn(ItsaplanTracker.prototype, "keyChanging");
+    return () =>
+      changing.mock.contexts.some((t) => (t as unknown as { changing: boolean }).changing);
+  }
+  const save = () => server.services.itsaplan.save({ baseUrl: URL_OK, key: "manager-key" });
+
+  it("rejects with the URL step's error when putting the previous key back fails too", async () => {
+    const held = holdClosed();
+    vi.spyOn(server.services.store, "append").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    vi.spyOn(server.services.secrets, "delete").mockRejectedValue(new Error("keychain locked"));
+    const error = await save().then(
+      () => null,
+      (e: Error) => e,
+    );
+    expect(error?.message).toMatch(/^disk full .*keychain locked/);
+    expect((error?.cause as Error | undefined)?.message).toBe("keychain locked");
+    // The pair may not match: trackers stay held until the next save or disconnect.
+    expect(held()).toBe(true);
+  });
+
+  it("rejects with the keychain read's error and holds nothing when the key can't be read", async () => {
+    const held = holdClosed();
+    vi.spyOn(server.services.secrets, "get").mockRejectedValue(new Error("keychain locked"));
+    await expect(save()).rejects.toThrow("keychain locked");
+    expect(held()).toBe(false);
+  });
+});
