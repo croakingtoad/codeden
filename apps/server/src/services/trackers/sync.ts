@@ -8,7 +8,7 @@ import {
   TrackerKind,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
-import { errorMessage } from "../errors";
+import { errorMessage, ServiceError } from "../errors";
 import type { GithubStore } from "../github/store";
 import { diffIssue } from "./github/diff";
 import { isCodedenComment, unapplied } from "./github/issues";
@@ -259,6 +259,12 @@ export class TrackerSync {
       schedule.nextAt = this.now() + interval;
       await this.refreshPhases(project, tracker, stale);
     } catch (error) {
+      // The itsaplan key is being changed in Settings (CDEN-112): skip this round, not a failure.
+      // No backoff and no lastError; a manual sync still sees the 503 to try again.
+      if (error instanceof ServiceError && error.code === "itsaplan_reconnecting") {
+        schedule.nextAt = this.now() + interval;
+        throw error;
+      }
       schedule.failures++;
       schedule.nextAt =
         this.now() + Math.min(interval * 2 ** (schedule.failures - 1), MAX_BACKOFF_MS);
