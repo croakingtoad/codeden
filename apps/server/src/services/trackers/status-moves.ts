@@ -67,9 +67,6 @@ const WORKING: ReadonlySet<FactoryItem["stage"]> = new Set(["building", "verifyi
  * write "unstarted" over a merge's "completed".
  */
 export class TrackerStatusMoves {
-  /** The last factory stage acted on per item, so repeated item updates cost no tracker call. */
-  private readonly factoryStages = new Map<string, FactoryItem["stage"]>();
-
   /** Per issue with moves pending, the last of them; dropped once it settles with none after. */
   private readonly queues = new Map<string, Promise<unknown>>();
 
@@ -201,10 +198,13 @@ export class TrackerStatusMoves {
       };
     }
     if (e.type === "factory.item.updated") {
-      const { item } = e.payload as { item?: FactoryItem };
+      const { item, previousStage } = e.payload as {
+        item?: FactoryItem;
+        previousStage?: FactoryItem["stage"];
+      };
       if (!item?.issue) return null;
-      if (this.factoryStages.get(item.id) === item.stage) return null;
-      this.factoryStages.set(item.id, item.stage);
+      // Only a real stage change acts; the event says so, so a restart forgets nothing (CDEN-139).
+      if (previousStage === item.stage) return null;
       const issue = item.issue;
       const issueKey = queueKey(item.projectId, issue);
       if (WORKING.has(item.stage)) {

@@ -1078,7 +1078,14 @@ export type FactoryAllowLargeChangeRequest = z.infer<typeof FactoryAllowLargeCha
 /** Payloads of the factory's persisted events (projected into `factory_*` tables). */
 export const FACTORY_EVENT_PAYLOADS = {
   "factory.loop.updated": z.object({ loop: FactoryLoop }),
-  "factory.item.updated": z.object({ item: FactoryItem }),
+  /**
+   * `previousStage`: the stage the item had before this change (CDEN-139). Absent when the item
+   * was just created, and in events stored before it existed.
+   */
+  "factory.item.updated": z.object({
+    item: FactoryItem,
+    previousStage: FactoryItemStage.optional(),
+  }),
   "factory.digest.created": z.object({ digest: FactoryDigest }),
   /** A lesson recorded, recorded again (`times`) or forgotten (`removedAt`); an upsert. */
   "factory.lesson.updated": z.object({ lesson: FactoryLesson }),
