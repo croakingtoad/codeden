@@ -41,18 +41,12 @@ export const commentOnIssueTool = defineTool({
       const posted = await services.github.commentOnIssue(project.id, target.number, body);
       return `Commented on PR #${target.number}: ${posted.url}`;
     }
-    if (target.key) {
-      // An issue the projection lacks: comment by the key the tracker just gave (CDEN-122).
-      const tracker = services.trackers.forProject(project);
-      if (!tracker) throw new ToolError(`${project.name} has no issue tracker`);
-      const posted = await tracker.comment(
-        project,
-        { number: target.number, key: target.key },
-        body,
-      );
-      return `Commented on ${target.key}: ${posted.url}`;
-    }
-    const comment = await services.orchestration.issues.comment(project, target.number, body);
+    const comment = await services.orchestration.issues.comment(
+      project,
+      target.number,
+      body,
+      target.key,
+    );
     return `Commented on ${comment.key}: ${comment.url}`;
   },
 });

@@ -36,8 +36,13 @@ export interface IssuesPort {
   getIssue(project: Project, number: number): Promise<TrackerIssueDetails>;
   triageIssue(project: Project, number: number, triage: TriageRequest): Promise<TriageIssueResult>;
   createIssue(project: Project, issue: NewIssue): Promise<TrackerIssue>;
-  /** A comment on an issue (or a GitHub PR conversation); `key` names it (`#12`, `CDEN-12`). */
-  comment(project: Project, number: number, body: string): Promise<{ key: string; url: string }>;
+  /** A comment on an issue (or a GitHub PR conversation), named by `key` (`#12`, `CDEN-12`); pass the tracker's `key` for an issue the projection lacks. */
+  comment(
+    project: Project,
+    number: number,
+    body: string,
+    key?: string,
+  ): Promise<{ key: string; url: string }>;
 }
 
 /** Automation scheduling the PM tools and the status digest need (§8.4, §10). */

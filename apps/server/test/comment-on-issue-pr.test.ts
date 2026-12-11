@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { Project, Role, Session } from "@codeden/contracts";
 import { ImageEngineRegistry } from "@codeden/providers";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ensureHome } from "../src/paths";
 import { type AppServices, createServices } from "../src/services/container";
 import type { Exec } from "../src/services/exec";
@@ -170,10 +170,17 @@ describe("comment_on_issue where the tracker has no native PR linking", () => {
     const issue = tt.seed(project, { title: "Not synced yet" });
     expect(pr.number).toBe(issue.number);
     expect(services.github.data.issue(project.id, issue.number)).toBeUndefined();
+    const viaPort = vi.spyOn(services.orchestration.issues, "comment");
 
     const res = await comment({ number: issue.number, body: "On the issue" });
     expect(res.isError).toBe(false);
     expect(res.text).toContain(`Commented on ${issue.key}`);
+    expect(viaPort).toHaveBeenCalledWith(
+      expect.objectContaining({ id: project.id }),
+      issue.number,
+      expect.stringContaining("On the issue"),
+      issue.key,
+    );
     expect((await tt.getIssue(project, issue)).recentComments.map((c) => c.body)).toEqual([
       "On the issue",
     ]);

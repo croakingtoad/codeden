@@ -138,8 +138,9 @@ export class TrackerIssuesPort implements IssuesPort {
     project: Project,
     number: number,
     body: string,
+    key?: string,
   ): Promise<{ key: string; url: string }> {
-    const ref = this.ref(project, number);
+    const ref = key ? { number, key } : this.ref(project, number);
     const posted = await this.tracker(project).comment(project, ref, body);
     return { key: ref.key, url: posted.url };
   }
