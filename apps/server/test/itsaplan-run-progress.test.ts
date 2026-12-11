@@ -1,6 +1,7 @@
 import type { Project, RawEventEnvelope } from "@codeden/contracts";
 import { describe, expect, it } from "vitest";
 import { factoryItems } from "../src/db/schema";
+import { LOST_AFTER_MS } from "../src/services/trackers/itsaplan/run-rows";
 import {
   at,
   delegate,
@@ -206,5 +207,70 @@ describe("reporting a worked-on itsaplan run (CDEN-59)", () => {
     expect(env.fake.runResults).toEqual([
       expect.objectContaining({ runId: 34, attempt: 2, status: "success" }),
     ]);
+  });
+});
+
+describe("a run whose only mapped project is archived (CDEN-319)", () => {
+  const archive = () => {
+    env.projects = [{ ...project(), archivedAt: at() } as Project];
+  };
+  const unarchive = () => {
+    env.projects = [{ ...project(), archivedAt: null } as Project];
+  };
+  const later = () => Date.now() + 2 * LOST_AFTER_MS;
+
+  it("holds a pending run, past LOST_AFTER_MS, and dispatches it once the project is back", async () => {
+    const logs: string[] = [];
+    const started: string[] = [];
+    env.dispatch = makeDispatch({
+      now: later,
+      log: (m) => logs.push(m),
+      sessions: {
+        start: async (input) => {
+          started.push(input.title ?? "");
+          return {};
+        },
+      },
+    });
+    const issue = env.fake.addIssue({ title: "Fix the login" });
+    const key = `${env.fake.projectKey}-${issue.sequenceNumber}`;
+    env.fake.queueRun({ id: 40, trigger: "delegation", issueIdentifier: key });
+    await env.runner.claimFor(project());
+    archive();
+    const calls = env.fake.requests.length;
+
+    await env.dispatch.tick();
+    await env.dispatch.tick();
+    expect(row(40)).toMatchObject({ status: "pending", failures: 0 });
+    expect(started).toEqual([]);
+    expect(env.fake.requests).toHaveLength(calls);
+    expect(env.fake.runResults).toEqual([]);
+    expect(logs.filter((m) => m.includes("run 40 (pending) is held"))).toHaveLength(1);
+
+    unarchive();
+    await env.dispatch.tick();
+    expect(row(40)?.status).toBe("dispatched");
+    expect(started).toEqual([`${key}: Fix the login`]);
+  });
+
+  it("holds a worked-on run without heartbeats or a lost report; once back, its missing work is lost", async () => {
+    await delegate(41);
+    env.dispatch = makeDispatch({ now: later });
+    archive();
+    const calls = env.fake.requests.length;
+
+    await env.dispatch.tick();
+    expect(row(41)).toMatchObject({ status: "dispatched", failures: 0 });
+    expect(env.fake.requests).toHaveLength(calls);
+    expect(env.fake.heartbeats).toEqual([]);
+    expect(env.fake.runResults).toEqual([]);
+
+    // No session was ever started for its issue: reported lost now that it can be.
+    unarchive();
+    await env.dispatch.tick();
+    expect(env.fake.runResults).toEqual([
+      expect.objectContaining({ runId: 41, attempt: 1, status: "failed" }),
+    ]);
+    expect(row(41)?.status).toBe("finished");
   });
 });

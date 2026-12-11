@@ -91,6 +91,8 @@ export class ItsaplanRunDispatch {
    * calls it for runs there, and each run is left as it is for after the wait (CDEN-234).
    */
   private readonly limitedUntil = new Map<string, number>();
+  /** Runs held because no live project maps their agent, logged once each (CDEN-319). */
+  private readonly held = new Set<string>();
   private unsubscribe: (() => void) | null = null;
 
   constructor(private readonly deps: ItsaplanDispatchDeps) {}
@@ -143,7 +145,7 @@ export class ItsaplanRunDispatch {
 
   /** One step on `run` at a time; a failed one is left for the next tick. */
   private async once(run: ItsaplanClaimedRun, what: string, step: () => Promise<void>) {
-    const key = `${run.baseUrl}#${run.runId}`;
+    const key = keyOf(run);
     if (this.inFlight.has(key)) return;
     if (this.limited(run)) return;
     this.inFlight.add(key);
@@ -190,7 +192,8 @@ export class ItsaplanRunDispatch {
    */
   private async report(run: ItsaplanClaimedRun): Promise<void> {
     const project = agentProject(this.deps.projects(), run);
-    if (!project) return;
+    if (!project) return this.hold(run);
+    this.held.delete(keyOf(run));
     const tracker = this.deps.tracker();
     const workProject =
       run.status === "dispatched" ? issueProject(this.deps.projects(), run) : undefined;
@@ -237,8 +240,8 @@ export class ItsaplanRunDispatch {
 
   private async dispatch(run: ItsaplanClaimedRun): Promise<void> {
     const mapped = agentProjects(this.deps.projects(), run);
-    // No project maps this agent any more: nothing can report for it until one does.
-    if (mapped.length === 0) return;
+    if (mapped.length === 0) return this.hold(run);
+    this.held.delete(keyOf(run));
     const route = this.route(run, mapped);
     if (typeof route === "string") return this.unplaced(run, route);
     const issue = run.issueIdentifier ? issueOf(run.issueIdentifier) : null;
@@ -259,6 +262,25 @@ export class ItsaplanRunDispatch {
       onlyFrom: ["backlog", "unstarted"],
     });
     this.setStatus(run, "dispatched");
+  }
+
+  /**
+   * No live project maps the run's agent (its project was archived, or unmapped): the run is held
+   * as it is, on purpose (CDEN-319). It is neither reported nor given up: by CDEN-203 an archived
+   * project sends itsaplan nothing, so it can't be told, and a run given up here would stay given
+   * up when the project comes back (a re-claimed run resumes only if its work exists, so a pending
+   * one never would). itsaplan sees it stuck by itself: no heartbeat comes, so its lease runs out
+   * and it is handed out again, to CodeDen once the agent is mapped again. Then the row goes on
+   * where it stopped: a pending run is dispatched, a worked-on one reported, or finished as lost
+   * if its work is gone (`LOST_AFTER_MS` counts the time held). Logged once per run.
+   */
+  private hold(run: ItsaplanClaimedRun): void {
+    const key = keyOf(run);
+    if (this.held.has(key)) return;
+    this.held.add(key);
+    this.deps.log?.(
+      `itsaplan: run ${run.runId} (${run.status}) is held: no live CodeDen project maps its agent (archived or unmapped). It goes on once one does.`,
+    );
   }
 
   /**
@@ -365,7 +387,7 @@ export class ItsaplanRunDispatch {
   /** Report the run's result; a failed report is tried again on the next tick. */
   private async finish(run: ItsaplanClaimedRun, result: ItsaplanRunResult): Promise<void> {
     const project = agentProject(this.deps.projects(), run);
-    if (!project) return;
+    if (!project) return this.hold(run);
     await this.deps.tracker().finishRun(project, run.runId, { attempt: run.attempts, ...result });
     this.setStatus(run, "finished");
   }
@@ -409,6 +431,10 @@ const epicReplyFor = (key: string) =>
   `${key} has subtasks, so it is an epic. CodeDen can't decompose an epic yet: delegate its subtasks one by one instead.`;
 
 /** The run's instructions and task, as itsaplan framed them, for the actor's message. */
+function keyOf(run: ItsaplanClaimedRun): string {
+  return `${run.baseUrl}#${run.runId}`;
+}
+
 function framed(run: ItsaplanClaimedRun): { text: string } {
   const head = `itsaplan run ${run.runId} (${run.trigger}${run.issueIdentifier ? `, ${run.issueIdentifier}` : ""})`;
   return {
